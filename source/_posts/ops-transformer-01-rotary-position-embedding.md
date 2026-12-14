@@ -4,6 +4,7 @@ date: 2026-12-14 10:30:00
 categories: [Ascend, 算子开发]
 tags: [Ascend C, CANN, ops-transformer, RoPE, 昇腾]
 math: true
+mermaid: true
 ---
 
 > 基于 [gitcode.com/cann/ops-transformer](https://gitcode.com/cann/ops-transformer) 分支 `9.0.0`（commit `a138580d`，2026-09-29）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。
@@ -92,7 +93,67 @@ op_kernel ──►  GET_TILING_DATA 解包 → TILING_KEY_IS(key) 分发 → �
 AI Core 执行：GM → UB → 向量指令计算 → GM
 ```
 
+同一张图用 mermaid 画一遍，方便对照后文的章节号：
+
+```mermaid
+flowchart TD
+    U["用户代码 examples/test_aclnn_rotary_position_embedding.cpp"]
+    A["aclnn 两段式接口 GetWorkspaceSize + Run
+op_host/op_api/aclnn_rotary_position_embedding.cpp"]
+    subgraph HOST["op_host  CPU 侧"]
+        I["Infershape 推导输出 shape
+rotary_position_embedding_infershape.cpp"]
+        T["Tiling 选择实现路径 切分数据 生成 TilingData
+rope_rotate_half_tiling.cpp"]
+    end
+    F["框架 SetBlockDim 启动 n 个 AI Core 并随 kernel 参数下发 TilingData"]
+    subgraph DEV["op_kernel  AI Core 侧"]
+        G["GET_TILING_DATA 解包 TilingData
+rotary_position_embedding.cpp"]
+        K["TILING_KEY_IS 按 tiling key 分发到 Init / Process"]
+    end
+    X["AI Core 执行 GM → UB → 向量指令计算 → GM"]
+    U --> A
+    A --> I
+    I --> T
+    T --> F
+    F --> G
+    G --> K
+    K --> X
+```
+
 **核心认知**：Host 侧和 Device 侧是两段独立编译的代码，它们之间唯一的契约是 `TilingData` 这个结构体（host 填、device 读）和 `tiling key`（host 设置、device 分支）。读懂一个 Ascend C 算子，本质上就是读懂"TilingData 的每个字段在 host 怎么算、在 device 怎么用"。
+
+### 1.4 贯穿全文的 shape 例子
+
+为了让后面 Tiling、UB 分块、Kernel 数据流的每一节都能算出具体数字，这里先固定一组输入，全文反复使用（取训练注意力场景的典型值）：
+
+| 张量 | shape | 说明 |
+|---|---|---|
+| x | `[1, 32, 1024, 128]` | B=1, N=32（注意力头数）, S=1024（序列长度）, D=128（head_dim），dtype = fp16 |
+| cos / sin | `[1, 1, 1024, 128]` | 所有 batch 和 head 共享同一份位置编码，dtype = fp16 |
+| y | `[1, 32, 1024, 128]` | 与 x 同 shape、同 dtype |
+
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">B = 1</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">N = 32</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">S = 1024 → 切给各核（后文假设 32 个核，每核 32 行）</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">D = 128 → 一次搬入 UB，每行 256 B</span>
+</div>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">x [1, 32, 1024, 128] = 8 MB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">cos [1, 1, 1024, 128] = 256 KB</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">sin [1, 1, 1024, 128] = 256 KB</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">y [1, 32, 1024, 128] = 8 MB</span>
+</div>
+
+各张量的字节数（fp16 每个元素 2 B）：
+
+- x：1 × 32 × 1024 × 128 = **4,194,304 个元素**，× 2 B = 8,388,608 B = **8 MB**
+- cos：1 × 1 × 1024 × 128 = 131,072 个元素，× 2 B = 262,144 B = **256 KB**；sin 同样 256 KB
+- y：与 x 同 shape，**8 MB**
+
+一个核的 UB 只有 192 KB（见 3.3.5），连 256 KB 的 cos 都装不下，所以 x、cos、sin 都必须按 S 维切成小块搬进 UB——这就是后文 `storeSLines` 要解决的问题。另外注意，这个例子里 B = 1，x 和 cos 的第一维相等，按 3.3.3 节 `ChooseTilingMode()` 的判定顺序，它会被归到 **R_B1SD** 布局而不是 BNSD（详见 3.3.4 的算例）；两种布局切分 S 维的方式完全一样，所以后文的算术对两者都适用。
 
 ## 2. 背景：RoPE 在算什么
 
@@ -283,6 +344,21 @@ inline void RotateHalfTiling::GetCoreDataTiling()
 
 这是 Ascend C 里最经典的数据切分手法：把 S 维（序列长度 × 需要广播的 B×N，统称"行"）平均分给 `GetCoreNumAiv()` 个向量核。如果不能整除，让前 `totalS % coreNum` 个核多处理一行（former），其余少一行（tail）。**所有 "former*" / "tail*" 字段成对出现**，kernel 里用 `GetBlockIdx() < formerCoreNum` 判断自己是哪一组（见 5.2）。
 
+**用 1.4 节的例子算一遍。** 先确认 `totalSLines` 取的是哪一维。`ChooseTilingMode()`（`rope_rotate_half_tiling.cpp:325-330`）里 BNSD 分支的条件是 `xFirstDim != rFirstDim && xSecondDim != rSecondDim`，命中后 `set_totalSLines(xThirdDim)`——即 **BNSD 布局下 totalSLines 取的是第三维 S**，B、N 两维只记到 `broadcastFirstDim` / `broadcastSecondDim`，留给 kernel 去循环。不过本例 B = 1，x 和 cos 的第一维相等，BNSD 分支不命中；按判定顺序往下走到 `rSecondDim != xSecondDim && rFirstDim == xFirstDim && rThirdDim == xThirdDim`（`:361-366`），命中的是 **R_B1SD** 分支，tiling key = 1000 + 6 × 10 + 2 = **1062**（fp16），它同样 `set_totalSLines(xThirdDim)`。所以不管 B 是 1 还是更大，这个例子的 `totalSLines` 都是 S = 1024 行；顺带一提，3.3.6 节的 `CheckBnsdBlockSkip()` 只对 BNSD 生效（`:462`），本例不会被它拦下。
+
+核数来自 `GetCoreNumAiv()`（`:483`），是运行时从平台读到的 AIV 核数。本文**假设 32 个 AIV 核**（910B 系列的实际值以平台返回为准），代入 `GetCoreDataTiling()`：
+
+- totalS = 1024 > coreNum = 32，走 else 分支：formerCoreNum = 1024 % 32 = **0**，tailCoreNum = 32 − 0 = **32**
+- formerSLines = ceil(1024 / 32) = **32** 行，tailSLines = floor(1024 / 32) = **32** 行
+- `SetBlockDim(32)`：启动 32 个核，全部是 tail 核，每核 32 行 S。每行 D = 128，所以每核要处理 32 × (B × N × D) = 32 × (1 × 32 × 128) = 131,072 个 fp16 的 x（256 KB），以及 32 × (B × D) = 32 × 128 = 4,096 个 fp16 的 cos 和同样多的 sin（各 8 KB）
+
+1024 恰好被 32 整除，所以 former 组是空的。换一个不能整除的数字就能看到 former / tail 的分工：假设 S = 1000、仍是 32 个核，则 formerCoreNum = 1000 % 32 = 8，tailCoreNum = 32 − 8 = 24，formerSLines = ceil(1000 / 32) = 32，tailSLines = floor(1000 / 32) = 31，校验 8 × 32 + 24 × 31 = 256 + 744 = 1000 ✓——前 8 个核各多做一行，正好把余数消化掉。
+
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">核 0 ～ 核 31：各 32 行 × D=128</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">S = 1024 行 = 32 核 × 32 行，余数 0 → 没有 former 核</span>
+</div>
+
 #### 3.3.5 UB 分块：一次搬多少
 
 每个核分到的数据通常放不进 UB（Ascend 910B 的 UB 是 192 KB），所以要再切成若干次循环：
@@ -300,6 +376,24 @@ inline void RotateHalfTiling::GetStoreLines(const uint64_t ubSize, const uint64_
 ```
 
 为什么是 4 份（fp32）或 12 份（fp16/bf16）？因为 UB 里要同时放 x、cos、sin、y 四个缓冲区，再乘双缓冲（ DOUBLE_BUFFER = 2）；fp16/bf16 路径还要额外放升精度后的 fp32 副本（见 5.5），所以份数更多。`storeSLines` 就是"一个 UB 分块能装几行 D_pad"，后面的 `GetUbLoopTiling()` 据此算出每个核要循环 `ubLoop` 次整块 + `ubLast` 行尾块。
+
+**用 1.4 节的例子算一遍（fp16）。** `ubSize` 来自 `GetCoreMemSize(UB)`（`:485`），910B 上为 192 KB = 196,608 B；fp16 下 `ubNum` 以源码常量为准：`DOUBLE_BUFFER × UB_NUM_BF16 = 2 × (3 × 4) = 24` 份（常量定义在 `rope_rotate_half_tiling.cpp:42`、`:45`，算式在 `:275`）。于是：
+
+- 预留后可用：196,608 B − `UB_RESERVE_SIZE` 2,048 B（`:48`）= 194,560 B
+- 每份大小 splitUbSize = floor(194,560 / 24) = **8,106 B**（约 7.9 KB）
+- 一行 D_pad = 128 个 fp16 占 2 B × 128 = 256 B（D/2 = 64 个 fp16 = 128 B，是 32 B block 的整数倍，所以 `isAligned = 1`、`dPadLength = D = 128`，见 `:388-391`）
+- storeSLines = floor(8,106 / 256) = **31 行**；`storeDataLength = storePadDataLength = 31 × 128 = 3,968` 个元素
+
+再接上 3.3.4 的结果：每核 32 行，`GetUbLoopTiling()`（`:228-232`）算出 ubLoop = floor(32 / 31) = **1**，ubLast = 32 % 31 = **1**——每个核搬 1 个 31 行的整块，再搬 1 个 1 行的尾块，尾块的 `ubLastPadDataLength = 1 × 128 = 128` 个元素。
+
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">UB 192 KB − 预留 2 KB = 190 KB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">÷ 24 份 = 每份 8,106 B</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">÷ 256 B/行 = 每份 31 行</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">每核 32 行 = 1 × 31 行 + 1 行</span>
+</div>
+
+这 24 份在 device 侧对应什么？fp16 路径的 `RotateHalfBf16<half, float>::Init()`（`op_kernel/rotate_half_bf16.h:76-84`）实际分配的是 4 个双缓冲队列（x / cos / sin / y，各 2 × 3,968 × 2 B）加 4 个单缓冲的 fp32 `TBuf`（xBuf / xNewBuf / cosBuf / sinBuf，各 3,968 × 4 B），合计 8 × 7,936 B + 4 × 15,872 B = 63,488 B + 63,488 B = **126,976 B ≈ 124 KB**，小于 192 KB。对比可见 host 按 24 份预留比 device 的实际用量（相当于 16 份 fp16 大小的缓冲）更保守，`storeSLines` 因此略小于理论最大值，但绝不会把 UB 撑爆。
 
 #### 3.3.6 对齐与一条有趣的"拒绝"规则
 
@@ -361,6 +455,36 @@ REGISTER_TILING_DATA_CLASS(RotaryPositionEmbedding, RotaryPositionEmbeddingTilin
 device 侧 `GET_TILING_DATA(tilingData, tiling)` 解出来的就是这个结构体，然后按 tiling key 取对应子结构体使用。`REGISTER_TILING_DATA_CLASS` 宏会生成 `get_xxx()` / `set_xxx()` 访问器，这就是 host 代码里 `tilingData_.get_dLength()` 的来源。
 
 ## 4. Device 侧精读
+
+先看数据在一个核里怎么流动。以 1.4 节的例子（fp16，tiling key 1062）为例，每个核从 TilingData 里拿到 3.3.4 / 3.3.5 算好的参数后，数据流是这样的：
+
+```mermaid
+flowchart LR
+    subgraph GM["GM 全局内存"]
+        X["x [1,32,1024,128] 8 MB"]
+        CS["cos / sin [1,1,1024,128] 各 256 KB"]
+        Y["y [1,32,1024,128] 8 MB"]
+    end
+    subgraph UB["UB 本核 192 KB"]
+        QX["inQueueX 双缓冲 每块最多 31 行 × 256 B"]
+        QC["inQueueCos / inQueueSin 双缓冲 每块最多 31 行 × 256 B"]
+        QY["outQueueY 双缓冲 每块最多 31 行 × 256 B"]
+        FP["fp32 中间缓冲 xBuf / xNewBuf / cosBuf / sinBuf"]
+    end
+    subgraph VEC["Vector 向量指令"]
+        SC["SinCompute：Muls 把每行前半的 sin 乘 -1"]
+        CMP["XNewCopy 前后半交换 → Mul / Mul / Add"]
+    end
+    X -->|"DataCopy 搬入"| QX
+    CS -->|"DataCopy 搬入"| QC
+    QC --> SC
+    SC --> CMP
+    QX --> CMP
+    CMP --> QY
+    QY -->|"DataCopy 写回"| Y
+```
+
+每个核分到的 32 行 S 按 3.3.5 节切成 31 行 + 1 行两个块，每个块走一遍"搬入 → 计算 → 写出"；cos / sin 块在同一块内只搬一次，之后被 N = 32 个 x 块复用（本例 B = 1，所以是 1 × 32 = 32 次）。下面几节按这条链路的顺序拆开看。
 
 ### 4.1 kernel 入口：一个函数 + 一棵 if 树
 
@@ -590,6 +714,10 @@ __aicore__ inline void RotateHalfBase<OriT, CmpT>::SinCompute(LocalTensor<CmpT> 
 
 结果 [−0.4, 2.2]，与手算一致。
 
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：rotate(x) 需要的负号没有被实现在 x 上，而是在 <code>SinCompute()</code> 里提前折进了 sin 的前半部分——<code>sin_l ← −sin_l</code>。于是每个 x 分块只剩"前后半交换 + Mul / Mul / Add"三步纯向量指令，而那次取负只在每块 sin 上做一次，之后被 B × N 个 x 分块复用（1.4 节的例子里是 1 × 32 = 32 次）。
+</div>
+
 **为什么这样做？** 朴素实现是先 swap 得到 `[x2, x1]`，再对每行的前半取负得到 `[-x2, x1]`——这需要对**每个 x 分块**多做一次只作用于前半的 `Muls`。而把负号转移到 sin 上之后，那次 `Muls` 作用在 sin 上，而 **sin 在一个 UB 分块里只处理一次，之后被 B×N 个 x 复用**（见 4.3）。当 cos/sin 在 B、N 维广播时（最常见的推理/训练场景），取负的开销被摊薄了 B×N 倍；同时 x 的计算路径只剩 swap + `Mul`/`Mul`/`Add`，没有任何条件分支。
 
 这是算子开发里非常典型的思路：**利用数学等价性，把代价从"循环内"移到"循环外"**。
@@ -715,3 +843,17 @@ kernel 测试的 golden 数据由 `tests/ut/op_kernel/rotary_position_embedding_
 - RoPE 算子：[README](https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/README.md) · [aclnn 接口文档](https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/docs/aclnnRotaryPositionEmbedding.md)
 - 论文：[RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864)
 - Ascend C 文档：[《Ascend C 算子开发》](https://hiascend.com/document/redirect/CannCommunityOpdevAscendC)（重点看"硬件架构与数据处理原理"和"Tiling"相关章节）
+
+<!-- 事实核对记录
+本次增补内容（mermaid 图、1.4 节 shape 例子、3.3.4 / 3.3.5 的算例、4 节数据流图）核对过的源码位置。路径相对仓库根目录，分支 9.0.0（commit a138580d）：
+1. GetCoreNumAiv / GetCoreMemSize(UB) 的调用：posembedding/rotary_position_embedding/op_host/rope_rotate_half_tiling.cpp:483-485
+2. UB_NUM_BF16 = 3 * 4、DOUBLE_BUFFER = 2、UB_RESERVE_SIZE = 2 * 1024：同文件 :42、:45、:48
+3. GetStoreLines 中 ubNum = DOUBLE_BUFFER * UB_NUM_BF16、splitUbSize / storeSLines 算式：同文件 :272-281
+4. ChooseTilingMode：BNSD 分支条件与 set_totalSLines(xThirdDim) 在 :325-330；R_B1SD 分支在 :361-366（本例 B=1 命中此分支）；TILING_MODE_R_B1SD = 6 在 :56；TILING_DTYPE_FP16 = 2 在 :59
+5. GetCoreDataTiling 的 former / tail 算式：同文件 :188-209；GetUbLoopTiling 的 ubLoop / ubLast 在 :228-232；R_B1SD 的 X / cos 长度在 :246-249
+6. GetAlignedInfo（D/2 对齐判定、dPadLength 取值）：同文件 :381-398
+7. CheckBnsdBlockSkip 只对 TILING_MODE_BNSD 生效：同文件 :460-477
+8. fp16 路径 InitBuffer（4 个双缓冲队列 + 4 个单缓冲 fp32 TBuf）：posembedding/rotary_position_embedding/op_kernel/rotate_half_bf16.h:76-84
+9. RB1sdProcessBf16 中 cos/sin 每块搬一次、x 按 bnLoop 循环：同文件 :112-131、:224-242
+假设值（非源码事实，文中已标注）：AIV 核数 32；UB 192 KB 为 910B 平台 GetCoreMemSize(UB) 的返回值，沿用原文已有说法，未在本次核对中实测。
+-->
