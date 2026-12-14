@@ -1,0 +1,1671 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。按系列指南 §5.5，这个 24.7k 行的大算子只讲主路径：tiling 入口 + decode（S_q&#x3D;1）走的 IFA 路径 + 一个代表性的 decode kern">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill&#x2F;decode 双场景与分页存储">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。按系列指南 §5.5，这个 24.7k 行的大算子只讲主路径：tiling 入口 + decode（S_q&#x3D;1）走的 IFA 路径 + 一个代表性的 decode kern">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T05:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="Attention">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="KV Cache">
+<meta property="article:tag" content="PagedAttention">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="推理">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 13:00" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          33k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          280 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。按系列指南 §5.5，这个 24.7k 行的大算子只讲主路径：tiling 入口 + decode（S_q&#x3D;1）走的 IFA 路径 + 一个代表性的 decode kernel 头文件；其余路径用表格概括。读不到或未经验证的内容明确标注”待确认”。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>第 03 篇讲的 <code>flash_attention_score</code> 是训练场景：Q、K、V 都是本层现算的、shape 对称的稠密张量，一次前向把 S×S 的注意力矩阵分块算完。到了推理场景，问题变了：K、V 不再现算，而是从 <strong>KV Cache</strong> 里读；序列每生成一个 token 就长一截；decode 阶段 Q 只有 1 行。这三件事把注意力的工程问题从”怎么分块算 S×S”变成了”<strong>怎么高效地读一堆不连续的内存，并且只算 1×S_kv</strong>“。</p>
+<p><code>fused_infer_attention_score</code> 就是 ops-transformer 对这个问题的回答。它是推理引擎（如 MindIE &#x2F; vLLM 类框架）在 昇腾上做自回归解码时真正调用的算子，也是把 <strong>PagedAttention</strong> 的 KV 分页存储、<strong>GQA</strong> 的分组共享、<strong>prefill &#x2F; decode 双场景</strong>三件事塞进同一个 aclnn 接口的”融合入口”。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FlashAttention &#x2F; FlashDecoding</td>
+<td>S_q&#x3D;1 时 B×N1 任务数太少，S_kv 需要切分到多核（FlashDecode）</td>
+<td>§3.3、§5</td>
+</tr>
+<tr>
+<td>PagedAttention &#x2F; KV Cache 管理</td>
+<td><code>block_table</code> + <code>block_size</code> + <code>actual_seq_lengths_kv</code> 三件套；kernel 中 <code>getKVOffset</code> 的地址翻译</td>
+<td>§1.3、§4.3</td>
+</tr>
+<tr>
+<td>GQA &#x2F; MQA</td>
+<td><code>num_key_value_heads</code> 整除 <code>num_heads</code>；一组 Q 头共享一份 K&#x2F;V</td>
+<td>§1.3、§4.4</td>
+</tr>
+<tr>
+<td>Tiling 设计</td>
+<td>同一算子按 S_q 路由到 IFA（decode）&#x2F; PFA（prefill）&#x2F; FAI（split-fuse）三套 tiling</td>
+<td>§2.3、§3.2</td>
+</tr>
+<tr>
+<td>内存带宽优化</td>
+<td>decode 是典型 memory-bound：每步读 4 MB、算 8 MFLOP</td>
+<td>§4.4、§5</td>
+</tr>
+<tr>
+<td>算子接口与约束</td>
+<td>50 多个输入、<code>sparseMode</code> 枚举、PA 的 blockSize 对齐约束</td>
+<td>§1.1、§6</td>
+</tr>
+</tbody></table>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>FusedInferAttentionScore</code>（aclnn 接口有 V1~V5 五个版本，README 示例走 V4）</td>
+<td><code>attention/fused_infer_attention_score/README.md</code></td>
+</tr>
+<tr>
+<td>类别</td>
+<td>推理场景 FlashAttention：同时支持 prefill（PromptFlashAttention）与 decode（IncreFlashAttention）</td>
+<td>README「功能说明」</td>
+</tr>
+<tr>
+<td>query dtype</td>
+<td>FLOAT16 &#x2F; BFLOAT16 &#x2F; INT8</td>
+<td>README 参数表</td>
+</tr>
+<tr>
+<td>key &#x2F; value dtype</td>
+<td>FLOAT16 &#x2F; BFLOAT16 &#x2F; INT8 &#x2F; INT4</td>
+<td>README 参数表</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>Ascend 950PR&#x2F;950DT、Atlas A3 训练&#x2F;推理、Atlas A2 训练&#x2F;推理 支持；200I&#x2F;500 A2、Atlas 推理&#x2F;训练系列 不支持</td>
+<td>README 产品支持表</td>
+</tr>
+<tr>
+<td>输入 layout</td>
+<td>BSH、BSND、TND、BNSD、NTD、BSH_BNSD、BSND_BNSD、BNSD_BSND、NTD_TND、BSH_NBSD、BSND_NBSD、BNSD_NBSD</td>
+<td><code>docs/aclnnFusedInferAttentionScoreV4.md</code></td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>attentionOut</code>（shape 跟随 query，D 维跟随 value）、<code>softmaxLse</code>（可选，FLOAT32，<code>[B,N,Q_S,1]</code>）</td>
+<td>同上</td>
+</tr>
+</tbody></table>
+<p>算子定义在 <code>op_host/fused_infer_attention_score_def.cpp</code>，输入有 32 个、属性 16 个，其中和本文直接相关的是 <code>block_table</code> 输入和 <code>block_size</code> 属性：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_def.cpp:281</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;block_table&quot;</span>)<br>    .<span class="hljs-built_in">ParamType</span>(OPTIONAL)<br>    .<span class="hljs-built_in">DataTypeList</span>(&#123;ge::DT_INT32&#125;)<br>    .<span class="hljs-built_in">FormatList</span>(&#123;ge::FORMAT_ND&#125;)<br>    .<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-comment">// ...</span><br><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_def.cpp:544</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;num_heads&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">Int</span>(<span class="hljs-number">1</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;scale&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Float</span>(<span class="hljs-number">1.0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;input_layout&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">String</span>(<span class="hljs-string">&quot;BSH&quot;</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;num_key_value_heads&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;sparse_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;inner_precise&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">1</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;block_size&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br></code></pre></td></tr></table></figure>
+
+<p>注意三个默认值：<code>num_key_value_heads = 0</code> 表示”不传则等于 <code>num_heads</code>“（即 MHA）；<code>block_size = 0</code> 表示不走 PagedAttention；<code>input_layout</code> 默认 BSH。</p>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p>数学上和训练注意力完全一样，只是 Q 的长度和 K&#x2F;V 的长度不再相等。设 Q 的长度为 $S_q$、K&#x2F;V 的有效长度为 $S_{kv}$，对第 $b$ 个 batch、第 $n$ 个 Q 头：</p>
+<p>$$ O_{b,n} &#x3D; \mathrm{Softmax}\left(\frac{Q_{b,n} K_{b,g(n)}^{\top}}{\sqrt{d}} + M\right) V_{b,g(n)} $$</p>
+<p>其中 $g(n) &#x3D; n \bmod N_1$ 是 GQA 的分组映射（$N_1$ 为 KV 头数，一组 $G &#x3D; N_2 &#x2F; N_1$ 个 Q 头共享同一个 KV 头），$M$ 是可选的 attention mask。decode 时 $S_q &#x3D; 1$，上式退化为一个 $1 \times S_{kv}$ 的向量与 $S_{kv} \times d$ 矩阵的乘法。</p>
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>全文用两组 shape，都取 GQA（$N_2 &#x3D; 32$ 个 Q 头、$N_1 &#x3D; 8$ 个 KV 头，$G &#x3D; 4$）、D&#x3D;128、BF16&#x2F;FP16（2 字节），与系列指南推荐值一致：</p>
+<p><strong>decode 例（主例）</strong>：B&#x3D;1，$S_q$&#x3D;1，$S_{kv}$&#x3D;1024，<code>block_size</code>&#x3D;128，走 PagedAttention。</p>
+<p><strong>prefill 例（对照）</strong>：B&#x3D;1，$S_q$&#x3D;1024，$S_{kv}$&#x3D;1024，不走 PagedAttention。</p>
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">decode: query [1, 32, 1, 128] = 8 KB</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">key cache [BlockNum, 128, 8, 128]</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">actualSeqLengthsKv = [1024]</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">attentionOut [1, 32, 1, 128] = 8 KB</span>
+</div>
+
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">prefill: query [1, 32, 1024, 128] = 8 MB</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">key [1, 8, 1024, 128] = 2 MB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">value [1, 8, 1024, 128] = 2 MB</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">attentionOut [1, 32, 1024, 128] = 8 MB</span>
+</div>
+
+<p>先把 decode 例的 KV Cache 算清楚，后面所有 Tiling 数字都从这里来：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>每个 block 存多少 K</td>
+<td>block_size × N1 × D × 2 B &#x3D; 128 × 8 × 128 × 2</td>
+<td>262,144 B &#x3D; <strong>256 KB</strong>（V 同样 256 KB）</td>
+</tr>
+<tr>
+<td>这条序列需要几个 block</td>
+<td>ceil(S_kv &#x2F; block_size) &#x3D; ceil(1024 &#x2F; 128)</td>
+<td><strong>8 个 block</strong></td>
+</tr>
+<tr>
+<td>这条序列的 K Cache 总量</td>
+<td>8 × 256 KB</td>
+<td><strong>2 MB</strong>（V 也是 2 MB，合计 4 MB）</td>
+</tr>
+<tr>
+<td>key &#x2F; value 张量的 shape（BnNBsD 布局）</td>
+<td>[BlockNum, block_size, N1, D]，BlockNum ≥ 8</td>
+<td>本例至少 [8, 128, 8, 128]</td>
+</tr>
+<tr>
+<td><code>block_table</code> shape</td>
+<td>[B, maxBlockNumPerSeq] &#x3D; [1, 8]，INT32</td>
+<td>32 B</td>
+</tr>
+<tr>
+<td><code>actual_seq_lengths_kv</code></td>
+<td>[B] &#x3D; [1]，INT64</td>
+<td>8 B</td>
+</tr>
+<tr>
+<td><strong>每步 decode 要读的 K&#x2F;V</strong></td>
+<td>2 MB + 2 MB</td>
+<td><strong>4 MB</strong></td>
+</tr>
+<tr>
+<td>每步 decode 的计算量</td>
+<td>2 × B × N2 × S_q × S_kv × D × 2（QK^T 与 PV 各一次）</td>
+<td>2 × 32 × 1024 × 128 × 2 ≈ <strong>16.8 MFLOP</strong></td>
+</tr>
+</tbody></table>
+<p>每步读 4 MB、算 16.8 MFLOP——算术密度约 4 FLOP&#x2F;B，是典型的 <strong>memory-bound</strong> 算子。这就是为什么 decode 的性能优化重点在”少搬、搬得连续、多核分担”，而不是”怎么把 Cube 喂饱”。</p>
+<p>KV Cache 的分页存储可以用色块直观看出来。下面第一行是 <code>block_table[0]</code> 的 8 个条目（逻辑块号 → 物理块号），第二行是物理 block 池：属于这条序列的 8 个 block 散落在池子的不同位置，彼此并不相邻（块号仅作示意）：</p>
+<div style="margin:10px 0;">
+<div style="font-size:13px;color:#555;margin-bottom:4px;">block_table[0]：逻辑块 i → 物理块 block_table[i]</div>
+<div style="display:flex;gap:4px;margin-bottom:8px;">
+  <span style="background:#bbdefb;padding:6px 10px;border-radius:4px;">逻辑块 0 → 物理块 17</span>
+  <span style="background:#c8e6c9;padding:6px 10px;border-radius:4px;">逻辑块 1 → 物理块 3</span>
+  <span style="background:#ffe0b2;padding:6px 10px;border-radius:4px;">逻辑块 2 → 物理块 42</span>
+  <span style="background:#f8bbd0;padding:6px 10px;border-radius:4px;">逻辑块 3 → 物理块 9</span>
+  <span style="background:#d1c4e9;padding:6px 10px;border-radius:4px;">逻辑块 4 → 物理块 100</span>
+  <span style="background:#b2dfdb;padding:6px 10px;border-radius:4px;">逻辑块 5 → 物理块 5</span>
+  <span style="background:#fff59d;padding:6px 10px;border-radius:4px;">逻辑块 6 → 物理块 61</span>
+  <span style="background:#ffccbc;padding:6px 10px;border-radius:4px;">逻辑块 7 → 物理块 88</span>
+</div>
+<div style="font-size:13px;color:#555;margin-bottom:4px;">GM 中的物理 block 池（每个 block 256 KB K + 256 KB V，按 BnNBsD 存 8 个 KV 头 × 128 个 token × 128 维）</div>
+<div style="display:flex;gap:3px;flex-wrap:wrap;font-size:12px;">
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">块 0</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">块 1</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">块 2</span>
+  <span style="background:#c8e6c9;padding:6px 8px;border-radius:3px;">块 3</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">块 4</span>
+  <span style="background:#b2dfdb;padding:6px 8px;border-radius:3px;">块 5</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">块 6</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#f8bbd0;padding:6px 8px;border-radius:3px;">块 9</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#bbdefb;padding:6px 8px;border-radius:3px;">块 17</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#ffe0b2;padding:6px 8px;border-radius:3px;">块 42</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#fff59d;padding:6px 8px;border-radius:3px;">块 61</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#ffccbc;padding:6px 8px;border-radius:3px;">块 88</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+  <span style="background:#d1c4e9;padding:6px 8px;border-radius:3px;">块 100</span>
+  <span style="background:#eeeeee;padding:6px 8px;border-radius:3px;color:#999;">…</span>
+</div>
+</div>
+
+<p>kernel 读第 i 个逻辑块时，按 <code>block_table[i]</code> 跳到对应颜色的物理块，再把 128 个 token 整块搬进 L1——8 次这样的搬运拼出逻辑上连续的 1024 行 K&#x2F;V。下面的图把这条”逻辑序列 → block 表 → 物理 block → L1 连续块”的 gather 链路和对照的 <code>gather_pa_kv_cache</code> 算子画在一起：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph LOGIC[&quot;逻辑视角: 一条序列 1024 个 token&quot;]
+        L[&quot;token 0 到 1023, 连续&quot;]
+    end
+    subgraph TABLE[&quot;block_table 与 seqLens&quot;]
+        BT[&quot;block_table 行 0: 8 个 INT32, 本例 17, 3, 42, 9, 100, 5, 61, 88&quot;]
+        SL[&quot;actual_seq_lengths_kv = 1024, 决定只读 8 个 block&quot;]
+    end
+    subgraph POOL[&quot;GM 物理 block 池 BnNBsD: BlockNum x 128 x 8 x 128&quot;]
+        P17[&quot;物理块 17&quot;]
+        P3[&quot;物理块 3&quot;]
+        P42[&quot;物理块 42&quot;]
+        P9[&quot;物理块 9&quot;]
+        PDOT[&quot;其他 4 个物理块&quot;]
+        OTHER[&quot;属于其他序列的块&quot;]
+    end
+    subgraph KERNEL[&quot;fused_infer_attention_score 的做法: 融合 gather&quot;]
+        G1[&quot;getKVOffset: blockTable[i] x 128 x 1024 元素&quot;]
+        L1[&quot;L1 中拼成连续的 512 行 K 块, 供 MM1&quot;]
+    end
+    subgraph STANDALONE[&quot;gather_pa_kv_cache 的做法: 独立算子&quot;]
+        GR[&quot;输出连续 keyRef 8931 x 16 x 144 形状的 K&quot;]
+    end
+    L --&gt; BT
+    BT --&gt; G1
+    SL --&gt; G1
+    P17 --&gt; G1
+    P3 --&gt; G1
+    P42 --&gt; G1
+    P9 --&gt; G1
+    PDOT --&gt; G1
+    G1 --&gt; L1
+    BT -. 同样的 blockTables 语义 .-&gt; GR
+    P17 -.-&gt; GR
+    GR -. 再喂给不认识 PA 的算子 .-&gt; L1
+</code></pre>
+
+<p>两者用的是同一套 <code>blockTables</code> 语义（接口文档对 <code>block_table</code> 的描述就是”PagedAttention 中 KV 存储使用的 block 映射表”），区别在于融合算子把 gather 融进了 MM1&#x2F;MM2 的搬运，而独立算子要先在 GM 里物化一份连续的 K&#x2F;V。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：训练注意力（第 03 篇）里 Q、K、V 大小相当，都是 S×S 级的计算；推理 decode 里 Q 只有 1 行，计算量塌缩成 O(S_kv×D)，但 K/V 的读取量一点没少。<b>瓶颈从 Cube 变成了 MTE2（搬数）</b>，这决定了后面 Tiling 的分核逻辑完全不同。
+</div>
+
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列关键文件）"><a href="#2-1-目录结构（只列关键文件）" class="headerlink" title="2.1 目录结构（只列关键文件）"></a>2.1 目录结构（只列关键文件）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs text">attention/fused_infer_attention_score/<br>├── op_host/<br>│   ├── fused_infer_attention_score_def.cpp            # 算子定义：32 个输入 + 16 个属性<br>│   ├── fused_infer_attention_score_infershape.cpp     # 输出 shape 推导（跟随 query，D 跟随 value）<br>│   ├── fused_infer_attention_score_tiling.cpp         # Tiling 入口：路由到 FAI / IFA / PFA 三套 tiling<br>│   ├── fused_infer_attention_score_tiling.h           # TilingData 结构体（11 个子结构）<br>│   ├── fused_infer_attention_score_tiling_index.h     # 输入/属性下标常量（BLOCK_TABLE_INDEX = 14 等）<br>│   ├── flash_attention_infer_tiling.h                 # FAI（split-fuse）路径的 tiling 与 tiling key<br>│   ├── arch32/ arch35/                                # Ascend 950 的独立 tiling 实现（本文不展开）<br>│   └── op_api/aclnn_fused_infer_attention_score_v*.cpp # V1~V5 的 aclnn 两段式接口<br>├── op_kernel/<br>│   ├── fused_infer_attention_score.cpp                # kernel 入口：按 tiling key 区间分发到三个子算子<br>│   ├── fused_infer_attention_score_tilingkey.h        # 三个 key 区间的边界常量<br>│   ├── flash_attention_regular_decode.h               # FAI 路径的 decode kernel（本文的代表性 kernel）<br>│   ├── flash_attention_regular.h                      # FAI 路径的 prefill kernel<br>│   ├── attn_infra/gemm/block/block_mmad_qk.hpp        # MM1（QK^T）的分块搬运，含 PagedAttention 地址翻译<br>│   └── kernel_common.hpp                              # Q_TILE_CEIL / MAX_KV_STACK_LEN 等常量<br>├── docs/aclnnFusedInferAttentionScoreV4.md            # 接口文档（2400 行，参数约束的真值）<br>└── examples/test_aclnn_fused_infer_attention_score.cpp<br></code></pre></td></tr></table></figure>
+
+<p>一个重要的工程事实：decode 路径的 tiling 和 kernel <strong>不在本目录里</strong>，而是直接复用 <code>attention/incre_flash_attention/</code>（IFA，增量推理）和 <code>attention/prompt_flash_attention/</code>（PFA，prompt 推理）两个算子的实现。<code>fused_infer_attention_score</code> 做的事情是：统一接口、检查参数、决定走哪条路、把 tiling context 转换成子算子的 context。</p>
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码: aclnnFusedInferAttentionScoreV4GetWorkspaceSize&quot;] --&gt; B[&quot;op_api/aclnn_fused_infer_attention_score_v4.cpp: 参数校验&quot;]
+    B --&gt; C[&quot;框架触发 Infershape: attentionOut 跟随 query, D 跟随 value&quot;]
+    C --&gt; D[&quot;TilingFusedInferAttentionScore (op_host/..._tiling.cpp:2084)&quot;]
+    D --&gt; E&#123;&quot;block_table 是否存在? isPageAttention&quot;&#125;
+    E --&gt; F[&quot;IsUsingFAI: 仅 TND 布局且 D 不超过 256&quot;]
+    E --&gt; G[&quot;IsUsingIFA: IsGqaIfa 要求 queryS == 1 (BSH/BNSD/BSND...)&quot;]
+    E --&gt; H[&quot;否则: TilingProcess4PFA (prefill)&quot;]
+    F --&gt;|&quot;key 落在 5e18 区间&quot;| I[&quot;FAI split-fuse kernel: flash_attention_interface.cpp&quot;]
+    G --&gt;|&quot;key 落在 1e17 区间&quot;| J[&quot;IFA tiling: incre_flash_attention_tiling.cpp IFATiling::DoSubOpTiling&quot;]
+    H --&gt;|&quot;key 落在 1e18 区间, 本例 7 加 1e18&quot;| K[&quot;PFA tiling: prompt_flash_attention_tiling.cpp&quot;]
+    J --&gt; L[&quot;incre_flash_attention_FIAS_arch32 (op_kernel 入口 else 分支)&quot;]
+    K --&gt; M[&quot;prompt_flash_attention_FIAS_arch32&quot;]
+    L --&gt; N[&quot;AI Core: 按 block_table gather K/V, MM1, online softmax, MM2, 写 O&quot;]
+    M --&gt; N
+    I --&gt; N
+</code></pre>
+
+<p>图里出现三次的”key”是 tiling key，device 侧入口 <code>op_kernel/fused_infer_attention_score.cpp</code> 就是用 key 的<strong>区间</strong>而不是精确值来分发的：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_kernel/fused_infer_attention_score.cpp:644</span><br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (TILING_KEY_VAR &gt;= PFA_FlAG_TILING) &#123;<br>    <span class="hljs-built_in">prompt_flash_attention_FIAS_arch32</span>(query, key, value, pse_shift, attenMask, actualSeqLengths,<br>                                actualSeqLengthsKV, <span class="hljs-comment">/* ... 省略量化与 rope 参数 ... */</span><br>                                antiquantOffset, blocktable, queryPaddingSize, kvPaddingSize,<br>                                <span class="hljs-comment">/* ... */</span>, attentionOut, softmaxLse, workspace, tiling);<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (TILING_KEY_VAR &gt;= FIA_FLAG_TILING) &#123;<br>    <span class="hljs-built_in">fused_infer_attention</span>(query, key, value, <span class="hljs-comment">/* ... 省略 ... */</span>,<br>                            learnableSink, attentionOut, softmaxLse, workspace, tiling);<br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    <span class="hljs-built_in">incre_flash_attention_FIAS_arch32</span>(query, key, value, pse_shift, attenMask, actualSeqLengths,<br>                            actualSeqLengthsKV, <span class="hljs-comment">/* ... 省略 ... */</span><br>                            antiquantOffset, blocktable, queryPaddingSize, kvPaddingSize,<br>                            <span class="hljs-comment">/* ... */</span>, attentionOut, softmaxLse, workspace, tiling);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><strong>TilingKey 的编码规则</strong>是”用数量级分家”：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_kernel/fused_infer_attention_score_tilingkey.h:17</span><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> PFA_FlAG_TILING 1000000000000000000   <span class="hljs-comment">// 1e18：prefill（PFA）路径</span></span><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> FIA_FLAG_TILING 100000000000000000    <span class="hljs-comment">// 1e17：decode（IFA）路径</span></span><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> FAI_FLAG_TILING 5000000000000000000   <span class="hljs-comment">// 5e18：split-fuse（FAI）路径</span></span><br></code></pre></td></tr></table></figure>
+
+<ul>
+<li><strong>PFA 路径</strong>：<code>TilingProcess4PFA</code> 里 <code>tilingKey = 7 + 1e18 = 1000000000000000007</code>，然后 <code>SetTilingKey</code> &#x2F; <code>SetBlockDim</code>（<code>fused_infer_attention_score_tiling.cpp:918-925</code>）。</li>
+<li><strong>IFA 路径</strong>：由 <code>IFATiling::GenTilingKey()</code> 生成，<code>baseOffset = modeVal × IFA_TILINGKEYOFFSET + perfMode × IFA_PERF_MODE_TILINGKEYOFFSET</code>，再叠加 layout &#x2F; dtype &#x2F; <strong>paVal</strong> 等字段；其中 <code>paVal = pageAttentionFlag_ ? 2 : 0</code>（<code>incre_flash_attention_tiling.cpp:3409-3466</code>）。也就是说 <strong>PagedAttention 是 tiling key 的一个比特位</strong>，device 侧据此选择带 <code>PAGED_CACHE_FLAG</code> 的 kernel 模板。</li>
+</ul>
+<p><strong>TilingData 结构</strong>在 <code>op_host/fused_infer_attention_score_tiling.h</code>，由 11 个子结构组成。和 KV Cache 直接相关的两个：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.h:58</span><br><span class="hljs-comment">// PageAttention 参数</span><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(FusedInferAttentionPageAttentionParams)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, blockSize)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, maxBlockNumPerBatch)<br>END_TILING_DATA_DEF<br><span class="hljs-comment">// ...</span><br><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.h:94</span><br><span class="hljs-comment">// 外切分核参数</span><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(FusedInferAttentionOuterSplitParams)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">uint32_t</span>, FIA_MAX_AIC_CORE_NUM, bN2End)   <span class="hljs-comment">// 每个核处理到第几个 (b, n2)</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">uint32_t</span>, FIA_MAX_AIC_CORE_NUM, gS1End)   <span class="hljs-comment">// 每个核处理到 S1 的哪个位置</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">uint32_t</span>, FIA_MAX_AIC_CORE_NUM, s2End)    <span class="hljs-comment">// 每个核处理到 S2（KV 长度）的哪个位置</span><br>END_TILING_DATA_DEF<br></code></pre></td></tr></table></figure>
+
+<p><code>bN2End</code> &#x2F; <code>gS1End</code> &#x2F; <code>s2End</code> 三个长度为 <code>FIA_MAX_AIC_CORE_NUM</code>（&#x3D;26，注释写明”25 + 1 保证数组 8 字节对齐”）的数组，就是”<strong>第 i 个核负责 B×N2 的哪一段、S1 的哪一段、S2 的哪一段</strong>“的完整描述——这是 FAI 路径的分核契约。decode 走的 IFA 路径用的是 <code>incre_flash_attention</code> 自己的 <code>IncreFlashAttentionTilingDataV2</code>，语义相同（见 §3.3）。</p>
+<p>其余 9 个子结构一句话概括：<code>BaseParams</code>（B&#x2F;N2&#x2F;G&#x2F;S1&#x2F;S2&#x2F;D、<code>usedCoreNum</code>、<code>scaleValue</code>）、<code>MaskParams</code>（<code>attenMaskFlag</code>、<code>sparseMode</code>、<code>preToken</code>&#x2F;<code>nextToken</code>）、<code>InnerSplitParams</code>（<code>mBaseSize</code>、<code>s2BaseSize</code> 内切块大小）、<code>WorkspaceParams</code>（<code>mm1ResSize</code> &#x2F; <code>mm2ResSize</code> &#x2F; <code>fdAccumOutSize</code> &#x2F; <code>fdLogSumExpSize</code>）、<code>FlashDecodeParams</code>（FlashDecode 的规约分核，字段最多）、<code>PrefixParams</code> &#x2F; <code>PseParams</code> &#x2F; <code>LeftPaddingParams</code> &#x2F; <code>PostQuantParams</code>（本文不展开）。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义与形状推导"><a href="#3-1-算子定义与形状推导" class="headerlink" title="3.1 算子定义与形状推导"></a>3.1 算子定义与形状推导</h3><p><code>def.cpp</code> 里 <code>key</code> &#x2F; <code>value</code> 的 <code>ParamType</code> 是 <code>DYNAMIC</code> 而不是 <code>REQUIRED</code>——这允许它们以 tensorlist 形式传入（非连续场景，每个 batch 一个 tensor）。走 PagedAttention 时它们是单个 4 维 tensor，<code>input_layout</code> 对 K&#x2F;V 失效（接口文档：”在该场景下key、value的inputLayout参数无效”）。</p>
+<p>输出 shape 推导在 <code>infershape.cpp</code>，规则是”其余维度与 query 一致，D 维与 value 一致”：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_infershape.cpp:233</span><br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (attentionOutLayout == <span class="hljs-string">&quot;BNSD&quot;</span>) &#123;<br>    attentionOutShape-&gt;<span class="hljs-built_in">SetDimNum</span>(FIA_LAYOUT_DIM_NUMS_4);<br>    <span class="hljs-built_in">GetQueryBSND</span>(queryShape, queryLayout, numHeadsPtr, b, s1, n1, d1);<br>    <span class="hljs-type">int64_t</span> outD = valueD;<br>    outD = (outD == <span class="hljs-number">0</span> || d1 == <span class="hljs-number">0</span>) ? d1 : outD;      <span class="hljs-comment">// value 的 D 为 0 时退回 query 的 D</span><br>    *attentionOutShape = &#123;b, n1, s1, outD&#125;;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>对本例的 decode 输入 <code>query [1, 32, 1, 128]</code>（BNSD），输出就是 <code>[1, 32, 1, 128]</code>。</p>
+<h3 id="3-2-Tiling-路由表：触发条件-→-路径-→-实现类"><a href="#3-2-Tiling-路由表：触发条件-→-路径-→-实现类" class="headerlink" title="3.2 Tiling 路由表：触发条件 → 路径 → 实现类"></a>3.2 Tiling 路由表：触发条件 → 路径 → 实现类</h3><p><code>TilingFusedInferAttentionScore</code> 是整个算子的”交警”。它先读出关键轴和 <code>isPageAttention</code>，再按顺序问三个问题：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.cpp:2108</span><br><span class="hljs-type">bool</span> isPageAttention = context-&gt;<span class="hljs-built_in">GetOptionalInputShape</span>(BLOCK_TABLE_INDEX) != <span class="hljs-literal">nullptr</span> ? <span class="hljs-literal">true</span> : <span class="hljs-literal">false</span>;<br><span class="hljs-comment">// ... 省略 GetB / GetQueryN / GetQueryS / GetValueD / CheckInputLayout / CheckOutShape ...</span><br><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.cpp:2127</span><br><span class="hljs-type">bool</span> usingIFA = <span class="hljs-built_in">IsUsingIFA</span>(*context, inputLayoutStr, queryD, queryS);<br><span class="hljs-type">bool</span> usingFAI = <span class="hljs-built_in">IsUsingFAI</span>(*context, inputLayoutStr, queryD);<br><span class="hljs-keyword">if</span> (usingFAI) &#123;<br>    <span class="hljs-built_in">OP_CHECK_IF</span>(<span class="hljs-built_in">TilingProcess4SplitFuse</span>(context) != ge::GRAPH_SUCCESS, <span class="hljs-comment">/* ... */</span>, <span class="hljs-keyword">return</span> ge::GRAPH_FAILED);<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (usingIFA) &#123; <span class="hljs-comment">// IFA tiling process</span><br>    <span class="hljs-built_in">OP_CHECK_IF</span>(<span class="hljs-built_in">TilingProcess4IFA</span>(context) != ge::GRAPH_SUCCESS, <span class="hljs-comment">/* ... */</span>, <span class="hljs-keyword">return</span> ge::GRAPH_FAILED);<br>&#125; <span class="hljs-keyword">else</span> &#123; <span class="hljs-comment">// PFA tiling process</span><br>    <span class="hljs-built_in">OP_CHECK_IF</span>(<span class="hljs-built_in">TilingProcess4PFA</span>(context, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(queryD), b, queryS, queryN) != ge::GRAPH_SUCCESS,<br>        <span class="hljs-comment">/* ... */</span>, <span class="hljs-keyword">return</span> ge::GRAPH_FAILED);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong><code>block_table</code> 存在与否就是 PagedAttention 的开关</strong>，不靠任何属性。三条路径的判定条件和本文两个例子落在哪里：</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th>判定函数</th>
+<th>触发条件（摘要）</th>
+<th>tiling 实现</th>
+<th>kernel 入口</th>
+<th>tiling key 区间</th>
+<th>decode 例</th>
+<th>prefill 例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FAI（split-fuse）</td>
+<td><code>IsUsingFAI</code></td>
+<td><code>inputLayout == &quot;TND&quot;</code>、非 MLA、sparseMode ∈ {0,3,4}、D ≤ 256 且 Q&#x2F;K&#x2F;V 的 D 相等</td>
+<td><code>FAInferTiling</code>（<code>flash_attention_infer_tiling.h</code>）</td>
+<td><code>flash_attention_interface.cpp</code></td>
+<td>≥ 5e18</td>
+<td>否（非 TND）</td>
+<td>否（非 TND）</td>
+</tr>
+<tr>
+<td>IFA（decode）</td>
+<td><code>IsUsingIFA</code> → <code>IsGqaIfa</code></td>
+<td>BSH&#x2F;BNSD&#x2F;BSND 等布局下 <strong><code>queryS == 1</code></strong>；或 TND 且 D&#x3D;512；或 MLA &#x2F; 滑窗等</td>
+<td><code>IFATiling</code>（<code>incre_flash_attention_tiling.cpp</code>）</td>
+<td><code>incre_flash_attention_FIAS_arch32</code></td>
+<td>≥ 1e17</td>
+<td><strong>是</strong></td>
+<td>否</td>
+</tr>
+<tr>
+<td>PFA（prefill）</td>
+<td>其余情况</td>
+<td>不满足上两条</td>
+<td><code>PromptFlashAttentionTiling</code></td>
+<td><code>prompt_flash_attention_FIAS_arch32</code></td>
+<td>≥ 1e18</td>
+<td>否</td>
+<td><strong>是</strong></td>
+</tr>
+</tbody></table>
+<p><code>IsGqaIfa</code> 的核心只有一行判断：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.cpp:1552</span><br><span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">IsGqaIfa</span><span class="hljs-params">(gert::TilingContext &amp;context, <span class="hljs-type">const</span> string inputLayoutStr, <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> queryS, <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> queryD)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">if</span> (context.<span class="hljs-built_in">GetOptionalInputTensor</span>(QUERY_ROPE_INDEX) != <span class="hljs-literal">nullptr</span>) &#123;<br>        <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;<br>    &#125;<br>    <span class="hljs-keyword">if</span> ((inputLayoutStr == <span class="hljs-string">&quot;TND_NTD&quot;</span>) || (inputLayoutStr == <span class="hljs-string">&quot;TND&quot;</span>)) &#123;<br>        <span class="hljs-keyword">if</span> (queryD == <span class="hljs-number">512</span>) &#123; <span class="hljs-comment">// 512: qD need 512</span><br>            <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span>;<br>        &#125;<br>    &#125;<br>    <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> ((inputLayoutStr == <span class="hljs-string">&quot;BSH&quot;</span>) || (inputLayoutStr == <span class="hljs-string">&quot;BNSD&quot;</span>) || (inputLayoutStr == <span class="hljs-string">&quot;BSND&quot;</span>) ||<br>            (inputLayoutStr == <span class="hljs-string">&quot;BNSD_NBSD&quot;</span>) || (inputLayoutStr == <span class="hljs-string">&quot;BSND_NBSD&quot;</span>) || (inputLayoutStr == <span class="hljs-string">&quot;BSH_NBSD&quot;</span>)) &#123;<br>        <span class="hljs-keyword">if</span> (queryS == <span class="hljs-number">1</span>) &#123;<br>            <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span>;<br>        &#125;<br>    &#125;<br>    <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>这就是”<strong>为什么要分 prefill &#x2F; decode 两套 tiling</strong>“在代码层面的答案：$S_q &#x3D; 1$ 时 Q 侧只有 $B \times N_2 &#x3D; 32$ 行，训练注意力那套”把 S_q 切到核”的策略根本切不出几块；而 $S_{kv}$ 很长，必须换一套以 KV 为主的切法。两套 tiling 的差异见 §3.5。</p>
+<h3 id="3-3-用-decode-例算一遍-tiling"><a href="#3-3-用-decode-例算一遍-tiling" class="headerlink" title="3.3 用 decode 例算一遍 tiling"></a>3.3 用 decode 例算一遍 tiling</h3><p>decode 例走 <code>TilingProcess4IFA</code> → <code>IFATiling::DoSubOpTiling</code>。按调用顺序，host 依次算出下面这些量，每一步都给出本例的数值。</p>
+<p><strong>第一步：核数与分组。</strong> <code>GetNpuInfo()</code> 从平台取 <code>aivNum_ = GetCoreNumAiv()</code>、<code>aicNum_ = GetCoreNumAic()</code>，并要求 AIV:AIC 只能是 1:1 或 1:2（<code>incre_flash_attention_tiling.cpp:130-143</code>）。非 310P、非 CubeView 模式下 <code>coreNum_ = aivNum_</code>（<code>SetCoreNum()</code>，第 97-115 行）。下文按 A2 典型配置 <strong>AIV:AIC &#x3D; 2:1、aivNum_ &#x3D; 48</strong> 计算（具体板卡的核数待确认，算法本身与核数无关）。分组数 $G &#x3D; N_2 &#x2F; N_1 &#x3D; 32 &#x2F; 8 &#x3D; 4$，在 IFA tiling 里叫 <code>nNumOfQInOneGroup_</code>。</p>
+<p><strong>第二步：要不要 FlashDecode？</strong> <code>IsFlashDecode()</code> 里有一条针对 PagedAttention 的经验规则：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/incre_flash_attention/op_host/incre_flash_attention_tiling_check.cpp:1001</span><br><span class="hljs-keyword">if</span> (pageAttentionFlag_ &amp;&amp; socVersion_ == IfaSocVersion::SOC_ASCEND_910B &amp;&amp;<br>    perfMode != IfaPerfMode::CUBE_VIEW_MM_MLA &amp;&amp; maxActualseq_ &lt;= <span class="hljs-number">1024U</span>) &#123; <span class="hljs-comment">// 1024, 经验值</span><br>    <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>本例 <code>maxActualseq_ = 1024</code>，<strong>不启用 FlashDecode</strong>。即使序列更长，GQA 场景还要同时满足 <code>B × N1 ≤ 0.4 × coreNum</code>（&#x3D; 19.2，本例 8 ≤ 19.2 ✓）和 <code>maxActualseq_ ≥ 2048</code> 才会切 KV（<code>CheckCoreOkFlag</code>，第 1021-1047 行）。所以 S_kv ≤ 1024 的 PA decode 一律走下面的”按 B×N1 分核”路径。</p>
+<p><strong>第三步：S_kv 的内切块大小。</strong> <code>CalcInnerSize(seqSize_)</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp:2606</span><br>sInnerSize_ = MAX_SPLIT_SIZE; <span class="hljs-comment">// 8192</span><br><span class="hljs-keyword">if</span> (antiQuantFlag_) &#123;<br>    <span class="hljs-comment">// ... 省略伪量化分支 ...</span><br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    <span class="hljs-comment">// GQA 场景下 nNumOfQInOneGroup_ 和 sInnerSize_ 直接影响 workspace 大小，</span><br>    <span class="hljs-comment">// 这里根据 nNumOfQInOneGroup_ 将 sInnerSize_ 分为 8192、4096、2048 三档</span><br>    <span class="hljs-type">uint32_t</span> sInnerSize[<span class="hljs-number">3U</span>] = &#123;<span class="hljs-number">8192U</span>, <span class="hljs-number">4096U</span>, <span class="hljs-number">2048U</span>&#125;;<br>    <span class="hljs-type">uint32_t</span> idx = std::<span class="hljs-built_in">min</span>(nNumOfQInOneGroup_ / <span class="hljs-number">5U</span>, <span class="hljs-number">2U</span>);<br>    sInnerSize_ = sInnerSize[idx];<br>&#125;<br><span class="hljs-comment">// ... 省略 rope / 310P 分支 ...</span><br><span class="hljs-comment">// PA 特性泛化场景，blockSize_ 可能为 112 等值，无法被 sInnerSize_ 整除时向下对齐到 blockSize 的倍数</span><br><span class="hljs-keyword">if</span> (pageAttentionFlag_ &amp;&amp; blockSize_ != <span class="hljs-number">0U</span>) &#123;<br>    <span class="hljs-keyword">if</span> (sInnerSize_ % blockSize_ != <span class="hljs-number">0U</span>) &#123;<br>        sInnerSize_ = (sInnerSize_ / blockSize_) * blockSize_;<br>    &#125;<br>&#125;<br>sInnerLoopTimes_ = (seqSize + sInnerSize_ - <span class="hljs-number">1U</span>) / sInnerSize_;   <span class="hljs-comment">// S_kv 要循环几次</span><br>sInnerSizeTail_ = seqSize - (sInnerLoopTimes_ - <span class="hljs-number">1U</span>) * sInnerSize_;<br><span class="hljs-keyword">if</span> (sInnerSize_ &gt; seqSize &amp;&amp; (!(isWorkspace_ &amp;&amp; splitKVFlag_))) &#123;<br>    sInnerSize_ = seqSize;                                          <span class="hljs-comment">// 块比序列还长：缩成序列长度</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>代入本例：<code>idx = min(4/5, 2) = 0</code> → <code>sInnerSize_ = 8192</code>；<code>8192 % 128 == 0</code> 不用下调；<code>sInnerLoopTimes_ = ceil(1024/8192) = 1</code>；最后 <code>sInnerSize_</code> 缩成 1024。<strong>S_kv 在本例只循环 1 次</strong>——一个内切块就装下了整个序列的 1024 个 token。</p>
+<p>把序列拉长可以看到循环次数怎么变：S_kv &#x3D; 16384 时 <code>ceil(16384/8192) = 2</code> 次；S_kv &#x3D; 20480 时 <code>ceil(20480/8192) = 3</code> 次，尾块 <code>sInnerSizeTail_ = 20480 − 2×8192 = 4096</code>。这些数字直接对应 §4.3 里 kernel 的 <code>sInnerLoop</code> 循环。</p>
+<p><strong>第四步：B×N2 怎么分核。</strong> <code>SplitBN()</code> 先算任务总数 <code>bn</code>，再按任务数和核数的关系选分法：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp:2353</span><br><span class="hljs-function">ge::graphStatus <span class="hljs-title">IFATiling::SplitBN</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint32_t</span> bn;<br>    <span class="hljs-keyword">if</span> (inputLayout_ == IfaLayout::BSH_BSND || (gqaKvNZFlag_ &amp;&amp; inputLayout_ == IfaLayout::TND)) &#123;<br>        bn = batchSize_ * numKvHeads_ * s1Outer_;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        bn = batchSize_ * numKvHeads_ * gOuter_;     <span class="hljs-comment">// 本例：1 × 8 × 1 = 8</span><br>    &#125;<br>    <span class="hljs-comment">// ... 省略 ...</span><br>    <span class="hljs-keyword">if</span> (actualLenDims_ == <span class="hljs-number">1U</span> || bn &lt;= coreNum_ || <span class="hljs-comment">/* ... */</span>) &#123;<br>        <span class="hljs-keyword">return</span> <span class="hljs-built_in">SplitBN_V0</span>();                          <span class="hljs-comment">// 任务数 ≤ 核数：一核一个任务</span><br>    &#125;<br>    <span class="hljs-comment">// ... 省略：任务数 &gt; 核数时按 actualSeqLengths 负载均衡分核 ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>注意这里的 <code>bn</code> 用的是 <strong><code>numKvHeads_</code>（N1&#x3D;8）而不是 <code>numHeads_</code>（N2&#x3D;32）</strong>——这就是 GQA 在 tiling 里的体现：一组 4 个 Q 头共享同一份 K&#x2F;V，所以以 KV 头为调度单位，K&#x2F;V 只搬一次。<code>gOuter_</code> 对非 MLA 场景默认为 1（第 407 行）。本例 <code>bn = 8 ≤ coreNum_ = 48</code>，走 <code>SplitBN_V0()</code>，用的是系列第 01 篇讲过的 former &#x2F; tail 模式：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp:2537</span><br>formerCoreNum_ = bn % coreNum_;                 <span class="hljs-comment">// 8 % 48 = 8</span><br><span class="hljs-keyword">if</span> (formerCoreNum_ == <span class="hljs-number">0U</span>) &#123;<br>    blockSplitBn2Range_ = bn / coreNum_;<br>    tailSplitedBatchRange_ = blockSplitBn2Range_;<br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    blockSplitBn2Range_ = bn / coreNum_ + <span class="hljs-number">1U</span>;  <span class="hljs-comment">// 0 + 1 = 1：前 8 个核每个 1 个任务</span><br>    tailSplitedBatchRange_ = blockSplitBn2Range_ - <span class="hljs-number">1U</span>;<br>&#125;<br>usedCoreNum_ = bn &gt; coreNum_ ? coreNum_ : bn;  <span class="hljs-comment">// 8</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0U</span>; i &lt; formerCoreNum_; i++) &#123;<br>    startIdxEachCore_[i] = blockSplitBn2Range_ * i;   <span class="hljs-comment">// 第 i 个核从第 i 个任务开始</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>结果：只用 8 个调度单位（<code>usedCoreNum_ = 8</code>），每个负责 1 个 KV 头及其对应的 4 个 Q 头。</strong> 在 AIV:AIC &#x3D; 2:1 的配置下，这 8 个单位对应 8 个 Cube 核加 16 个向量核；48 个向量核里仍有 32 个闲置，这是 decode 并行度不足的根源，也是 FlashDecode 存在的理由（§5）。</p>
+<p>最后 <code>CalcNumBlocks()</code> 用 <code>aivNum = cvRatio_ × usedCoreNum_ = 16</code>、<code>aicNum = usedCoreNum_ = 8</code> 调 <code>CalcTschBlockDim(aivNum, aicNum, aivNum)</code> 得到 BlockDim（第 3473 行起；精确值待确认）。</p>
+<p>把上面四步汇成一张表：</p>
+<table>
+<thead>
+<tr>
+<th>Tiling 量</th>
+<th>代码字段</th>
+<th>本例算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>分组数</td>
+<td><code>nNumOfQInOneGroup_</code></td>
+<td>32 &#x2F; 8</td>
+<td>4</td>
+</tr>
+<tr>
+<td>可用向量核</td>
+<td><code>coreNum_</code> &#x3D; <code>aivNum_</code></td>
+<td>平台 <code>GetCoreNumAiv()</code>（A2 典型 48，待确认）</td>
+<td>48</td>
+</tr>
+<tr>
+<td>FlashDecode</td>
+<td><code>splitKVFlag_</code></td>
+<td>PA 且 S_kv ≤ 1024 → false</td>
+<td>关闭</td>
+</tr>
+<tr>
+<td>S_kv 内切块</td>
+<td><code>sInnerSize_</code></td>
+<td>min(8192, S_kv)，按 128 对齐</td>
+<td>1024</td>
+</tr>
+<tr>
+<td>S_kv 循环次数</td>
+<td><code>sInnerLoopTimes_</code></td>
+<td>ceil(1024 &#x2F; 8192)</td>
+<td><strong>1</strong></td>
+</tr>
+<tr>
+<td>任务总数</td>
+<td><code>bn</code></td>
+<td>B × N1 × gOuter &#x3D; 1 × 8 × 1</td>
+<td>8</td>
+</tr>
+<tr>
+<td>实际用核</td>
+<td><code>usedCoreNum_</code></td>
+<td>min(8, 48)</td>
+<td><strong>8</strong></td>
+</tr>
+<tr>
+<td>每核任务</td>
+<td><code>blockSplitBn2Range_</code></td>
+<td>1</td>
+<td>1 个 KV 头 &#x3D; 4 个 Q 头</td>
+</tr>
+<tr>
+<td>每核读 K</td>
+<td>—</td>
+<td>1024 × 128 × 2 B</td>
+<td>256 KB</td>
+</tr>
+<tr>
+<td>每核读 V</td>
+<td>—</td>
+<td>同上</td>
+<td>256 KB</td>
+</tr>
+<tr>
+<td>每核读 Q</td>
+<td>—</td>
+<td>4 × 1 × 128 × 2 B</td>
+<td>1 KB</td>
+</tr>
+<tr>
+<td>每核写 O</td>
+<td>—</td>
+<td>4 × 1 × 128 × 2 B</td>
+<td>1 KB</td>
+</tr>
+</tbody></table>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p>IFA 的 workspace 由 <code>IFATiling::CalcWorkSpace()</code>（<code>incre_flash_attention_tiling.cpp:2805</code>）计算，起点是 <code>libapiSize_</code>（平台 <code>GetLibApiWorkSpaceSize()</code>），然后累加四类用途：</p>
+<ol>
+<li><strong>Cube&#x2F;Vector 的中间结果</strong>：<code>CalcWorkSpaceForBmmAll()</code> 为每个活动核预留 MM1 结果（<code>mmResUbSize_</code>）、softmax 结果、MM2 结果（<code>bmm2ResUbSize_</code>）等。这两个尺寸由 <code>CalcUbBmm()</code> 给出：<code>mmResUbSize_ = msdIterNum_ × sInnerSizeAlign_ × cubeMSize</code>，其中 <code>cubeMSize = nNumOfQInOneGroup_ × qSeqSize_ = 4</code>，本例 &#x3D; 1024 × 4 &#x3D; 4096 个元素；<code>bmm2ResUbSize_ = headDimAlign_ × 4 = 512</code> 个元素。</li>
+<li><strong>FlashDecode 规约区</strong>：<code>NormalCalcFDWorkSpace()</code> 在 <code>splitKVFlag_</code> 为真时预留 <code>accumOutSize + logSumExpSize</code>——每个任务块各一份部分和与 (logsumexp)。本例 FD 关闭，这部分为 0。</li>
+<li><strong>PagedAttention 回调信息</strong>：每个活动核 64 B × 2 份（MM1、MM2 各一份，”matmul 回调信息需要 7 个 uint32 值，dcci cacheline 需要 64B 对齐”）。本例 &#x3D; 8 × 64 × 2 &#x3D; <strong>1 KB</strong>。</li>
+<li><strong>系统前缀等可选特性</strong>：<code>isSysPrefixTiling_</code> 为真时追加 rowMax&#x2F;rowSum 等，本例为 0。</li>
+</ol>
+<p>所以 workspace 的语义是”<strong>Cube 与 Vector 之间不经过 UB 的交接区 + 多核规约的暂存区</strong>“，而不是输入输出的副本。总大小依赖 <code>libapiSize_</code> 和 matmul tiling 的结果，本例的精确字节数待确认；上面第 3 项 1 KB 是可以手算的部分。</p>
+<h3 id="3-5-prefill-例的-tiling-差异"><a href="#3-5-prefill-例的-tiling-差异" class="headerlink" title="3.5 prefill 例的 tiling 差异"></a>3.5 prefill 例的 tiling 差异</h3><p>prefill 例（$S_q$ &#x3D; 1024）不满足 <code>IsGqaIfa</code>（要求 <code>queryS == 1</code>）也不满足 <code>IsUsingFAI</code>（要求 TND），落到 <code>TilingProcess4PFA</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.cpp:918</span><br><span class="hljs-type">uint64_t</span> tilingKey = <span class="hljs-number">7U</span>;<br><span class="hljs-type">uint32_t</span> blockDimToBeSet;<br>pfa_tiling.fromPFA_ = <span class="hljs-literal">false</span>;<br>ret = pfa_tiling.<span class="hljs-built_in">RunBigKernelTilingWithParams</span>(contextParamsForPFATiling, tilingKey, blockDimToBeSet, pfaTilingData);<br>tilingKey += BENCHMARK_TILING_KEY;                 <span class="hljs-comment">// 1e18</span><br>context-&gt;<span class="hljs-built_in">SetTilingKey</span>(tilingKey);                  <span class="hljs-comment">// 1000000000000000007</span><br>context-&gt;<span class="hljs-built_in">SetBlockDim</span>(blockDimToBeSet);<br>pfaTiling.<span class="hljs-built_in">PromptFlashAttentionSetTilingData</span>(context, pfaTilingData);<br></code></pre></td></tr></table></figure>
+
+<p>PFA 的 TilingData 是另一套 <code>PromptFlashAttentionTilingData</code>，分核的核心字段是 <code>s1OuterSize</code> &#x2F; <code>s2OuterSize</code>（<code>prompt_flash_attention_tiling.cpp:4854-4863</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">auto</span> &amp;coreParams = mlaTilingData.PFAcoreParams;<br>coreParams.<span class="hljs-built_in">set_s1BaseSize</span>(s1BasicBlock);<br>coreParams.<span class="hljs-built_in">set_s1BaseTailSize</span>(<span class="hljs-built_in">CalcTailSize</span>(s1Size, s1BasicBlock));<br>coreParams.<span class="hljs-built_in">set_s1OuterSize</span>(<span class="hljs-built_in">CeilDivision</span>(s1Size, s1BasicBlock));     <span class="hljs-comment">// S_q 被切成几段</span><br>coreParams.<span class="hljs-built_in">set_s2BaseSize</span>(s2BasicBlock);<br>coreParams.<span class="hljs-built_in">set_s2BaseTailSize</span>(<span class="hljs-built_in">CalcTailSize</span>(s2Size, s2BasicBlock));<br>coreParams.<span class="hljs-built_in">set_s2OuterSize</span>(<span class="hljs-built_in">CeilDivision</span>(s2Size, s2BasicBlock));     <span class="hljs-comment">// S_kv 被切成几段</span><br>nRatio = std::<span class="hljs-built_in">min</span>(nRatio, coreParams.<span class="hljs-built_in">get_s2OuterSize</span>());<br>coreParams.<span class="hljs-built_in">set_s2OuterSize</span>(<span class="hljs-built_in">CeilDivision</span>(coreParams.<span class="hljs-built_in">get_s2OuterSize</span>(), nRatio));<br>coreParams.<span class="hljs-built_in">set_nRatio</span>(nRatio);<br></code></pre></td></tr></table></figure>
+
+<p>两个例子的对照（prefill 的 <code>s1BasicBlock</code> &#x2F; <code>s2BasicBlock</code> 具体取值由 PFA tiling 内部按 UB 容量计算，本文未展开，标为待确认；下面的差异是结构性的）：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>decode 例（IFA）</th>
+<th>prefill 例（PFA）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Q 行数</td>
+<td>B × N2 × S_q &#x3D; 32</td>
+<td>B × N2 × S_q &#x3D; 32,768</td>
+</tr>
+<tr>
+<td>调度单位</td>
+<td>(b, <strong>kv 头</strong>)，共 8 个任务，GQA 共享 K&#x2F;V</td>
+<td>(b, <strong>q 头</strong>, S_q 段)，S_q 可切成 <code>s1OuterSize</code> 段</td>
+</tr>
+<tr>
+<td>可切到核的维度</td>
+<td>只有 B×N1；S_kv 在核内循环</td>
+<td>S_q 与 S_kv 都可外切（<code>s1OuterSize</code>、<code>s2OuterSize</code>）</td>
+</tr>
+<tr>
+<td>本例并行度</td>
+<td>8 个任务 → 8 个核</td>
+<td>32 个 (b, n2) × s1OuterSize 段 → 可填满所有核</td>
+</tr>
+<tr>
+<td>S_kv 内切块</td>
+<td><code>sInnerSize_</code> &#x3D; 1024（受 8192&#x2F;4096&#x2F;2048 三档和 blockSize 对齐约束）</td>
+<td><code>s2BaseSize</code>（UB 驱动，待确认）</td>
+</tr>
+<tr>
+<td>TilingData</td>
+<td><code>IncreFlashAttentionTilingDataV2</code>（IFA）</td>
+<td><code>PromptFlashAttentionTilingData</code>（PFA）</td>
+</tr>
+<tr>
+<td>tiling key</td>
+<td><code>GenTilingKey()</code>，paVal 位标记 PA</td>
+<td>1000000000000000007</td>
+</tr>
+<tr>
+<td>每核读 K&#x2F;V</td>
+<td>256 KB + 256 KB（一个 KV 头）</td>
+<td>按 <code>s2BaseSize</code> 分块，每块 × 128 × 2 B</td>
+</tr>
+<tr>
+<td>瓶颈</td>
+<td>搬数（memory-bound）</td>
+<td>计算与搬数并重，更接近训练 FlashAttention</td>
+</tr>
+</tbody></table>
+<p>一句话：<strong>prefill 把 Q 的 S 维当成分核的主要来源，decode 没有 S_q 可切，只能靠 B×N1 和 S_kv 的切分。</strong></p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><p>入口函数 <code>fused_infer_attention_score</code> 的签名有 32 个 <code>__gm__ uint8_t*</code> 参数，与 def.cpp 的输入一一对应，<code>blocktable</code> 是第 14 个（下标 <code>BLOCK_TABLE_INDEX = 14</code>）。入口本身不含计算，只按 §2.2 的三个 key 区间分发；FAI 区间（≥ 5e18）内部再用精确 key 选择上百个模板（<code>QF16_KVF16_OUTF16_NOLSEOUT_TND_PAGEDCACHE_CAUSALMASK_SPLITFUSE_TILING</code> 这类命名里，<code>PAGEDCACHE</code> 与否就是 <code>PAGED_CACHE_FLAG</code> 模板参数）。本节的代表性 kernel 选 FAI 路径的 <code>flash_attention_regular_decode.h</code>——它是最”干净”的 decode 实现，PagedAttention 的 gather 逻辑在里面一目了然；IFA 路径的 kernel 结构相同但分支更多。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><pre><code class=" mermaid">flowchart LR
+    subgraph GM[&quot;GM&quot;]
+        Q[&quot;query: 1 x 32 x 1 x 128, 8 KB&quot;]
+        KC[&quot;key cache: BlockNum x 128 x 8 x 128&quot;]
+        VC[&quot;value cache: BlockNum x 128 x 8 x 128&quot;]
+        BT[&quot;block_table: 1 x 8, INT32&quot;]
+        SKV[&quot;actualSeqLengthsKv: 1024&quot;]
+        WS[&quot;workspace: S / P / OTmp / FD 规约区&quot;]
+        O[&quot;attentionOut: 1 x 32 x 1 x 128, 8 KB&quot;]
+    end
+    subgraph CORE[&quot;每个核 (本例 8 个核, 每核 1 个 KV 头)&quot;]
+        direction TB
+        T0[&quot;读 taskIdx: curBatch, kvNBlockIdx&quot;]
+        T1[&quot;kvSeqlen = actualKvseqlen[curBatch]，kvSLoopNumTotal = ceil(kvSeqlen, blockSize) = 8&quot;]
+        T2[&quot;getKVOffset: kOffset = blockTable[i] x blockSize x strideKV&quot;]
+        L1[&quot;L1: Q 4 行 + K 块 (最多 MAX_KV_STACK_LEN=512 行)&quot;]
+        MM1[&quot;Cube MM1: S = Q x K^T, 4 x 512&quot;]
+        V1[&quot;Vector: online softmax (scale, max, exp, sum) 得到 P&quot;]
+        L1B[&quot;L1: V 块&quot;]
+        MM2[&quot;Cube MM2: O += P x V&quot;]
+        T3[&quot;下一个 block_stack (步进 MAX_KV_STACK_LEN/blockSize = 4 个 block)&quot;]
+        T2 --&gt; T3
+        T3 --&gt; MM1
+    end
+    Q --&gt; L1
+    BT --&gt; T2
+    SKV --&gt; T1
+    KC --&gt; L1
+    VC --&gt; L1B
+    MM1 --&gt; WS
+    WS --&gt; V1
+    V1 --&gt; WS
+    WS --&gt; MM2
+    MM2 --&gt; O
+</code></pre>
+
+<p>decode 的单核数据流是一个 <strong>“按 KV block 堆叠的外循环 + QK^T &#x2F; softmax &#x2F; PV 的三段流水”</strong>：Q 只有 4 行，第一次进 L1 后就不再搬；K、V 按 block 依次进 L1；每次 MM1 的结果写到 workspace，Vector 核读 workspace 做 online softmax，再写回 workspace 供 MM2 用。Q 与 K&#x2F;V 的读比是 1 KB : 512 KB，<strong>KV 的搬运效率几乎就是整个 kernel 的效率</strong>。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><p><strong>第一步：从 tiling 取参数、绑定全局内存。</strong> <code>FAInferKernelDecoding::operator()</code> 开头把 TilingData 里的 <code>blockSize</code>、<code>maxNumBlocksPerBatch</code>、<code>kvHeads</code> 等读到寄存器，并把 workspace 切成 <code>gS</code>（MM1 结果）、<code>gP</code>（softmax 结果）、<code>gOTmp</code> &#x2F; <code>gOUpdate</code>（输出累加）四段（<code>flash_attention_regular_decode.h:74-128</code>）。其中 <code>gBlockTable</code> 的类型是 <code>GlobalTensor&lt;int32_t&gt;</code>，与 def.cpp 的 <code>DT_INT32</code> 一致。</p>
+<p><strong>第二步：算出这条序列有多少个 KV block、一次堆叠几个。</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_kernel/flash_attention_regular_decode.h:257</span><br><span class="hljs-type">uint32_t</span> noSkipKvS = kvSeqlen;                                        <span class="hljs-comment">// 本例 1024</span><br><span class="hljs-type">uint32_t</span> kvSLoopNumTotal = NpuArch::Detail::Alignment::<span class="hljs-built_in">CeilDiv</span>(noSkipKvS, pagedBlockSize);   <span class="hljs-comment">// ceil(1024/128) = 8</span><br><br><span class="hljs-type">uint32_t</span> blockStackNum = MAX_KV_STACK_LEN / pagedBlockSize;           <span class="hljs-comment">// 512 / 128 = 4：一次搬 4 个 block</span><br><span class="hljs-type">uint32_t</span> stackSeqTile;<br><span class="hljs-type">uint32_t</span> stackSeqTilePad = blockStackNum * pagedBlockSize;            <span class="hljs-comment">// 512 行</span><br><span class="hljs-type">uint32_t</span> preKVNum = PRE_LAUNCH * blockStackNum;                       <span class="hljs-comment">// 2 × 4：预取 2 轮</span><br><span class="hljs-type">int32_t</span> stackSeqCount = <span class="hljs-number">0</span>;<br><span class="hljs-comment">// ...</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> kvSIdx = <span class="hljs-number">0</span>; kvSIdx &lt; kvSLoopNumTotal + preKVNum; kvSIdx += blockStackNum) &#123;<br>    <span class="hljs-keyword">if</span> (kvSIdx &lt; kvSLoopNumTotal) &#123;<br>        <span class="hljs-keyword">if</span> (kvSIdx + blockStackNum &gt; kvSLoopNumTotal - <span class="hljs-number">1U</span>) &#123;<br>            stackSeqTile = noSkipKvS - kvSIdx * pagedBlockSize;       <span class="hljs-comment">// 尾块：实际行数</span><br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            stackSeqTile = pagedBlockSize * blockStackNum;            <span class="hljs-comment">// 整块：512 行</span><br>        &#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>MAX_KV_STACK_LEN = 512</code>、<code>PRE_LAUNCH = 2</code>、<code>Q_TILE_CEIL = 128</code> 是 <code>kernel_common.hpp:44-51</code> 的常量。本例 8 个 block、每次堆 4 个，外循环 <code>kvSIdx = 0, 4</code> 共 <strong>2 轮</strong>（再加 2 轮预取收尾），每轮 MM1 的形状是 <code>rowNum × stackSeqTile = 4 × 512</code>。注意这个”512 行一堆”的粒度比 host 侧 <code>sInnerSize_ = 1024</code> 更细：host 的内切块决定 workspace 的大小，kernel 内部再按 L1 容量拆成 512 行的小块。</p>
+<p><strong>第三步：PagedAttention 的地址翻译——非线性内存如何变成连续 KV。</strong> 这是本算子最核心的一行代码：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/fused_infer_attention_score/op_kernel/attn_infra/gemm/block/block_mmad_qk.hpp:175</span><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span></span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">getKVOffset</span><span class="hljs-params">(AscendC::GlobalTensor&lt;<span class="hljs-type">int32_t</span>&gt; &amp;gBlockTable, <span class="hljs-type">uint32_t</span> &amp;kOffset, <span class="hljs-type">uint32_t</span> nowNIdx,</span></span><br><span class="hljs-params"><span class="hljs-function">     <span class="hljs-type">uint32_t</span> startOffset, <span class="hljs-type">uint32_t</span> strideKV, <span class="hljs-type">uint32_t</span> blockSize)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint32_t</span> blockTableId = gBlockTable.<span class="hljs-built_in">GetValue</span>(nowNIdx);              <span class="hljs-comment">// 第 nowNIdx 个逻辑块在哪个物理块</span><br>    kOffset = blockTableId * blockSize * strideKV + startOffset * strideKV;   <span class="hljs-comment">// 物理块起点 + 块内偏移</span><br>&#125;<br><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span></span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">resetBlockStart</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> kvStart, <span class="hljs-type">uint32_t</span> pagedBlockSize)</span></span><br><span class="hljs-function"></span>&#123;<br>    blockStartOffset = kvStart * maxKVStackLen % pagedBlockSize;   <span class="hljs-comment">// 本轮从块内第几行开始</span><br>&#125;<br><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span></span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">updateBlockOffset</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> nowLen, <span class="hljs-type">uint32_t</span> &amp;curBlockIdx, <span class="hljs-type">uint32_t</span> blockSize)</span></span>&#123;<br>    <span class="hljs-keyword">if</span>(blockStartOffset + nowLen == blockSize)&#123;                      <span class="hljs-comment">// 这个块读满了，换下一个逻辑块</span><br>        blockStartOffset = <span class="hljs-number">0</span>;<br>        curBlockIdx++;<br>    &#125; <span class="hljs-keyword">else</span>&#123;<br>        blockStartOffset += nowLen;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>strideKV = kvHeads × embed = 8 × 128</code> 是 BnNBsD 布局下一个 token 的 K 在 GM 里的行跨度。于是第 <code>nowNIdx</code> 个逻辑块的第 <code>startOffset</code> 个 token 的地址 &#x3D; <code>block_table[nowNIdx] × 128 × 1024 + startOffset × 1024</code>（元素数）。<code>blockMmadQK</code> 的调用方把 <code>gBlockTable[blockBOffset]</code>（<code>blockBOffset = curBatch × maxNumBlocksPerBatch</code>，即本 batch 在表中的起点）传进来，搬运循环里 <code>getKVOffset</code> &#x2F; <code>updateBlockOffset</code> 交替推进，<strong>把 8 个散落在任意物理位置的 block 逐块搬进 L1，拼成逻辑上连续的 K</strong>。这里没有”先 gather 到一段连续 GM 再算”的中间步骤——地址翻译直接融进了 MM1 的搬运指令里。</p>
+<p><strong>第四步：MM1、online softmax、MM2。</strong> Cube 侧 <code>blockMmadQK(gQ[...], gK[...], gS[...], gBlockTable[blockBOffset], ...)</code> 算 $S &#x3D; QK^\top$，结果写 workspace；Vector 侧 <code>epilogueOnlineSoftmax(gP, gS, ...)</code> 做 online softmax（第 334 行，<code>(stackSeqCount == 0)</code> 作为”是否第一块”的标志决定要不要初始化 max&#x2F;sum）；然后 <code>blockMmadPV</code> 算 $O \mathrel{+}&#x3D; P V$。这三步与训练 FlashAttention 的分块 online softmax 相同，区别只在 M 维从 128 行变成了 4 行。</p>
+<h3 id="4-4-用-decode-例走一遍单个核的执行"><a href="#4-4-用-decode-例走一遍单个核的执行" class="headerlink" title="4.4 用 decode 例走一遍单个核的执行"></a>4.4 用 decode 例走一遍单个核的执行</h3><p>以第 3 个核（<code>coreIdx = 3</code>）为例，它分到 <code>taskIdx = 3</code>：<code>curBatch = 3 / 8 = 0</code>，<code>kvNBlockIdx = 3</code>，即第 0 个 batch 的第 3 个 KV 头（对应 Q 头 12~15）。</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>读 &#x2F; 写</th>
+<th>算式</th>
+<th>字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>读 Q（只读一次）</td>
+<td>GM → L1</td>
+<td>4 头 × 1 行 × 128 × 2 B</td>
+<td>1 KB</td>
+</tr>
+<tr>
+<td>读 block_table</td>
+<td>GM → 寄存器</td>
+<td>8 × 4 B</td>
+<td>32 B</td>
+</tr>
+<tr>
+<td>第 1 轮（block 0~3）读 K</td>
+<td>GM → L1</td>
+<td>512 行 × 128 × 2 B</td>
+<td>128 KB</td>
+</tr>
+<tr>
+<td>第 1 轮 MM1</td>
+<td>Cube</td>
+<td>4 × 512 × 128 × 2 &#x3D; 0.52 MFLOP</td>
+<td>—</td>
+</tr>
+<tr>
+<td>第 1 轮 S → workspace</td>
+<td>L0C → GM</td>
+<td>4 × 512 × 4 B</td>
+<td>8 KB</td>
+</tr>
+<tr>
+<td>第 1 轮 softmax → P</td>
+<td>Vector，GM ↔ UB</td>
+<td>4 × 512 × (4 + 2) B</td>
+<td>12 KB</td>
+</tr>
+<tr>
+<td>第 1 轮读 V</td>
+<td>GM → L1</td>
+<td>512 行 × 128 × 2 B</td>
+<td>128 KB</td>
+</tr>
+<tr>
+<td>第 1 轮 MM2</td>
+<td>Cube</td>
+<td>4 × 128 × 512 × 2 &#x3D; 0.52 MFLOP</td>
+<td>—</td>
+</tr>
+<tr>
+<td>第 2 轮（block 4~7）</td>
+<td>同上</td>
+<td>128 KB K + 128 KB V + 1.05 MFLOP</td>
+<td>—</td>
+</tr>
+<tr>
+<td>写 O</td>
+<td>GM</td>
+<td>4 × 128 × 2 B</td>
+<td>1 KB</td>
+</tr>
+<tr>
+<td><strong>单核合计</strong></td>
+<td></td>
+<td>K 256 KB + V 256 KB &#x3D; 512 KB，计算 2.1 MFLOP</td>
+<td><strong>512 KB 搬运</strong></td>
+</tr>
+</tbody></table>
+<p>8 个核合计：搬 4 MB（K 2 MB + V 2 MB，每核 512 KB），算 8 × 2.1 &#x3D; 16.8 MFLOP，与 §1.3 的总量一致。每个核 2 轮外循环、每轮 1 次 MM1 + 1 次 softmax + 1 次 MM2。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p>decode kernel 的 UB 主要被 Vector 侧的 softmax 占用，Cube 侧的 Q&#x2F;K&#x2F;V 走 L1（<code>L1_MAX_SIZE = 524288</code> &#x3D; 512 KB）。host 侧 <code>CalcUbBmm()</code> 给出的、与 UB 分块相关的尺寸如下（元素数，fp32 按 4 B、fp16 按 2 B）：</p>
+<table>
+<thead>
+<tr>
+<th>缓冲区</th>
+<th>代码字段</th>
+<th>本例算式</th>
+<th>元素数</th>
+<th>fp32 字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MM1 结果块</td>
+<td><code>mmResUbSize_</code></td>
+<td><code>sInnerSizeAlign_</code> × <code>cubeMSize</code> &#x3D; 1024 × 4</td>
+<td>4096</td>
+<td>16 KB</td>
+</tr>
+<tr>
+<td>MM2 结果块</td>
+<td><code>bmm2ResUbSize_</code></td>
+<td><code>headDimAlign_</code> × 4 &#x3D; 128 × 4</td>
+<td>512</td>
+<td>2 KB</td>
+</tr>
+<tr>
+<td>softmax 临时区</td>
+<td><code>softmaxFlashTmpSize_</code></td>
+<td><code>GetSoftMaxFlashV2MinTmpSize([4, 1024])</code></td>
+<td>库函数返回，待确认</td>
+<td>—</td>
+</tr>
+<tr>
+<td>mask 临时区</td>
+<td><code>selectWithByteMaskTmpMinSize_</code></td>
+<td>无 mask 时为 0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Q 预处理</td>
+<td><code>qPreSizeMla_</code></td>
+<td>MLA 场景，本例不用</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>能确定的两个块合计 18 KB，远小于 A2 的 192 KB UB；其余 softmax 临时区由 Ascend C 库函数按 shape 计算，精确的 UB 占用待确认。decode 的 UB 压力本来就小（M 只有 4 行），真正紧张的是 L1：K、V 各最多 512 行 × 128 × 2 B &#x3D; 128 KB，双缓冲后 256 KB × 2 &#x3D; 512 KB 刚好是 <code>L1_MAX_SIZE</code>，这也是 <code>MAX_KV_STACK_LEN = 512</code> 的来源（第 156-159 行用 <code>L1_MAX_SIZE - embedV × MAX_KV_STACK_LEN × sizeof(ElementV)</code> 反推 QK 可用的 L1 空间）。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>并行策略：以 KV 头为调度单位。</strong> GQA 下 4 个 Q 头共享一份 K&#x2F;V，<code>SplitBN</code> 按 <code>numKvHeads_</code> 而不是 <code>numHeads_</code> 分核，K&#x2F;V 的读取量直接除以 4。代价是任务数变少：B&#x3D;1 时只有 8 个任务，48 个向量核大部分空闲。这就是 decode 的根本矛盾——<strong>省带宽和用满核数互相打架</strong>。</p>
+<p><strong>FlashDecode：把 S_kv 切到多核再规约。</strong> 当 B×N1 填不满核、而 S_kv 足够长时，<code>IsFlashDecode()</code> 返回 true，走 <code>SplitBNS()</code>：每个 (b, kv 头) 的 S_kv 被切成若干段分给不同核，各核算出部分和与部分 logsumexp 写到 workspace 的 <code>fdAccumOutSize</code> &#x2F; <code>fdLogSumExpSize</code> 区，再由一个规约 kernel 合并。TilingData 里的 <code>FusedInferAttentionFlashDecodeParams</code>（<code>numOfFdHead</code>、<code>s2SplitNumOfFdHead</code>、<code>s2SplitStartIdxOfCore</code> 等十几个数组）就是为这个场景准备的。触发条件是经验值：非 GQA 要求 <code>B×N1 ≤ 0.5 × coreNum</code>，GQA 还要 <code>maxActualseq_ ≥ 2048</code>，且 PA 在 910B 上 S_kv ≤ 1024 时直接关闭（§3.3 第二步）。本文的 decode 例（S_kv&#x3D;1024）不触发；S_kv 拉到 4096 时，<code>B×N1 = 8 ≤ 0.4×48</code> 且 <code>4096 ≥ 2048</code> 两个条件都满足，就会切 KV。</p>
+<p><strong>KV 分块与 L1 容量对齐。</strong> <code>MAX_KV_STACK_LEN = 512</code> 让 K、V 各占 128 KB，双缓冲正好填满 512 KB L1；<code>blockStackNum = 512 / blockSize</code> 把物理 block 整数个地堆叠，避免一个 block 被拆到两轮。<code>CalcInnerSize</code> 里”PA 场景 <code>sInnerSize_</code> 向下对齐到 blockSize 的倍数”也是同一个目的——注释写得很直白：”blockSize 可能为 112 等值，无法被 sInnerSize 整除，当 step×base 跨 block 时，搬运处理复杂”。</p>
+<p><strong>预取。</strong> <code>PRE_LAUNCH = 2</code> 让外循环多跑 2 轮，提前把后面 2 轮的 K&#x2F;V 发出去，用 MTE2 的延迟掩盖 Cube 的等待。<code>getKVOffset</code> 的地址翻译在发射搬运指令前完成，不占流水线。</p>
+<p><strong>Cube-Vector 协同。</strong> kernel 以 <code>KERNEL_TYPE_MIX_AIC_1_2</code> 启动（入口第 55 行），一个 Cube 核配两个 Vector 核；Cube 侧用 <code>SetFlag&lt;HardEvent::M_MTE1&gt;</code> 等八个事件 ID 管理流水，Vector 侧用 <code>MTE3_V</code> &#x2F; <code>V_MTE2</code> 等事件同步（第 134-194 行）。MM1 的结果经 workspace 交给 Vector 做 softmax，再经 workspace 交回 Cube 做 MM2——两次交接都走 GM 而不是 UB，这是 FAI 架构”split-fuse”（Cube 与 Vector 分离、用 workspace 衔接）的由来。</p>
+<p><strong>PagedAttention 的代价与收益。</strong> 接口文档说得很坦率：”通常情况下，PagedAttention 可以提高吞吐量，但会带来性能上的下降”。收益是显存：按 block 分配、按需增长，不再为最大序列长度预留连续显存，batch 间可以共享 block 池；代价是 K&#x2F;V 在 GM 里不连续，每个 block 的搬运都要查一次 <code>block_table</code>，且 <code>block_size</code> 越小碎片越多。文档因此建议优先用 BnNBsD 布局（<code>kv cache 排布为 BnNBsD 时性能通常优于 BnBsH</code>），并且 <code>blockSize</code> 需按 D 对齐（GQA 且 D&#x3D;64&#x2F;128 时 16 对齐、最大 1024）。</p>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><h3 id="6-1-aclnn-两段式接口"><a href="#6-1-aclnn-两段式接口" class="headerlink" title="6.1 aclnn 两段式接口"></a>6.1 aclnn 两段式接口</h3><p>V4 接口的 <code>GetWorkspaceSize</code> 有 38 个参数，这里只列与本文相关的骨架（完整签名见 <code>docs/aclnnFusedInferAttentionScoreV4.md</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnFusedInferAttentionScoreV4GetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *query,                       <span class="hljs-comment">// [B, N2, S_q, D]（BNSD）</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *key,                         <span class="hljs-comment">// PA 时: 单 tensor [BlockNum, blockSize, N1, D]</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *value,                       <span class="hljs-comment">// 与 key 同 shape</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *pseShiftOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *attenMaskOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclIntArray   *actualSeqLengthsOptional,    <span class="hljs-comment">// Q 的有效长度 [B]</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclIntArray   *actualSeqLengthsKvOptional,  <span class="hljs-comment">// KV 的有效长度 [B]，PA 场景必须传</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-comment">/* ... 省略 6 个量化 scale/offset 参数 ... */</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *antiquantScaleOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *antiquantOffsetOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *blockTableOptional,          <span class="hljs-comment">// [B, maxBlockNumPerSeq]，INT32，PA 的开关</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-comment">/* ... 省略 padding / 分离反量化 / 共享前缀 / rope / sink 参数 ... */</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              numHeads,                    <span class="hljs-comment">// = N2 = 32</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">double</span>               scaleValue,                  <span class="hljs-comment">// 1/sqrt(D)</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              preTokens,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              nextTokens,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">char</span>                *inputLayout,                 <span class="hljs-comment">// &quot;BNSD&quot;</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              numKeyValueHeads,            <span class="hljs-comment">// = N1 = 8，须整除 numHeads</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              sparseMode,                  <span class="hljs-comment">// 见下表</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              innerPrecise,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span>              blockSize,                   <span class="hljs-comment">// PA 时非 0，本例 128</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-comment">/* ... 省略 antiquantMode / softmaxLseFlag / keyAntiquantMode / valueAntiquantMode / queryQuantMode ... */</span></span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *attentionOut,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor     *softmaxLse,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">uint64_t</span>            *workspaceSize,</span></span><br><span class="hljs-params"><span class="hljs-function">    aclOpExecutor      **executor)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p>decode 例的调用要点：<code>query</code> 形状 <code>[1, 32, 1, 128]</code>；<code>key</code>&#x2F;<code>value</code> 为 <code>[8, 128, 8, 128]</code> 的单元素 tensorlist（或者更大的 block 池）；<code>blockTableOptional</code> 为 <code>[1, 8]</code> 的 INT32，内容是 8 个物理块号；<code>actualSeqLengthsKvOptional = [1024]</code>；<code>numHeads = 32</code>、<code>numKeyValueHeads = 8</code>、<code>blockSize = 128</code>、<code>inputLayout = &quot;BNSD&quot;</code>。</p>
+<p><code>examples/test_aclnn_fused_infer_attention_score.cpp</code> 的调用骨架与第 01 篇一致（初始化 → 创建 aclTensor → <code>GetWorkspaceSize</code> → <code>aclrtMalloc</code> → 执行 → 同步 → 比对），示例里 <code>blockSize</code> 初始化为 0（第 181 行），即默认不走 PA。</p>
+<h3 id="6-2-支持的-attention-mask-类型"><a href="#6-2-支持的-attention-mask-类型" class="headerlink" title="6.2 支持的 attention mask 类型"></a>6.2 支持的 attention mask 类型</h3><p><code>sparseMode</code> 的取值来自接口文档的 Mask 表（<code>docs/aclnnFusedInferAttentionScoreV4.md:913-955</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>sparseMode</th>
+<th>含义</th>
+<th>对 attenMask 的要求</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>defaultMask：不传 mask 则不做 mask，忽略 preTokens&#x2F;nextTokens；传了则需要完整矩阵，表示 preTokens 与 nextTokens 之间的部分需要计算</td>
+<td>可选，完整矩阵</td>
+</tr>
+<tr>
+<td>1</td>
+<td>allMask</td>
+<td>必须传入完整 attenmask</td>
+</tr>
+<tr>
+<td>2</td>
+<td>leftUpCausal（左上角为顶点的下三角）</td>
+<td>传入优化后的下三角矩阵，对角线全 0</td>
+</tr>
+<tr>
+<td>3</td>
+<td>rightDownCausal（右上角为顶点的下三角）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>4</td>
+<td>band</td>
+<td>同上，需 preTokens&#x2F;nextTokens</td>
+</tr>
+<tr>
+<td>5 &#x2F; 6 &#x2F; 7 &#x2F; 8</td>
+<td>prefix &#x2F; global &#x2F; dilated &#x2F; block_local</td>
+<td><strong>不支持</strong></td>
+</tr>
+</tbody></table>
+<p>decode 例的 Q_S&#x3D;1、QK_D&#x3D;V_D、不传 rope 时，接口文档明确 <code>preTokens</code>、<code>nextTokens</code>、<code>sparseMode</code> “该参数无效”——单个 token 对所有历史 token 做注意力，没有 mask 可言。mask 只在 prefill 例（Q_S&#x3D;1024）里有意义，通常用 <code>sparseMode = 2</code> 的 causal mask。</p>
+<h3 id="6-3-UT-的组织方式"><a href="#6-3-UT-的组织方式" class="headerlink" title="6.3 UT 的组织方式"></a>6.3 UT 的组织方式</h3><p><code>tests/ut/op_host/</code> 下有 <code>test_fused_infer_attention_score_infershape.cpp</code>（708 行，输出 shape &#x2F; dtype）和 <code>arch35/test_fused_infer_attention_score_tiling.cpp</code>（13,711 行，Ascend 950 的 tiling 用例）；A2&#x2F;A3 的 tiling 用例复用 <code>incre_flash_attention</code> &#x2F; <code>prompt_flash_attention</code> 各自的 UT。这与 §2.1 的”复用子算子实现”是一致的——<strong>融合算子的 host 侧只测试自己的路由和参数转换，子算子的 tiling 由子算子的 UT 覆盖</strong>。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：推理注意力和训练 FlashAttention 的本质差别是什么？</strong><br>三点：KV 的来源（Cache 而非现算）、S_kv 随生成步增长、decode 时 Q 只有 1 行。后果是瓶颈从 Cube 变成 MTE2：本文的例子每步读 4 MB 只算 16.8 MFLOP。工程上体现为 tiling 必须分两套——<code>IsGqaIfa</code> 用 <code>queryS == 1</code> 把 decode 路由到 IFA tiling，以 KV 头为调度单位、在核内循环 S_kv；prefill 走 PFA tiling，可以把 S_q 切到核。</p>
+<p><strong>Q2：KV Cache 的分页存储是怎么工作的？kernel 怎么读不连续的 KV？</strong><br>三个参数：<code>block_table</code>（[B, maxBlockNumPerSeq] 的 INT32，逻辑块到物理块的映射）、<code>block_size</code>（每个 block 的 token 数）、<code>actual_seq_lengths_kv</code>（每个 batch 的有效长度）。K&#x2F;V 张量是 <code>[BlockNum, blockSize, N1, D]</code>。kernel 里 <code>getKVOffset</code> 做 <code>kOffset = blockTable[i] × blockSize × strideKV + startOffset × strideKV</code>，地址翻译融在 MM1&#x2F;MM2 的搬运里，不需要先 gather 成连续 tensor。本例 8 个 block、每 block 256 KB K + 256 KB V。</p>
+<p><strong>Q3：什么是 GQA，算子里怎么体现？</strong><br><code>num_key_value_heads</code>（N1）整除 <code>num_heads</code>（N2），一组 N2&#x2F;N1 个 Q 头共享一份 K&#x2F;V。tiling 里 <code>bn = B × numKvHeads_ × gOuter</code>，按 KV 头分核；kernel 里 <code>groupSize = qHeads / kvHeads</code>，MM1 的 M 维是 groupSize × qSeqlen &#x3D; 4。本例 K&#x2F;V 读取量比 MHA 少 4 倍。</p>
+<p><strong>Q4：decode 时 B&#x3D;1 只有 8 个任务，48 个核用不满怎么办？</strong><br>这是 FlashDecode 解决的问题：<code>IsFlashDecode()</code> 在 B×N1 远小于核数且 S_kv 足够长时返回 true，把每个头的 S_kv 切成多段分给不同核，各核写部分结果到 workspace，再规约合并。触发条件是经验值（GQA 要求 S_kv ≥ 2048 且 B×N1 ≤ 0.4×核数；PA 在 910B 上 S_kv ≤ 1024 直接关闭）。另一个方向是增大 batch——PagedAttention 的 block 池正是为了让多个请求的 KV 共享显存、提高解码 batch。</p>
+<p><strong>Q5：PagedAttention 和 <code>gather_pa_kv_cache</code> 是什么关系？</strong><br><code>gather_pa_kv_cache</code> 是独立的 gather 算子：按 <code>blockTables</code> 的 blockId 和 <code>seqLens</code> 把不连续的 token 搬运、拼接成连续的 <code>keyRef</code>&#x2F;<code>valueRef</code>（README 原文）。它适合需要<strong>显式</strong>连续 KV 的场景（比如走不支持 PA 的老算子）。<code>fused_infer_attention_score</code> 传了 <code>block_table</code> 后，把同样的地址翻译直接融进注意力 kernel 的 MM1&#x2F;MM2 搬运里，省掉一次 GM 读写——这也是它比”先 gather 再 attention”两步调用更快的原因。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a></li>
+<li>本算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/docs/aclnnFusedInferAttentionScoreV4.md">aclnn V4 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.cpp">tiling 入口</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/op_host/fused_infer_attention_score_tiling.h">TilingData</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/op_kernel/fused_infer_attention_score.cpp">kernel 入口</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/op_kernel/flash_attention_regular_decode.h">decode kernel</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/fused_infer_attention_score/op_kernel/attn_infra/gemm/block/block_mmad_qk.hpp">MM1 分块与 PA 地址翻译</a></li>
+<li>复用的子算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp">incre_flash_attention tiling</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/incre_flash_attention/op_host/incre_flash_attention_tiling_check.cpp">incre_flash_attention tiling check</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/prompt_flash_attention/op_host/prompt_flash_attention_tiling.cpp">prompt_flash_attention tiling</a></li>
+<li>相关算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/gather_pa_kv_cache/README.md">gather_pa_kv_cache README</a></li>
+<li>论文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2309.06180">Efficient Memory Management for Large Language Model Serving with PagedAttention (vLLM)</a> · <a target="_blank" rel="noopener" href="https://github.com/Dao-AILab/flash-attention/blob/main/README.md#flashdecoding">FlashDecoding</a> · <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2305.13245">GQA: Training Generalized Multi-Query Transformer Models</a></li>
+<li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看 Cube 与 Vector 的分工、L1&#x2F;UB 容量、MIX_AIC_1_2 核类型）</li>
+</ul>
+<!-- 事实核对记录
+以下断言均在仓库 /home/z00802863/ops-transformer（9.0.0, a138580d）中用 grep 回查：
+1. block_table 输入存在且为 INT32 / OPTIONAL：op_host/fused_infer_attention_score_def.cpp:281-285 `this->Input("block_table").ParamType(OPTIONAL).DataTypeList({ge::DT_INT32})`；属性 block_size 默认 0：def.cpp:552 `this->Attr("block_size").AttrType(OPTIONAL).Int(0)`
+2. PagedAttention 开关 = block_table 形状是否存在：op_host/fused_infer_attention_score_tiling.cpp:2108 `isPageAttention = context->GetOptionalInputShape(BLOCK_TABLE_INDEX) != nullptr`；BLOCK_TABLE_INDEX = 14：op_host/fused_infer_attention_score_tiling_index.h:38
+3. decode 路由条件 queryS == 1：op_host/fused_infer_attention_score_tiling.cpp:1562-1566（IsGqaIfa，BSH/BNSD/BSND 等布局下 `if (queryS == 1) return true`）；三分发 ：2127-2141
+4. tiling key 区间常量：op_kernel/fused_infer_attention_score_tilingkey.h:17-19 `PFA_FlAG_TILING 1e18 / FIA_FLAG_TILING 1e17 / FAI_FLAG_TILING 5e18`；PFA key = 7 + 1e18：op_host/fused_infer_attention_score_tiling.cpp:877, 918, 922
+5. TilingData 字段 blockSize / maxBlockNumPerBatch：op_host/fused_infer_attention_score_tiling.h:59-60；bN2End / gS1End / s2End 数组：同文件 95-97；FIA_MAX_AIC_CORE_NUM = 26：同文件 31
+6. IFA 内切块三档 {8192,4096,2048} 与 PA 对齐：attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp:2626-2628, 2653-2657；sInnerLoopTimes_ 公式：2659
+7. SplitBN 的 bn = batchSize_ * numKvHeads_ * gOuter_：同文件 2359；gOuter_ 默认 1：同文件 407；SplitBN_V0 的 former/tail：2537-2570
+8. IsFlashDecode 的 PA 规则 maxActualseq_ <= 1024 返回 false：attention/incre_flash_attention/op_host/incre_flash_attention_tiling_check.cpp:1001-1004；GQA 的 2048 阈值：1043
+9. workspace 的 PA 回调 64B×2：attention/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp:2832-2835；mmResUbSize_ 公式：2689-2707
+10. kernel 常量 PRE_LAUNCH=2 / MAX_KV_STACK_LEN=512 / Q_TILE_CEIL=128 / L1_MAX_SIZE=524288：op_kernel/kernel_common.hpp:44-50；kvSLoopNumTotal = CeilDiv(kvSeqlen, pagedBlockSize)：op_kernel/flash_attention_regular_decode.h:258
+11. PagedAttention 地址翻译 kOffset = blockTableId * blockSize * strideKV + startOffset * strideKV：op_kernel/attn_infra/gemm/block/block_mmad_qk.hpp:176-181
+12. sparseMode 枚举 0~4 含义及 5~8 不支持：docs/aclnnFusedInferAttentionScoreV4.md:913-955；blockTable / blockSize / actualSeqLengthsKv 约束：同文档 985-1009
+13. gather_pa_kv_cache 功能描述：attention/gather_pa_kv_cache/README.md「功能说明」
+待确认项：(a) A2 具体板卡的 GetCoreNumAiv() 值与 CalcTschBlockDim 返回值；(b) IFA 路径 workspace 的精确总字节数（依赖 libapiSize_ 与 matmul tiling）；(c) PFA 路径 s1BasicBlock / s2BasicBlock 对 prefill 例的具体取值；(d) softmax 库函数的 UB 临时区大小。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/Attention/" class="print-no-link">#Attention</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+        <a href="/tags/KV-Cache/" class="print-no-link">#KV Cache</a>
+      
+        <a href="/tags/PagedAttention/" class="print-no-link">#PagedAttention</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-07-mla-sparse-attention/" title="ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-05-grouped-matmul/" title="ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡">
+                        <span class="hidden-mobile">ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

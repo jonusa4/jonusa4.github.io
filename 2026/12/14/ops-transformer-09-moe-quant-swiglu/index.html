@@ -1,0 +1,1620 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录。本篇精读 gmm&#x2F;grouped_matmul_swiglu_quant（下称 GMM-SwiGLU-Quant），并用一节概述它在 MoE 流水线里的上游 moe&#x2F;moe_init_ro">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-09-moe-quant-swiglu/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录。本篇精读 gmm&#x2F;grouped_matmul_swiglu_quant（下称 GMM-SwiGLU-Quant），并用一节概述它在 MoE 流水线里的上游 moe&#x2F;moe_init_ro">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T06:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="INT8">
+<meta property="article:tag" content="MoE">
+<meta property="article:tag" content="SwiGLU">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="量化">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 14:30" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          38k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          313 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录。本篇精读 <code>gmm/grouped_matmul_swiglu_quant</code>（下称 GMM-SwiGLU-Quant），并用一节概述它在 MoE 流水线里的上游 <code>moe/moe_init_routing_quant_v2</code>。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>系列前几篇把 MoE 的”路由 → 重排 → 分组矩阵乘 → 合并”走了一遍，但都停留在浮点：第 05 篇的 GroupedMatMul 吃的是 fp16&#x2F;bf16 的 x 和 weight。真实部署里，专家层几乎一定是量化的——权重是 INT8 甚至 INT4，激活在进专家前被量化成 INT8，专家算完又要再量化一次交给下一层。<strong><code>grouped_matmul_swiglu_quant</code> 就是把”INT8 分组矩阵乘 → 反量化 → SwiGLU → 再量化”这四步融成一个 kernel 的算子</strong>，是岗位 JD 里”量化 &#x2F; INT8 &#x2F; 量化感知”这组关键词在仓库里最直接的落点。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词（归纳）</th>
+<th>真正要掌握的技术点</th>
+<th>本算子里的对应</th>
+<th>本文章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>熟悉 INT8 量化：对称 &#x2F; 非对称、per-token &#x2F; per-channel</td>
+<td>scale 的 shape 与广播方向、zero-point 的有无、round 的位置</td>
+<td>输入侧 per-token <code>x_scale[M]</code> × per-channel <code>weight_scale[E,N]</code> 反量化；输出侧 per-token 对称量化 <code>y_scale[M]</code></td>
+<td>§1.2、§4.3</td>
+</tr>
+<tr>
+<td>量化与计算的融合</td>
+<td>反量化放在 MatMul 之后、量化放在激活之后，中间量不落 GM</td>
+<td>Cube 出 int32 → Vector 乘 scale → SwiGLU → ReduceMax → INT8</td>
+<td>§4.2、§4.3</td>
+</tr>
+<tr>
+<td>Cube &#x2F; Vector 协同</td>
+<td>两种核如何分工、通过什么介质交接、用什么同步</td>
+<td><code>KERNEL_TYPE_MIX_AIC_1_2</code>，Cube 写 int32 到 workspace，<code>SyncAll</code> 后 Vector 读</td>
+<td>§4.2、§5</td>
+</tr>
+<tr>
+<td>Grouped GEMM 与 group_list &#x2F; offset 语义</td>
+<td>cumsum 分组、各组 M 不等时的多核分配</td>
+<td><code>group_list</code> 前缀和；跨组平铺调度</td>
+<td>§1.2、§4.3</td>
+</tr>
+<tr>
+<td>大 shape 下的 workspace 分块</td>
+<td>M 超过 workspace 容量时如何分轮流水</td>
+<td>tiling key 1：双 workspace 交替</td>
+<td>§3.4、§5</td>
+</tr>
+<tr>
+<td>INT4 权重（W4）</td>
+<td>INT4 如何在 Cube 上算、辅助矩阵的作用</td>
+<td>tiling key 2：A8W4 MSD 三段式</td>
+<td>§3.2、§5</td>
+</tr>
+<tr>
+<td>量化感知训练（QAT）</td>
+<td>QAT &#x2F; PTQ 产出的 scale 在推理图里怎么被消费</td>
+<td>本算子不做训练，只消费离线量化得到的 <code>weight_scale</code></td>
+<td>§7</td>
+</tr>
+</tbody></table>
+<p>先把几个容易混的概念按本算子文档和代码能确认的范围说清楚（详见 §1.2）：</p>
+<ul>
+<li><strong>对称 vs 非对称</strong>：对称量化只用一个 scale，$q &#x3D; \mathrm{round}(x &#x2F; s)$；非对称量化多一个 offset（zero-point）。本算子的<strong>输出</strong>量化是对称的；README 给出了非对称公式但标注”暂不支持”，aclnn 接口里的 <code>outputOffset</code> 是预留参数、必须传空指针。</li>
+<li><strong>per-token vs per-channel</strong>：指 scale 沿哪个方向共享。<code>x_scale</code> 形状 <code>[M]</code>，一个 token 一个值，沿 N 方向广播——per-token；<code>weight_scale</code> 形状 <code>[E, N]</code>，一个专家的每个输出通道一个值，沿 M 方向广播——per-channel。</li>
+<li><strong>FP8</strong>：本算子不涉及，仓库内也没有 FP8 路径；JD 里的 FP8 关键词不在本篇范围。</li>
+</ul>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>GroupedMatmulSwigluQuant</code>，目录 <code>gmm/grouped_matmul_swiglu_quant</code></td>
+<td><code>op_host/grouped_matmul_swiglu_quant_def.cpp</code></td>
+</tr>
+<tr>
+<td>芯片</td>
+<td><code>ascend910b</code>、<code>ascend910_93</code>（A2 &#x2F; A3），<code>kirinx90</code>、<code>kirin9030</code>；接口文档标注 Ascend 950 不支持</td>
+<td>def.cpp:65-70；<code>docs/aclnnGroupedMatmulSwigluQuant.md</code></td>
+</tr>
+<tr>
+<td>输入</td>
+<td><code>x</code> INT8 <code>[M,K]</code>；<code>weight</code> INT8（5 维 FRACTAL_NZ）或 INT4（ND &#x2F; NZ）；<code>weight_scale</code> FLOAT &#x2F; BF16 &#x2F; FLOAT16（A8W8）或 UINT64（A8W4）；<code>x_scale</code> FLOAT <code>[M]</code>；<code>weight_assistance_matrix</code> FLOAT（可选，仅 A8W4）；<code>group_list</code> INT64 <code>[E]</code></td>
+<td>def.cpp:22-46</td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>y</code> INT8 <code>[M, N/2]</code>；<code>y_scale</code> FLOAT <code>[M]</code></td>
+<td><code>op_host/grouped_matmul_swiglu_quant_infershape.cpp:26-48</code></td>
+</tr>
+<tr>
+<td>属性</td>
+<td><code>is_enable_weight_assistance_matrix</code>（Bool，默认 true）、<code>dequant_mode</code>（Int，默认 0）</td>
+<td>def.cpp:55-56</td>
+</tr>
+<tr>
+<td>约束</td>
+<td>N ≤ 10240；A8W8 场景 K &lt; 65536、weight 必须是 FRACTAL_NZ；A8W4 场景 K &lt; 20000</td>
+<td>README「约束说明」、接口文档「约束说明」</td>
+</tr>
+</tbody></table>
+<p>一个值得注意的文档差异：README 的参数表里还列着 <code>bias</code>（INT32）和 <code>offset</code>（FLOAT32）两个输入，并注明”当前版本不支持”；而 <code>def.cpp</code> 实际登记的输入只有上表 6 个。再看 aclnn 接口文档，<code>bias</code> 参数的描述已变成”计算矩阵乘时的辅助矩阵，对应公式中的 weightAssistMatrix，仅 A8W4 场景生效，A8W8 场景需传空指针”——也就是说接口参数名保留了历史，语义已经换成 A8W4 的辅助矩阵。读这个算子时以 <code>def.cpp</code> 和接口文档为准。</p>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p><strong>分组</strong>。<code>group_list</code> 是前缀和（cumsum）：<code>group_list[i]</code> 表示前 <code>i+1</code> 个专家累计处理的 token 数。第 <code>i</code> 个专家处理 <code>x[group_list[i-1] : group_list[i]]</code>，行数 $M_i &#x3D; groupList[i] - groupList[i-1]$。README 用 <code>groupList=[3,4,4,6]</code> 举例：专家 0 处理 3 行，专家 1 处理 1 行，专家 2 处理 0 行（空组要跳过），专家 3 处理 2 行。<code>group_list[-1]</code> 之后的输出行不会被写入。</p>
+<p><strong>四步计算</strong>（A8W8 场景，摘自接口文档）：</p>
+<p>$$C_{i} &#x3D; (X_{i} \cdot W_{i}) \odot x_scale_{i,\text{Broadcast}} \odot w_scale_{i,\text{Broadcast}}$$</p>
+<p>$$C_{i,act},; gate_{i} &#x3D; \mathrm{split}(C_{i}) \qquad S_{i} &#x3D; \mathrm{Swish}(C_{i,act}) \odot gate_{i}, \quad \mathrm{Swish}(x) &#x3D; \frac{x}{1+e^{-x}}$$</p>
+<p>$$Q_scale_{i} &#x3D; \frac{\max(|S_{i}|)}{127} \qquad Q_{i} &#x3D; \left\lfloor \frac{S_{i}}{Q_scale_{i}} \right\rceil$$</p>
+<p>把每个量的 shape 和 dtype 对上：</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 10px;border-radius:4px;">X_i: INT8 [M_i, K]</span>
+  <span style="background:#e8f5e9;padding:4px 10px;border-radius:4px;">W_i: INT8 [K, N]</span>
+  <span style="background:#fff3e0;padding:4px 10px;border-radius:4px;">X_i·W_i: INT32 [M_i, N]</span>
+  <span style="background:#fce4ec;padding:4px 10px;border-radius:4px;">x_scale_i: FP32 [M_i, 1] → 沿 N 广播</span>
+  <span style="background:#f3e5f5;padding:4px 10px;border-radius:4px;">w_scale_i: FP32 [1, N] → 沿 M 广播</span>
+</div>
+
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+  <span style="background:#e0f2f1;padding:4px 10px;border-radius:4px;">C_i: FP32 [M_i, N]</span>
+  <span style="background:#e0f2f1;padding:4px 10px;border-radius:4px;">act = C_i[:, 0:N/2]</span>
+  <span style="background:#e0f2f1;padding:4px 10px;border-radius:4px;">gate = C_i[:, N/2:N]</span>
+  <span style="background:#fff8e1;padding:4px 10px;border-radius:4px;">S_i: FP32 [M_i, N/2]</span>
+  <span style="background:#ffebee;padding:4px 10px;border-radius:4px;">y_scale: FP32 [M_i, 1] per-token</span>
+  <span style="background:#ffebee;padding:4px 10px;border-radius:4px;">y: INT8 [M_i, N/2]</span>
+</div>
+
+<p>三件事值得点出来：</p>
+<ol>
+<li><strong>MatMul 的输出是 INT32</strong>。INT8 × INT8 在 K 上累加，结果天然是 32 位；反量化（乘 scale）被推迟到 Vector 上做，Cube 全程只做整数乘加。</li>
+<li><strong>N 是 gate 与 up 拼接后的宽度</strong>。权重 <code>W_i</code> 的列被 <code>split</code> 成两半：前半 <code>C_act</code> 过 Swish，后半 <code>gate</code> 线性相乘，所以输出宽度是 N&#x2F;2。注意 README 把过 Swish 的那半叫 <code>act</code>、线性相乘的那半叫 <code>gate</code>，与 LLaMA 代码里 <code>gate_proj</code>（过 silu）&#x2F; <code>up_proj</code>（线性）的习惯正好相反——以公式为准，不要被名字带偏。</li>
+<li><strong>输出量化是 per-token 对称量化</strong>：每一行取绝对值最大值除以 127 作为 scale，没有 offset。</li>
+</ol>
+<p><strong>非对称量化（文档列出、暂不支持）</strong>。README 给出的公式是 $Q_scale &#x3D; (\max(S) - \min(S)) &#x2F; 255$，$Q_offset &#x3D; -128 - \lfloor \min(S) &#x2F; Q_scale \rceil$，$Q &#x3D; \lfloor S &#x2F; Q_scale + Q_offset \rceil$。它把浮点区间 $[\min, \max]$ 映射到 INT8 的 $[-128, 127]$，比对称量化的 $[-127, 127]$ 多用一个刻度，代价是多一次 ReduceMin 和一个 offset 输出。本版本代码里没有这条路径。</p>
+<table>
+<thead>
+<tr>
+<th>量化方式</th>
+<th>scale 形状</th>
+<th>广播方向</th>
+<th>zero-point</th>
+<th>本算子</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>per-token 对称（输出）</td>
+<td><code>[M]</code></td>
+<td>沿 N</td>
+<td>无</td>
+<td>已实现（§4.3.5）</td>
+</tr>
+<tr>
+<td>per-channel 对称（权重反量化）</td>
+<td><code>[E, N]</code></td>
+<td>沿 M</td>
+<td>无</td>
+<td>已实现（§4.3.3）</td>
+</tr>
+<tr>
+<td>per-token 非对称（输出）</td>
+<td><code>[M]</code> + offset <code>[M]</code></td>
+<td>沿 N</td>
+<td>有</td>
+<td>文档列出，暂不支持</td>
+</tr>
+<tr>
+<td>per-channel 非对称反量化（输入）</td>
+<td><code>[E, N]</code> offset</td>
+<td>沿 M</td>
+<td>有</td>
+<td>接口预留 <code>offset</code>，需传空指针</td>
+</tr>
+</tbody></table>
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>取 MoE 主线一贯的配置：8 个专家、top-k 展开后共 1024 个 token、隐藏维 K &#x3D; 4096。专家层的中间维取 4096，gate 与 up 拼接后 N &#x3D; 2 × 4096 &#x3D; 8192，SwiGLU 之后输出回到 4096。这里要说明一下为什么不是 LLaMA-7B 那种 2 × 14336：接口文档约束 <strong>N ≤ 10240</strong>，28672 根本进不了这个算子；N &#x3D; 8192 既满足约束，又让输出维度和输入隐藏维相等，前后文好对照。每组 token 数取 96 到 160 不等，加起来正好 1024。</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 10px;border-radius:4px;">E = 8 个专家</span>
+  <span style="background:#e8f5e9;padding:4px 10px;border-radius:4px;">M = 1024（每组 96 / 112 / 120 / 128 / 128 / 136 / 144 / 160）</span>
+  <span style="background:#fff3e0;padding:4px 10px;border-radius:4px;">K = 4096</span>
+  <span style="background:#f3e5f5;padding:4px 10px;border-radius:4px;">N = 8192 = 2 × 4096</span>
+  <span style="background:#ffebee;padding:4px 10px;border-radius:4px;">输出 N/2 = 4096</span>
+</div>
+
+<p>对应的 <code>group_list</code> 是 <code>[96, 208, 328, 456, 584, 720, 864, 1024]</code>。各张量的大小：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>dtype</th>
+<th>字节数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>x</code></td>
+<td><code>[1024, 4096]</code></td>
+<td>INT8</td>
+<td>4 MB</td>
+</tr>
+<tr>
+<td><code>weight</code>（ND 视角）</td>
+<td><code>[8, 4096, 8192]</code></td>
+<td>INT8</td>
+<td>256 MB（每个专家 32 MB）</td>
+</tr>
+<tr>
+<td><code>weight</code>（实际 5 维 NZ）</td>
+<td><code>[8, 256, 256, 16, 32]</code> &#x3D; <code>[E, N/32, K/16, 16, 32]</code></td>
+<td>INT8</td>
+<td>256 MB（只是重排）</td>
+</tr>
+<tr>
+<td><code>weight_scale</code></td>
+<td><code>[8, 8192]</code></td>
+<td>FLOAT</td>
+<td>256 KB</td>
+</tr>
+<tr>
+<td><code>x_scale</code></td>
+<td><code>[1024]</code></td>
+<td>FLOAT</td>
+<td>4 KB</td>
+</tr>
+<tr>
+<td>MatMul 中间量 <code>X·W</code></td>
+<td><code>[1024, 8192]</code></td>
+<td>INT32</td>
+<td>32 MB（在 workspace 里）</td>
+</tr>
+<tr>
+<td><code>y</code></td>
+<td><code>[1024, 4096]</code></td>
+<td>INT8</td>
+<td>4 MB</td>
+</tr>
+<tr>
+<td><code>y_scale</code></td>
+<td><code>[1024]</code></td>
+<td>FLOAT</td>
+<td>4 KB</td>
+</tr>
+</tbody></table>
+<p>Cube 侧的计算量：$1024 \times 4096 \times 8192 &#x3D; 34.4$ G 次乘加，合计 68.7 GFLOP；而 weights 要从 GM 读 256 MB——这正是为什么权重要提前量化成 INT8：换成 BF16 就是 512 MB，INT8 直接把专家层的访存量减半。核数按仓库 UT 里的假设取 20 个 Cube 核（<code>tests/ut/op_host/test_grouped_matmul_swiglu_quant_tiling.cpp:38-39</code> 的 <code>aicNum_ = 20</code>、<code>ubSize_ = 192 * 1024</code>），对应 40 个 Vector 核；真实芯片上这两个数由 <code>GetCoreNumAic()</code> &#x2F; <code>GetCoreMemSize(UB)</code> 在 <code>TilingPrepare</code> 阶段读出。</p>
+<h3 id="1-4-上游衔接：moe-init-routing-quant-v2-在路由阶段就做量化"><a href="#1-4-上游衔接：moe-init-routing-quant-v2-在路由阶段就做量化" class="headerlink" title="1.4 上游衔接：moe_init_routing_quant_v2 在路由阶段就做量化"></a>1.4 上游衔接：<code>moe_init_routing_quant_v2</code> 在路由阶段就做量化</h3><p>GMM-SwiGLU-Quant 的 <code>x</code> 是 INT8，<code>x_scale</code> 是 per-token 的浮点 scale——这两样东西是上游 <code>moe/moe_init_routing_quant_v2</code> 产出的。它承接 <code>moe_gating_top_k_softmax_v2</code> 的 <code>expertIdx</code>，做排序、扩展、分组统计，并且<strong>在扩展的同时完成动态量化</strong>（README「计算公式」第 5 步）：</p>
+<p>$$dynamicQuantScale &#x3D; \mathrm{row_max}(|x|) &#x2F; 127 \qquad quantResult &#x3D; \mathrm{round}(x &#x2F; dynamicQuantScale)$$</p>
+<p>也就是对每个原始 token 的隐藏向量做 per-token 对称量化——和本算子输出量化的公式一模一样，只是作用在专家层之前。它有三个输出直接对应本算子的三个输入：</p>
+<table>
+<thead>
+<tr>
+<th><code>moe_init_routing_quant_v2</code> 的输出</th>
+<th>dtype &#x2F; shape</th>
+<th>对应本算子的输入</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>expandedXOut</code></td>
+<td>INT8，<code>[M, K]</code></td>
+<td><code>x</code></td>
+<td>按 <code>expertIdx</code> 扩展并量化后的 token；一个 token 被 k 个专家选中就复制 k 行</td>
+</tr>
+<tr>
+<td><code>dynamicQuantScaleOutOptional</code></td>
+<td>FLOAT，<code>[M]</code>（接口文档：expandedXOut 去掉最后一维的形状）</td>
+<td><code>x_scale</code></td>
+<td>每个扩展后 token 一个 scale</td>
+</tr>
+<tr>
+<td><code>expertTokensCountOrCumsumOutOptional</code></td>
+<td>INT32，<code>[E]</code>（<code>expertTokensCountOrCumsumFlag=1</code> 时为 cumsum）</td>
+<td><code>group_list</code></td>
+<td>每个专家的累计 token 数</td>
+</tr>
+</tbody></table>
+<p>所以整条 INT8 MoE 专家层的数据流是：<strong>路由阶段量化激活（<code>moe_init_routing_quant_v2</code>）→ 专家层 INT8 矩阵乘 + 反量化 + SwiGLU + 再量化（本算子）→ 下一层继续以 INT8 + scale 的形式传递</strong>。浮点只在 Vector 核的 UB 里短暂出现。一个衔接细节：cumsum 输出是 INT32，而本算子的 <code>group_list</code> 要求 INT64，中间需要一次类型转换，由上层图完成（具体在哪一层转换，本文未在仓库内找到，待确认）。</p>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构"><a href="#2-1-目录结构" class="headerlink" title="2.1 目录结构"></a>2.1 目录结构</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">gmm/grouped_matmul_swiglu_quant/<br>├── op_host/<br>│   ├── grouped_matmul_swiglu_quant_def.cpp         # 算子定义：6 个输入、2 个输出、2 个属性、4 个 SoC<br>│   ├── grouped_matmul_swiglu_quant_infershape.cpp  # 输出 y=[M, N/2]、y_scale=[M]，dtype INT8/FLOAT<br>│   ├── grouped_matmul_swiglu_quant_tiling.h/.cpp   # TilingData 结构体、三个 tiling key、UB 行数与 workspace 推导<br>│   └── op_api/aclnn_grouped_matmul_swiglu_quant.*  # aclnn 两段式接口（含 weight_nz 变体）<br>├── op_kernel/<br>│   ├── grouped_matmul_swiglu_quant.cpp             # kernel 入口：按 tiling key 分发到三条实现<br>│   ├── grouped_matmul_swiglu_quant.h               # key 0：Cube 一次算完 → Vector 一次处理（本文主路径）<br>│   ├── grouped_matmul_swiglu_quant_split_ws.h      # key 1：M 分轮，双 workspace 交替的流水实现<br>│   ├── grouped_matmul_swiglu_pipeline.h + *_a8w4_msd_pre/mid/post.h   # key 2：A8W4 的调度骨架与预处理 / 矩阵乘 / 后处理三段<br>│   └── grouped_matmul_swiglu_quant_utils.h         # 常量、MNConfig/VecConfig、ReduceMax、fp32→int8 转换<br>├── docs/aclnnGroupedMatmulSwigluQuant.md           # 接口文档（比 README 更新）；examples/ 下有 aclnn 调用示例<br>└── tests/ut/&#123;op_host, op_kernel&#125;/                  # tiling / infershape / aclnn / kernel 四层 UT<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码: aclnnGroupedMatmulSwigluQuantGetWorkspaceSize 两段式接口第一段&quot;] --&gt; B[&quot;op_api: 入参校验, 调框架 GetWorkspaceSize&quot;]
+    B --&gt; C[&quot;op_host Infershape: y = [M, N/2] INT8, y_scale = [M] FLOAT&quot;]
+    C --&gt; D[&quot;op_host TilingGMMSwigluQuant: 读 x/weight dtype 判定 A8W8 或 A8W4&quot;]
+    D --&gt; E[&quot;CalMaxRowInUb: 算 Vector 一次能装几行&quot;]
+    E --&gt; F[&quot;mLimit 与 workspace: 16MB 系统预留 + M×N×4 中间量&quot;]
+    F --&gt; G[&quot;SetTilingKey: 0 普通 / 1 分轮 workspace / 2 A8W4&quot;]
+    G --&gt; H[&quot;SetBlockDim(aicNum): 启动 Cube 核数, 每个 Cube 配 2 个 Vector 核&quot;]
+    H --&gt; I[&quot;kernel grouped_matmul_swiglu_quant: TILING_KEY_IS 分发&quot;]
+    I --&gt; J[&quot;CubeProcess: 分组矩阵乘, int32 写 workspace&quot;]
+    J --&gt; K[&quot;SyncAll 栅栏&quot;]
+    K --&gt; L[&quot;VecProcess: 反量化, SwiGLU, ReduceMax, 量化写回&quot;]
+</code></pre>
+
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><code>GMMSwigluQuantTilingData</code> 由三段组成（<code>op_host/grouped_matmul_swiglu_quant_tiling.h:24-52</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>结构体</th>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GMMSwigluBaseParams</code></td>
+<td><code>groupNum</code>、<code>coreNum</code>、<code>K</code>、<code>N</code>、<code>M</code></td>
+<td>规模与核数；<code>coreNum</code> 是 Cube 核数，Vector 核数在 device 上按 <code>× 2</code> 算出</td>
+</tr>
+<tr>
+<td></td>
+<td><code>baseM</code>&#x3D;128、<code>baseN</code>&#x3D;256</td>
+<td>固定写死的 Cube 分块</td>
+</tr>
+<tr>
+<td></td>
+<td><code>mLimit</code>、<code>workSpaceOffset1/2</code></td>
+<td>workspace 一轮最多装多少行、A8W4 两段 workspace 的偏移</td>
+</tr>
+<tr>
+<td></td>
+<td><code>quantGroupNum</code></td>
+<td><code>weight_scale</code> 是 2 维（per-channel，记 1）还是 3 维（per-group，记 K 方向分组数）</td>
+</tr>
+<tr>
+<td><code>GMMSwiglu</code></td>
+<td><code>maxProcessRowNum</code>、<code>groupListLen</code>、<code>tokenLen</code></td>
+<td>Vector 一次处理的行数、专家数、每行宽度 N（<code>tokenLen</code> 这个名字指的是 N，不是 token 数）</td>
+</tr>
+<tr>
+<td><code>TCubeTiling</code></td>
+<td><code>mmTilingData</code></td>
+<td>由 <code>MatmulApiTiling</code> 生成的 MatMul 内部 tiling（baseM&#x2F;N&#x2F;K、stepKa&#x2F;Kb、depthA1&#x2F;B1 等）</td>
+</tr>
+</tbody></table>
+<p>Tiling key 只有三个值，编码方式比第 01 篇的 RoPE 简单得多——因为它不按 dtype &#x2F; 布局细分，只区分<strong>执行策略</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>触发条件（host 侧判定）</th>
+<th>实现类</th>
+<th>一句话</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>A8W8 且 <code>M ≤ 2 × mLimit</code></td>
+<td><code>GMMSwigluCompute</code></td>
+<td>Cube 一口气把所有组算完，Vector 再一口气处理完</td>
+</tr>
+<tr>
+<td>1</td>
+<td>A8W8 且 <code>M &gt; 2 × mLimit</code></td>
+<td><code>GMMSwigluSplitWorkSpaceCompute</code></td>
+<td>M 按 mLimit 分轮，两块 workspace 交替，Cube 与 Vector 流水</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>x</code> INT8 且 <code>weight</code> INT4</td>
+<td><code>GMMSwigluQuantPipelineSchedule</code></td>
+<td>A8W4：先把 INT8 左矩阵拆成高低 4 位，再用 INT4 Cube 算</td>
+</tr>
+</tbody></table>
+<p>三个 key 都设置 <code>SetScheduleMode(BATCH_MODE_SCHEDULE)</code>（值为 1），<code>SetBlockDim(aicNum_)</code>。device 侧用 <code>GET_TILING_DATA_MEMBER</code> 分别取出三个子结构体。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（def-cpp-节选）"><a href="#3-1-算子定义（def-cpp-节选）" class="headerlink" title="3.1 算子定义（def.cpp 节选）"></a>3.1 算子定义（def.cpp 节选）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_host/grouped_matmul_swiglu_quant_def.cpp:22-56（有删节）</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;x&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT8&#125;)<br>    .<span class="hljs-built_in">Format</span>(&#123;ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;weight&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT8, ge::DT_INT8, ge::DT_INT8, ge::DT_INT4, ge::DT_INT4&#125;)<br>    .<span class="hljs-built_in">Format</span>(&#123;ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND,<br>             ge::FORMAT_FRACTAL_NZ&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;weight_scale&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT, ge::DT_BF16, ge::DT_FLOAT16, ge::DT_UINT64, ge::DT_UINT64&#125;)<br>    <span class="hljs-comment">// ...</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;x_scale&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT, <span class="hljs-comment">/* ... */</span>&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;weight_assistance_matrix&quot;</span>).<span class="hljs-built_in">ParamType</span>(OPTIONAL).<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT, <span class="hljs-comment">/* ... */</span>&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;group_list&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT64, <span class="hljs-comment">/* ... */</span>&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Output</span>(<span class="hljs-string">&quot;y&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT8, <span class="hljs-comment">/* ... */</span>&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Output</span>(<span class="hljs-string">&quot;y_scale&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT, <span class="hljs-comment">/* ... */</span>&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;is_enable_weight_assistance_matrix&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">true</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;dequant_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br></code></pre></td></tr></table></figure>
+
+<p>dtype 列表里每一列是一种合法组合：前三列是 A8W8 的 <code>weight_scale</code> 取 FLOAT &#x2F; BF16 &#x2F; FLOAT16，后两列是 A8W4 的 <code>weight_scale</code> 为 UINT64、<code>weight</code> 分别为 ND 与 NZ 的 INT4。这就是接口文档里”A8W8 场景 weightScale 支持 FLOAT、FLOAT16、BFLOAT16；A8W4 场景支持 UINT64”的来源。麒麟配置（<code>GetKirinCoreConfig</code>）只保留前两列，即只支持 A8W8。</p>
+<h3 id="3-2-Tiling-模板划分表"><a href="#3-2-Tiling-模板划分表" class="headerlink" title="3.2 Tiling 模板划分表"></a>3.2 Tiling 模板划分表</h3><p>见 §2.3 的 key 表。host 侧由 <code>SetTilingKey(context, isSplitWorkSpace, isA8W4MSD)</code>（<code>grouped_matmul_swiglu_quant_tiling.cpp:106-118</code>）按”A8W4 优先、其次 split、最后普通”的顺序设置 key，三条分支都调用 <code>SetScheduleMode(BATCH_MODE_SCHEDULE)</code>。顺带一提：该函数里 A8W4 分支的注释写着”tiling_key使用4”，但常量 <code>A8W4_MSD_TILING_KEY_MODE</code> 的值是 2（tiling.h:84），UT 里 <code>expectTilingKey = 2</code> 也印证了这一点——以代码为准。</p>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p><strong>Cube 分块</strong>。device 侧常量 <code>SINGLE_CORE_M = 128</code>、<code>SINGLE_CORE_N = 256</code>（<code>op_kernel/grouped_matmul_swiglu_quant_utils.h:50-51</code>），每个专家的 <code>[M_i, N]</code> 被切成 <code>ceil(M_i/128) × ceil(N/256)</code> 个块，N &#x3D; 8192 时固定是 32 列：</p>
+<table>
+<thead>
+<tr>
+<th>专家</th>
+<th>M_i</th>
+<th>M 方向块数</th>
+<th>块数</th>
+<th>尾块行数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>96</td>
+<td>1</td>
+<td>32</td>
+<td>—</td>
+</tr>
+<tr>
+<td>1</td>
+<td>112</td>
+<td>1</td>
+<td>32</td>
+<td>—</td>
+</tr>
+<tr>
+<td>2</td>
+<td>120</td>
+<td>1</td>
+<td>32</td>
+<td>—</td>
+</tr>
+<tr>
+<td>3</td>
+<td>128</td>
+<td>1</td>
+<td>32</td>
+<td>—</td>
+</tr>
+<tr>
+<td>4</td>
+<td>128</td>
+<td>1</td>
+<td>32</td>
+<td>—</td>
+</tr>
+<tr>
+<td>5</td>
+<td>136</td>
+<td>2</td>
+<td>64</td>
+<td>8</td>
+</tr>
+<tr>
+<td>6</td>
+<td>144</td>
+<td>2</td>
+<td>64</td>
+<td>16</td>
+</tr>
+<tr>
+<td>7</td>
+<td>160</td>
+<td>2</td>
+<td>64</td>
+<td>32</td>
+</tr>
+<tr>
+<td>合计</td>
+<td>1024</td>
+<td></td>
+<td><strong>352</strong></td>
+<td></td>
+</tr>
+</tbody></table>
+<p>20 个 Cube 核平铺 352 块：12 个核各 18 块、8 个核各 17 块（§4.3.1 会讲这个”平铺”是怎么不跨组空闲地实现的）。注意专家 5 的第二个 M 块只有 8 行有效数据，128 行的 baseM 只用了 6.25%——每组 M 越小、越不整除 128，尾块浪费越明显，这是 Grouped GEMM 在小批量下的固有代价。</p>
+<p><strong>Vector 每次处理几行</strong>。host 用 <code>CalMaxRowInUb</code> 按 UB 容量反推：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_host/grouped_matmul_swiglu_quant_tiling.cpp:82-104（有删节）</span><br><span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">int64_t</span> <span class="hljs-title">CalMaxRowInUb</span><span class="hljs-params">(<span class="hljs-type">const</span> gert::TilingContext *context, <span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> ubSize, <span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> n)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint64_t</span> tmpBufSize = (n / SWIGLU_REDUCE_FACTOR) * FP32_DTYPE_SIZE;        <span class="hljs-comment">// SwiGLU 的工作区: N/2 个 fp32</span><br>    <span class="hljs-type">uint64_t</span> perchannleBufSize = n * FP32_DTYPE_SIZE * DOUBLE_BUFFER;          <span class="hljs-comment">// per-channel scale: 2 × N 个 fp32</span><br>    <span class="hljs-type">uint64_t</span> reduceMaxResBufSize = BLOCK_BYTE;                                 <span class="hljs-comment">// ReduceMax 结果 32B</span><br>    <span class="hljs-type">uint64_t</span> reduceMaxTmpBufSize = BLOCK_BYTE;                                 <span class="hljs-comment">// ReduceMax 临时 32B</span><br>    <span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> CONSTANT_TERM = <span class="hljs-number">64</span>;<br>    <span class="hljs-type">int64_t</span> remainUbSize = ubSize - tmpBufSize - perchannleBufSize - reduceMaxResBufSize - reduceMaxTmpBufSize;<br>    <span class="hljs-type">int64_t</span> maxRowInUb =<br>        remainUbSize / (n * INT32_DTYPE_SIZE + n / SWIGLU_REDUCE_FACTOR + FP32_DTYPE_SIZE) / DOUBLE_BUFFER;<br>    <span class="hljs-type">int64_t</span> curUb = DOUBLE_BUFFER * (maxRowInUb * (INT32_DTYPE_SIZE * n + n / SWIGLU_REDUCE_FACTOR) +<br>                                     <span class="hljs-built_in">AlignUp</span>(maxRowInUb, FP32_BLOCK_SIZE) * FP32_DTYPE_SIZE);<br>    <span class="hljs-keyword">if</span> (curUb &gt; remainUbSize) &#123;<br>        maxRowInUb = (remainUbSize - CONSTANT_TERM) /<br>                     (n * INT32_DTYPE_SIZE + n / SWIGLU_REDUCE_FACTOR + FP32_DTYPE_SIZE) / DOUBLE_BUFFER;<br>    &#125;<br>    <span class="hljs-keyword">if</span> (maxRowInUb &lt; <span class="hljs-number">1</span>) &#123; <span class="hljs-comment">// 源码注释: when n &gt; (ubSize - 72) / 19 = 10330, maxRowInUb &lt; 1</span><br>        <span class="hljs-built_in">OP_LOGE</span>(context-&gt;<span class="hljs-built_in">GetNodeName</span>(), <span class="hljs-string">&quot;GMM_SWIGLU_QUANT TILING: n should not be greater than 10240, now is %lu\n&quot;</span>, n);<br>    &#125;<br>    <span class="hljs-keyword">return</span> maxRowInUb;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>每行的开销是 <code>N × 4</code>（int32 的 MatMul 结果）+ <code>N/2</code>（int8 的量化输出）+ <code>4</code>（一个 fp32 scale），再乘双缓冲。代入 N &#x3D; 8192、UB &#x3D; 192 KB：固定开销 &#x3D; SwiGLU 工作区 4096 × 4 &#x3D; 16 KB + per-channel scale 8192 × 4 × 2 &#x3D; 64 KB + ReduceMax 64 B，剩余 192 − 16 − 64 &#x3D; <strong>112 KB</strong>；每行开销 (8192 × 4 + 4096 + 4) × 2 &#x3D; 73 736 B ≈ 72 KB，112 KB &#x2F; 72 KB 取整得 1 行；校验 2 × (1 × 36 864 + 8 × 4) &#x3D; 73 792 B ≤ 114 624 B 成立 → <strong><code>maxProcessRowNum = 1</code></strong>。</p>
+<p>也就是说，在 N &#x3D; 8192 下每个 Vector 核一次只处理一行。这不是实现偷懒，而是数学上就放不下两行：一行的 int32 结果 32 KB、per-channel scale 32 KB，双缓冲一乘就接近 192 KB 了；作为对照，N &#x3D; 4096 时同样的公式算出 4 行。</p>
+<p><strong>workspace 上限 mLimit 与 key 选择</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_host/grouped_matmul_swiglu_quant_tiling.cpp:205-232（有删节）</span><br><span class="hljs-type">int64_t</span> usrWorkspaceLimit = USER_WORKSPACE_LIMIT;                       <span class="hljs-comment">// 64 MB</span><br><span class="hljs-type">int64_t</span> mLimit = <span class="hljs-number">0</span>;<br><span class="hljs-keyword">if</span> (isA8W4MSD) &#123;<br>    mLimit = ((usrWorkspaceLimit / DOUBLE_WORKSPACE_SPLIT) / (k * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int8_t</span>) + DOUBLE_ROW * n * <span class="hljs-keyword">sizeof</span>(half)));<br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    mLimit = ((usrWorkspaceLimit / DOUBLE_WORKSPACE_SPLIT) / INT32_DTYPE_SIZE) / n;<br>&#125;<br><span class="hljs-comment">// ...</span><br>tilingData.gmmSwigluBaseParams.<span class="hljs-built_in">set_mLimit</span>(mLimit);<br><span class="hljs-keyword">if</span> (isA8W4MSD) &#123;<br>    <span class="hljs-comment">// ... 省略：A8W4 的两段 workspace 偏移与大小 ...</span><br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    <span class="hljs-type">int</span> workSpaceMTemp = (mLimit * DOUBLE_WORKSPACE_SPLIT &gt; m ? m : mLimit * DOUBLE_WORKSPACE_SPLIT);<br>    tilingData.gmmSwigluBaseParams.<span class="hljs-built_in">set_workSpaceOffset1</span>(<span class="hljs-number">0</span>);<br>    tilingData.gmmSwigluBaseParams.<span class="hljs-built_in">set_workSpaceOffset2</span>(<span class="hljs-number">0</span>);<br>    workspaceSizes[<span class="hljs-number">0</span>] = SYS_WORKSPACE_SIZE + (workSpaceMTemp * n * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int32_t</span>));<br>&#125;<br><span class="hljs-type">bool</span> isSplitWorkSpace = m &gt; mLimit * DOUBLE_WORKSPACE_SPLIT;<br></code></pre></td></tr></table></figure>
+
+<p>A8W8 路径：<code>mLimit = (64 MB / 2) / 4 / N</code>，即”用户 workspace 的一半能装多少行 int32 结果”。代入 N &#x3D; 8192：32 MB &#x2F; 4 &#x2F; 8192 &#x3D; <strong>1024 行</strong>。<code>M = 1024 ≤ 2 × 1024</code>，所以不拆分，走 key 0。</p>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p>key 0 的 workspace &#x3D; 16 MB 系统预留 + <code>min(2 × mLimit, M) × N × 4</code> &#x3D; 16 MB + 1024 × 8192 × 4 B &#x3D; 16 MB + 32 MB &#x3D; <strong>48 MB</strong>（50 331 648 B）。这 32 MB 就是 §1.3 表格里的 INT32 中间量 <code>[1024, 8192]</code>：Cube 把它写进 workspace，Vector 再从 workspace 读——Cube 与 Vector 之间没有直接的 UB 通路，GM 上的 workspace 是它们唯一的交接区。</p>
+<p>如果 M 更大（例如 M &#x3D; 4096），<code>isSplitWorkSpace</code> 为真，走 key 1：每轮只算 <code>mLimit = 1024</code> 行，workspace 申请 <code>2 × 1024 × 8192 × 4 = 64 MB</code>（两块交替），而不再是 <code>4096 × 8192 × 4 = 128 MB</code>。这就是 <code>USER_WORKSPACE_LIMIT = 64 MB</code> 的意义：<strong>把 workspace 占用封顶在 64 MB，代价是多几轮 Cube-Vector 同步</strong>。仓库 UT 的三个用例期望的 workspace 分别是 16 809 984 B（M &#x3D; 16，N &#x3D; 512）、17 039 360 B（M &#x3D; 1024，N &#x3D; 4096）和 83 885 056 B（A8W4，M &#x3D; 1024，N &#x3D; 4096），可以对照理解。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.cpp:64-102（有删节）</span><br><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">grouped_matmul_swiglu_quant</span><span class="hljs-params">(GM_ADDR x, GM_ADDR weight, GM_ADDR weightScale,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                                  GM_ADDR xScale, GM_ADDR weightAssistanceMatrix,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                                  GM_ADDR groupList, GM_ADDR y, GM_ADDR yScale,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                                  GM_ADDR workspace, GM_ADDR tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    TPipe tPipe;<br>    AscendCUtils::<span class="hljs-built_in">SetOverflow</span>(<span class="hljs-number">1</span>);<br>    <span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIC_1_2);        <span class="hljs-comment">// 1 个 Cube 核 + 2 个 Vector 核为一组</span><br>    GM_ADDR user1 = <span class="hljs-built_in">GetUserWorkspace</span>(workspace);<br><span class="hljs-meta">#<span class="hljs-keyword">if</span> defined(GMM_SWIGLU_QUANT_A8W8)</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">0</span>)) &#123; <span class="hljs-comment">// antiquant msd</span><br>        <span class="hljs-built_in">KERNEL_TASK_TYPE</span>(<span class="hljs-number">0</span>, KERNEL_TYPE_MIX_AIC_1_2);<br>        <span class="hljs-built_in">GMM_CV_SPLIT_IMP</span>(GMMSwigluCompute, DTYPE_WEIGHT_SCALE, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>);<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1</span>)) &#123;<br>        <span class="hljs-built_in">KERNEL_TASK_TYPE</span>(<span class="hljs-number">1</span>, KERNEL_TYPE_MIX_AIC_1_2);<br>        <span class="hljs-built_in">GMM_CV_SPLIT_IMP</span>(GMMSwigluSplitWorkSpaceCompute, DTYPE_WEIGHT_SCALE, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>);<br>    &#125;<br><span class="hljs-meta">#<span class="hljs-keyword">elif</span> defined(GMM_SWIGLU_QUANT_A8W4_MSD)</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">2</span>)) &#123;<br>        <span class="hljs-built_in">KERNEL_TASK_TYPE</span>(<span class="hljs-number">2</span>, KERNEL_TYPE_MIX_AIC_1_2);<br>        <span class="hljs-built_in">GMM_CV_SPLIT_IMP_A8W4_MSD</span>(GMMSwigluQuantPipelineSchedule, DTYPE_WEIGHT_SCALE, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>);<br>    &#125;<br><span class="hljs-meta">#<span class="hljs-keyword">endif</span></span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>三个要点：</p>
+<ul>
+<li><strong><code>KERNEL_TYPE_MIX_AIC_1_2</code></strong>：混合核模式，每个 Cube 核（AIC）配 2 个 Vector 核（AIV）。host 的 <code>SetBlockDim(20)</code> 启动 20 个 AIC，框架会同时拉起 40 个 AIV；kernel 内用 <code>if ASCEND_IS_AIC { ... }</code> &#x2F; <code>if ASCEND_IS_AIV { ... }</code> 让同一份代码在两种核上各走各的分支。</li>
+<li><strong>编译期分型</strong>：<code>GMM_SWIGLU_QUANT_A8W8</code> &#x2F; <code>GMM_SWIGLU_QUANT_A8W4_MSD</code> 由 <code>utils.h:22-32</code> 根据 <code>ORIG_DTYPE_X</code> &#x2F; <code>ORIG_DTYPE_WEIGHT</code> 宏在编译期决定——A8W8 和 A8W4 是两个不同的二进制，而不是运行时判断。条件还限定了 <code>__CCE_AICORE__ == 220</code>，即只有 A2 &#x2F; A3 走这套实现。</li>
+<li><strong>MatMul 类型</strong>（宏 <code>GMM_CV_SPLIT_IMP</code> 内）：<code>xType</code> 是 GM &#x2F; ND &#x2F; <code>DTYPE_X</code>，<code>weightType</code> 是 GM &#x2F; <strong>NZ</strong> &#x2F; <code>DTYPE_WEIGHT</code>，<code>yType</code> 是 GM &#x2F; ND &#x2F; <strong>int32_t</strong>。输出直接落 GM，不经 L0C→UB 的 Fixpipe 路径。</li>
+</ul>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><pre><code class=" mermaid">flowchart LR
+    subgraph GM[&quot;GM&quot;]
+        XG[&quot;x INT8 [1024, 4096]&quot;]
+        WG[&quot;weight NZ INT8 [8, 256, 256, 16, 32]&quot;]
+        WSG[&quot;weight_scale FP32 [8, 8192]&quot;]
+        XSG[&quot;x_scale FP32 [1024]&quot;]
+        GL[&quot;group_list INT64 [8]&quot;]
+        WS[&quot;workspace: int32 [1024, 8192] 32MB&quot;]
+        YG[&quot;y INT8 [1024, 4096]&quot;]
+        YSG[&quot;y_scale FP32 [1024]&quot;]
+    end
+
+    subgraph CUBE[&quot;Cube 核 x20 (AIC)&quot;]
+        MM[&quot;MatMul: 128x256x4096 分块, int8 x int8 累加成 int32&quot;]
+    end
+
+    subgraph VEC[&quot;Vector 核 x40 (AIV)&quot;]
+        CI[&quot;DataCopyPad 一行 32KB int32 进 UB&quot;]
+        CAST[&quot;Cast int32 到 fp32, 原地&quot;]
+        XS[&quot;Muls: 乘 x_scale, 整行一个标量&quot;]
+        WS2[&quot;Mul: 乘 weight_scale, 逐列&quot;]
+        SW[&quot;SwiGLU: gate 乘 swish(act)&quot;]
+        RM[&quot;Abs + ReduceMax 得 max&quot;]
+        QT[&quot;scale = max/127, 乘 127/max, Cast 到 int8&quot;]
+        CO[&quot;写回 y 一行 4KB + y_scale 一个值&quot;]
+    end
+
+    XG --&gt; MM
+    WG --&gt; MM
+    GL --&gt; MM
+    MM --&gt; WS
+    WS --&gt; CI
+    XSG --&gt; XS
+    WSG --&gt; WS2
+    CI --&gt; CAST --&gt; XS --&gt; WS2 --&gt; SW --&gt; RM --&gt; QT --&gt; CO
+    CO --&gt; YG
+    CO --&gt; YSG
+</code></pre>
+
+<p>整条流水里 Cube 和 Vector 的分界线是 workspace 上的那块 int32 区域和一次 <code>SyncAll</code>：Cube 侧 <code>CubeProcess</code> 结尾 <code>SyncAll&lt;false&gt;()</code>，Vector 侧 <code>VecProcess</code> 开头也 <code>SyncAll&lt;false&gt;()</code>——两边都到齐后才放行。key 0 的实现是”先全部算、再全部处理”，没有逐块流水；逐块流水在 key 1 里（§5）。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><h4 id="4-3-1-Cube：跨组平铺调度"><a href="#4-3-1-Cube：跨组平铺调度" class="headerlink" title="4.3.1 Cube：跨组平铺调度"></a>4.3.1 Cube：跨组平铺调度</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:232-262（有删节）</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">CubeProcess</span>(MNConfig &amp;mnConfig)<br>&#123;<br>    <span class="hljs-keyword">if</span> ASCEND_IS_AIC &#123;<br>        preOffset = <span class="hljs-number">0</span>;<br>        <span class="hljs-type">int32_t</span> prevSplitValue = <span class="hljs-number">0</span>;<br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> groupIdx = <span class="hljs-number">0</span>, count = <span class="hljs-number">0</span>; groupIdx &lt; gmmSwiglu-&gt;groupListLen; ++groupIdx) &#123;<br>            <span class="hljs-built_in">UpdateMnConfig</span>(mnConfig);                                        <span class="hljs-comment">// 基址指针前移到本组</span><br>            <span class="hljs-type">int32_t</span> currSplitValue = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(groupListGM.<span class="hljs-built_in">GetValue</span>(groupIdx));<br>            <span class="hljs-type">int32_t</span> splitValue = currSplitValue - prevSplitValue;            <span class="hljs-comment">// 本组行数 M_i</span><br>            prevSplitValue = currSplitValue;<br>            <span class="hljs-built_in">SetMNConfig</span>(splitValue, groupIdx, mnConfig);<br>            <span class="hljs-keyword">if</span> (mnConfig.m &lt;= <span class="hljs-number">0</span> || mnConfig.k &lt;= <span class="hljs-number">0</span> || mnConfig.n &lt;= <span class="hljs-number">0</span>) &#123;<br>                <span class="hljs-keyword">continue</span>;                                                    <span class="hljs-comment">// 空组跳过</span><br>            &#125;<br>            mnConfig.blockDimM = <span class="hljs-built_in">Ceil</span>(mnConfig.m, mnConfig.singleM);         <span class="hljs-comment">// ceil(M_i / 128)</span><br>            mnConfig.blockDimN = <span class="hljs-built_in">Ceil</span>(mnConfig.n, mnConfig.singleN);         <span class="hljs-comment">// ceil(N / 256) = 32</span><br><br>            <span class="hljs-type">uint32_t</span> curCount = count + mnConfig.blockDimM * mnConfig.blockDimN;<br>            <span class="hljs-type">uint32_t</span> curBlock = blockIdx &gt;= count ? blockIdx : blockIdx + gmmBaseParams-&gt;coreNum;<br>            <span class="hljs-type">uint32_t</span> thresholdM_dimN = THRESHOLD_BLOCK_NUM * mnConfig.blockDimN;<br><br>            <span class="hljs-keyword">while</span> (curBlock &lt; curCount) &#123;<br>                <span class="hljs-built_in">MNBlockIdxCompute</span>(mnConfig, curBlock, count, thresholdM_dimN);<br>                <span class="hljs-built_in">MMCompute</span>(groupIdx, mnConfig, blockIdx);<br>                curBlock += aicCoreNum;<br>            &#125;<br>            count = curCount % gmmBaseParams-&gt;coreNum;<br>        &#125;<br>        <span class="hljs-built_in">SyncAll</span>&lt;<span class="hljs-literal">false</span>&gt;();<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>关键是 <code>count</code> 这个变量：它记录”前面所有组的块数对 20 取余”的结果。进入新组时，编号 <code>&lt; count</code> 的核先”欠”一块（<code>curBlock = blockIdx + coreNum</code>），其余核从 <code>blockIdx</code> 开始——于是上一组末尾没分完的余数和这一组的头几块被拼成完整的一轮，<strong>没有任何一个核在组与组之间空转</strong>。用 §3.3 的数字：专家 0–4 各 32 块，依次累加 <code>count = 32 % 20 = 12</code>、<code>64 % 20 = 4</code>、<code>96 % 20 = 16</code>……最后 352 块在 20 个核上严格平铺成 18 &#x2F; 17 块。<code>MNBlockIdxCompute</code> 再把平铺编号还原成 <code>(mIdx, nIdx) = ((curBlock - count) / blockDimN, (curBlock - count) % blockDimN)</code>。</p>
+<p><code>MMCompute</code>（第 159-182 行）做的事是把这一块的 A &#x2F; B 指针摆好：<code>xGM</code> 从 <code>xBaseOffset + mIdx × singleM × K</code> 起，<code>weightGM</code> 从 <code>wBaseOffset + tailN × AlignUp&lt;16&gt;(K)</code> 起（NZ 格式按 16×32 的小块排布，所以 N 方向偏移要乘 <code>AlignUp&lt;16&gt;(K)</code>），然后 <code>mm.SetSingleShape(curSingleM, curSingleN, k)</code> 告诉 MatMul 这一块的真实行数（尾块只有 8 &#x2F; 16 &#x2F; 32 行时按真实值算），<code>IterateAll</code> 把 int32 结果写到 <code>workspace[yBaseOffset + mIdx × singleM × N + tailN]</code>。还有一行值得注意：当 <code>blockDimM == 1</code>（本组只有一行 M 块）时 <code>weightGM.SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE)</code>——代码没有注释原因，推测是这种情况下权重块只被用一次、放进 L2 只会挤掉别的数据（推测，待确认）。</p>
+<h4 id="4-3-2-Vector：按行切分，拷入时乘-x-scale"><a href="#4-3-2-Vector：按行切分，拷入时乘-x-scale" class="headerlink" title="4.3.2 Vector：按行切分，拷入时乘 x_scale"></a>4.3.2 Vector：按行切分，拷入时乘 x_scale</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:316-365（有删节）</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">UpdateVecConfig</span>(<span class="hljs-type">uint32_t</span> blockIdx,<br>                                                                                      VecConfig &amp;vecConfig)<br>&#123;<br>    <span class="hljs-comment">// 第一步 读取grouplist reduceSum 计算总数据个数</span><br>    <span class="hljs-type">int64_t</span> prevM = <span class="hljs-number">0</span>;<br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> groupIdx = <span class="hljs-number">0</span>; groupIdx &lt; gmmSwiglu-&gt;groupListLen; groupIdx++) &#123;<br>        <span class="hljs-type">int64_t</span> currM = groupListGM.<span class="hljs-built_in">GetValue</span>(groupIdx);<br>        <span class="hljs-type">int64_t</span> tempM = currM - prevM;<br>        prevM = currM;<br>        vecConfig.M += tempM;                                            <span class="hljs-comment">// M = group_list[-1]</span><br>    &#125;<br>    <span class="hljs-comment">// 第二步 计算分核</span><br>    <span class="hljs-type">uint32_t</span> eachCoreTaskNum = (vecConfig.M + aivCoreNum - <span class="hljs-number">1</span>) / aivCoreNum;<br>    vecConfig.usedCoreNum = vecConfig.M &gt;= aivCoreNum ? aivCoreNum : vecConfig.M;<br>    <span class="hljs-type">uint32_t</span> tailCoreIdx = vecConfig.M - (eachCoreTaskNum - <span class="hljs-number">1</span>) * vecConfig.usedCoreNum;<br>    vecConfig.taskNum = blockIdx &lt; tailCoreIdx ? eachCoreTaskNum : eachCoreTaskNum - <span class="hljs-number">1</span>;<br>    vecConfig.startIdx =<br>        blockIdx &lt; tailCoreIdx ? eachCoreTaskNum * blockIdx : ((eachCoreTaskNum - <span class="hljs-number">1</span>) * blockIdx + tailCoreIdx);<br>    <span class="hljs-comment">// ... 省略：根据 startIdx 落在哪个组, 初始化 curGroupIdx / nextUpadteInterVal ...</span><br>    <span class="hljs-comment">// 第三步 计算总数据量</span><br>    vecConfig.outLoopNum = (vecConfig.taskNum + gmmSwiglu-&gt;maxProcessRowNum - <span class="hljs-number">1</span>) / gmmSwiglu-&gt;maxProcessRowNum;<br>    vecConfig.tailLoopNum = vecConfig.taskNum % gmmSwiglu-&gt;maxProcessRowNum ? <span class="hljs-comment">/* ... */</span> : gmmSwiglu-&gt;maxProcessRowNum;<br>    <span class="hljs-comment">// 第四步 申请空间: mmOutQueue / perChannelScaleInQueue / quantOutQueue / quantScaleOutQueue / reduceWorkspace</span><br>    <span class="hljs-comment">//     五块缓冲区的大小公式见 §4.5 的表</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>Vector 侧不看专家，只看行：把 <code>M = 1024</code> 行平均分给 40 个 AIV，<code>eachCoreTaskNum = ceil(1024/40) = 26</code>，<code>tailCoreIdx = 1024 − 25 × 40 = 24</code>——编号 0–23 的核各处理 26 行，24–39 的核各处理 25 行（24 × 26 + 16 × 25 &#x3D; 1024）。这就是第 01 篇讲过的 former &#x2F; tail 分核，只是换了变量名。因为 <code>maxProcessRowNum = 1</code>，<code>outLoopNum = taskNum</code>、每次内层只有 1 行，双缓冲在这里实际上退化成单缓冲使用。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:367-399（有删节）</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">customDataCopyIn</span>(<span class="hljs-type">uint32_t</span> outLoopIdx,<br>                                                                                       VecConfig &amp;vecConfig)<br>&#123;<br>    LocalTensor&lt;<span class="hljs-type">int32_t</span>&gt; _inMMLocal_0 = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">int32_t</span>&gt;();<br>    DataCopyExtParams copyParams_0&#123;<span class="hljs-number">1</span>, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(vecConfig.innerLoopNum * gmmSwiglu-&gt;tokenLen * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int32_t</span>)), <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>&#125;;<br>    <span class="hljs-built_in">DataCopyPad</span>(_inMMLocal_0, mmOutGM[vecConfig.curOffset], copyParams_0, <span class="hljs-comment">/* padParams */</span> &#123;<span class="hljs-literal">false</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>&#125;);  <span class="hljs-comment">// ① 搬 int32</span><br>    mmOutQueue.<span class="hljs-built_in">EnQue</span>(_inMMLocal_0);<br>    LocalTensor&lt;<span class="hljs-type">int32_t</span>&gt; _inMMLocal_1 = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">int32_t</span>&gt;();<br>    <span class="hljs-built_in">Cast</span>(_inMMLocal_1.<span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">float</span>&gt;(), _inMMLocal_1, RoundMode::CAST_NONE,                      <span class="hljs-comment">// ② 原地转 fp32</span><br>         vecConfig.innerLoopNum * gmmSwiglu-&gt;tokenLen);<br>    mmOutQueue.<span class="hljs-built_in">EnQue</span>(_inMMLocal_1);<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; _inMMLocal_2 = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::S_V&gt;(EVENT_ID0);<br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; vecConfig.innerLoopNum; i++) &#123;<br>        <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::S_V&gt;(EVENT_ID0);<br>        <span class="hljs-type">float</span> scale = perTokenScaleGM.<span class="hljs-built_in">GetValue</span>(vecConfig.curIdx);                    <span class="hljs-comment">// ③ 标量核读 x_scale[row]</span><br>        <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::S_V&gt;(EVENT_ID0);<br>        <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::S_V&gt;(EVENT_ID0);<br>        <span class="hljs-built_in">Muls</span>(_inMMLocal_2[i * gmmSwiglu-&gt;tokenLen], _inMMLocal_2[i * gmmSwiglu-&gt;tokenLen], scale, gmmSwiglu-&gt;tokenLen);<br>        <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::S_V&gt;(EVENT_ID0);<br>        vecConfig.curIdx++;<br>    &#125;<br>    <span class="hljs-comment">// ... 省略：更新 curOffset, EnQue ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>反量化的两半被拆在两个地方：<strong>x_scale 在拷入时乘</strong>（上面的 ③，每行一次 <code>Muls</code>），<strong>weight_scale 在 Dequant 里乘</strong>（下一小节）。<code>Cast</code> 用 <code>ReinterpretCast&lt;float&gt;()</code> 把同一块 UB 重新解释成 fp32 后原地转换——int32 和 fp32 都是 4 字节，所以不需要额外缓冲。<code>SetFlag/WaitFlag&lt;HardEvent::S_V&gt;</code> 是标量核与向量流水之间的握手：标量核从 GM 读出的 <code>scale</code> 必须先对向量流水可见，<code>Muls</code> 才能用它。</p>
+<h4 id="4-3-3-UpdateChannelScale：按组切换-weight-scale"><a href="#4-3-3-UpdateChannelScale：按组切换-weight-scale" class="headerlink" title="4.3.3 UpdateChannelScale：按组切换 weight_scale"></a>4.3.3 UpdateChannelScale：按组切换 weight_scale</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:403-456（有删节）</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">UpdateChannelScale</span>(<span class="hljs-type">uint32_t</span> loopIdx,<br>                                                                                         VecConfig &amp;vecConfig)<br>&#123;<br>    <span class="hljs-comment">// 更新perChannel</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">unlikely</span>(vecConfig.nextUpadteInterVal == <span class="hljs-number">0</span>)) &#123;                         <span class="hljs-comment">// 上一个专家的行用完了</span><br>        <span class="hljs-type">int64_t</span> loop = gmmSwiglu-&gt;groupListLen - vecConfig.curGroupIdx;<br>        <span class="hljs-keyword">while</span> (loop--) &#123;<br>            <span class="hljs-type">int64_t</span> curTemp = groupListGM.<span class="hljs-built_in">GetValue</span>(vecConfig.curGroupIdx);<br>            vecConfig.curGroupIdx++;<br>            <span class="hljs-type">int64_t</span> nextTemp = groupListGM.<span class="hljs-built_in">GetValue</span>(vecConfig.curGroupIdx);<br>            <span class="hljs-keyword">if</span> (nextTemp != curTemp) &#123;                                        <span class="hljs-comment">// 跳过空组</span><br>                vecConfig.nextUpadteInterVal = nextTemp - curTemp;<br>                <span class="hljs-keyword">break</span>;<br>            &#125;<br>        &#125;<br>        LocalTensor&lt;<span class="hljs-type">float</span>&gt; _inChannel = perChannelScaleInQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>        DataCopyExtParams copyParams&#123;<span class="hljs-number">1</span>, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(gmmSwiglu-&gt;tokenLen * <span class="hljs-keyword">sizeof</span>(DTYPE_CS)), <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>&#125;;<br>        DataCopyPadExtParams&lt;DTYPE_CS&gt; padParams&#123;<span class="hljs-literal">false</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>&#125;;<br>        <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(!IsSameType&lt;DTYPE_CS, <span class="hljs-type">float</span>&gt;::value)</span> </span>&#123;                   <span class="hljs-comment">// BF16 / FP16 先搬到临时区再 Cast</span><br>            LocalTensor&lt;DTYPE_CS&gt; dstLocalT = _inChannel.<span class="hljs-keyword">template</span> <span class="hljs-built_in">ReinterpretCast</span>&lt;DTYPE_CS&gt;();<br>            <span class="hljs-built_in">DataCopyPad</span>(dstLocalT[gmmSwiglu-&gt;tokenLen], perChannelScaleGM[vecConfig.curGroupIdx * gmmSwiglu-&gt;tokenLen],<br>                        copyParams, padParams);<br>            <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>            <span class="hljs-built_in">Cast</span>(_inChannel, dstLocalT[gmmSwiglu-&gt;tokenLen], RoundMode::CAST_NONE, gmmSwiglu-&gt;tokenLen);<br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            <span class="hljs-built_in">DataCopyPad</span>(_inChannel, perChannelScaleGM[vecConfig.curGroupIdx * gmmSwiglu-&gt;tokenLen], copyParams,<br>                        padParams);<br>        &#125;<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>        perChannelScaleInQueue.<span class="hljs-built_in">EnQue</span>(_inChannel);<br>    &#125;<br>&#125;<br><br><span class="hljs-comment">// Dequant: 同文件第 446-456 行</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">Dequant</span>(<span class="hljs-type">uint32_t</span> loopIdx, VecConfig &amp;vecConfig)<br>&#123;<br>    <span class="hljs-comment">// perChanelScale * perTokenScale</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; mmLocal = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; perChannelLocal = perChannelScaleInQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-built_in">Mul</span>(mmLocal[loopIdx * gmmSwiglu-&gt;tokenLen], mmLocal[loopIdx * gmmSwiglu-&gt;tokenLen], perChannelLocal,<br>        gmmSwiglu-&gt;tokenLen);                                                 <span class="hljs-comment">// 整行 8192 个元素逐列乘</span><br>    vecConfig.nextUpadteInterVal--;                                           <span class="hljs-comment">// 本专家还剩几行</span><br>    mmOutQueue.<span class="hljs-built_in">EnQue</span>(mmLocal);<br>    perChannelScaleInQueue.<span class="hljs-built_in">EnQue</span>(perChannelLocal);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>nextUpadteInterVal</code> 是”当前专家还剩多少行没处理”的计数器：每做一行 <code>Dequant</code> 减一，减到 0 才去 GM 重新搬一份 <code>weight_scale[curGroupIdx]</code>。一个专家的 per-channel scale 在 UB 里被它名下所有行复用，搬一次用 $M_i$ 次。BF16 &#x2F; FP16 的 scale 先搬到 <code>perChannelScaleInQueue</code> 的后半段（<code>dstLocalT[tokenLen]</code>），再 <code>Cast</code> 到前半段——这也是 host 侧 <code>perchannelBufSize</code> 要按 2 份算的原因之一。</p>
+<p>两个 scale 的广播方向可以用一张图说清楚：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph ROW[&quot;一行的中间量 C[r, 0..8191]&quot;]
+        direction LR
+        C1[&quot;C[r,0]&quot;] --- C2[&quot;C[r,1]&quot;] --- C3[&quot;...&quot;] --- C4[&quot;C[r,8191]&quot;]
+    end
+    XS[&quot;x_scale[r]: 一个标量, Muls 整行&quot;] --&gt; C1
+    XS --&gt; C4
+    subgraph WS[&quot;weight_scale[g, 0..8191]: 8192 个 fp32, 逐列 Mul&quot;]
+        direction LR
+        W1[&quot;w[0]&quot;] --- W2[&quot;w[1]&quot;] --- W3[&quot;...&quot;] --- W4[&quot;w[8191]&quot;]
+    end
+    W1 --&gt; C1
+    W2 --&gt; C2
+    W4 --&gt; C4
+</code></pre>
+
+<p>per-token scale 是”一行一个数”，所以用 <code>Muls</code>（乘标量）；per-channel scale 是”一列一个数”，所以用 <code>Mul</code>（逐元素）。同一个专家的所有行共享同一份 <code>weight_scale[g]</code>，换专家时才重新搬。</p>
+<h4 id="4-3-4-SwiGLU：前半-act、后半-gate"><a href="#4-3-4-SwiGLU：前半-act、后半-gate" class="headerlink" title="4.3.4 SwiGLU：前半 act、后半 gate"></a>4.3.4 SwiGLU：前半 act、后半 gate</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:458-474</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">Swiglu</span>(<span class="hljs-type">uint32_t</span> loopIdx)<br>&#123;<br>    <span class="hljs-comment">// 高阶API swiglu</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; _inMMLocal = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-type">float</span> beta = <span class="hljs-number">1.0f</span>;<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; workspaceLocal = reduceWorkspace.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; src0Local =<br>        _inMMLocal[loopIdx * gmmSwiglu-&gt;tokenLen + gmmSwiglu-&gt;tokenLen / SWIGLU_REDUCE_FACTOR];   <span class="hljs-comment">// 后半区 [4096, 8192)</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; src1Local = _inMMLocal[loopIdx * gmmSwiglu-&gt;tokenLen];                       <span class="hljs-comment">// 前半区 [0, 4096)</span><br>    <span class="hljs-built_in">SwiGLU</span>&lt;<span class="hljs-type">float</span>, <span class="hljs-literal">false</span>&gt;(workspaceLocal, src0Local, src1Local, beta, gmmSwiglu-&gt;tokenLen / SWIGLU_REDUCE_FACTOR);<br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>    DataCopyParams repeatParams&#123;<span class="hljs-number">1</span>, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint16_t</span>&gt;((gmmSwiglu-&gt;tokenLen / SWIGLU_REDUCE_FACTOR) / ALIGN_8_ELE), <span class="hljs-number">0</span>,<br>                                <span class="hljs-number">0</span>&#125;;<br>    <span class="hljs-built_in">DataCopy</span>(_inMMLocal[loopIdx * gmmSwiglu-&gt;tokenLen], workspaceLocal, repeatParams);              <span class="hljs-comment">// 结果写回前半区</span><br>    mmOutQueue.<span class="hljs-built_in">EnQue</span>(_inMMLocal);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>Ascend C 高阶 API <code>SwiGLU(dst, src0, src1, beta, count)</code> 的语义是 <code>dst = src0 ⊙ swish(beta × src1)</code>（CANN 头文件 <code>impl/adv_api/detail/activation/swiglu/swiglu_common_impl.h</code> 的实现注释写明”Calculate dstTensor &#x3D; Swish(srcTensor1)”再”srcTensor0 Mul dstTensor”）。代回代码：<code>src0</code> 是后半区、<code>src1</code> 是前半区，所以结果是 <strong>后半区 × swish(前半区)</strong>，即 README 公式里的 $gate_i \odot \mathrm{Swish}(C_{i,act})$。4096 个 fp32 的结果写回前半区，后半区随后被 Quant 当作 <code>|S|</code> 的临时区复用——UB 里始终只有一行 N 个 fp32。</p>
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;">
+  <span style="background:#e8f5e9;padding:6px 12px;border-radius:4px;">act = C[r, 0:4096]<br/>来自 W[:, 0:4096]</span>
+  <span style="background:#fce4ec;padding:6px 12px;border-radius:4px;">gate = C[r, 4096:8192]<br/>来自 W[:, 4096:8192]</span>
+  <span style="font-size:1.4em;margin:0 6px;">→</span>
+  <span style="background:#fff8e1;padding:6px 12px;border-radius:4px;">S[r, 0:4096] = gate ⊙ swish(act)<br/>写回前半区</span>
+</div>
+
+<p>权重的列顺序因此是有讲究的：离线量化打包时必须把”过 Swish 的那半”放在 <code>[0, N/2)</code>、”线性相乘的那半”放在 <code>[N/2, N)</code>，否则结果就错了。</p>
+<h4 id="4-3-5-Quant：Abs-→-ReduceMax-→-除-127-→-取倒数-→-Cast"><a href="#4-3-5-Quant：Abs-→-ReduceMax-→-除-127-→-取倒数-→-Cast" class="headerlink" title="4.3.5 Quant：Abs → ReduceMax → 除 127 → 取倒数 → Cast"></a>4.3.5 Quant：Abs → ReduceMax → 除 127 → 取倒数 → Cast</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h:476-513（有删节）</span><br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMSwigluCompute&lt;mmType, sync, CHANNELDTYPE&gt;::<span class="hljs-built_in">Quant</span>(<span class="hljs-type">uint32_t</span> loopIdx)<br>&#123;<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; _inMMLocal = mmOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-type">uint64_t</span> preOffset = loopIdx * gmmSwiglu-&gt;tokenLen;<br>    <span class="hljs-type">uint64_t</span> halfTokenLen = gmmSwiglu-&gt;tokenLen / BISECT;<br>    <span class="hljs-built_in">Abs</span>(_inMMLocal[preOffset + gmmSwiglu-&gt;tokenLen / BISECT], _inMMLocal[preOffset], halfTokenLen);   <span class="hljs-comment">// |S| 放后半区</span><br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    <span class="hljs-comment">// reduceMax</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; workLocal = reduceWorkspace.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">float</span>&gt;(halfTokenLen);<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; reduceResLocal =<br>        reduceWorkspace.<span class="hljs-built_in">GetWithOffset</span>&lt;<span class="hljs-type">float</span>&gt;(FLOAT_UB_BLOCK_UNIT_SIZE, halfTokenLen * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; reduceTmpLocal = reduceWorkspace.<span class="hljs-built_in">GetWithOffset</span>&lt;<span class="hljs-type">float</span>&gt;(<br>        FLOAT_UB_BLOCK_UNIT_SIZE, halfTokenLen * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>) + UB_BLOCK_UNIT_SIZE);<br>    <span class="hljs-built_in">ReduceMaxTemplate</span>(reduceResLocal, workLocal, _inMMLocal[preOffset + gmmSwiglu-&gt;tokenLen / BISECT], reduceTmpLocal,<br>                      <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(halfTokenLen));<br><br>    <span class="hljs-type">int32_t</span> eventIdVToS = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<span class="hljs-built_in">GetTPipePtr</span>()-&gt;<span class="hljs-built_in">FetchEventID</span>(HardEvent::V_S));<br>    <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::V_S&gt;(eventIdVToS);<br>    <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::V_S&gt;(eventIdVToS);<br>    <span class="hljs-type">float</span> quantScale = reduceResLocal.<span class="hljs-built_in">GetValue</span>(<span class="hljs-number">0</span>) / QUANT_SCALE_INT8;          <span class="hljs-comment">// scale = max(|S|) / 127</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; quantScaleLocal = quantScaleOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    quantScaleLocal.<span class="hljs-built_in">SetValue</span>(loopIdx, quantScale);                             <span class="hljs-comment">// 写到 y_scale[row]</span><br>    quantScale = <span class="hljs-number">1</span> / quantScale;                                               <span class="hljs-comment">// 标量核算倒数</span><br>    <span class="hljs-type">int32_t</span> eventIdSToV = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<span class="hljs-built_in">GetTPipePtr</span>()-&gt;<span class="hljs-built_in">FetchEventID</span>(HardEvent::S_V));<br>    <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::S_V&gt;(eventIdSToV);<br>    <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::S_V&gt;(eventIdSToV);<br>    <span class="hljs-built_in">Muls</span>(_inMMLocal[preOffset], _inMMLocal[preOffset], quantScale, halfTokenLen);   <span class="hljs-comment">// S × (127 / max)</span><br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    LocalTensor&lt;<span class="hljs-type">int8_t</span>&gt; quantLocal = quantOutQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">int8_t</span>&gt;();<br>    <span class="hljs-comment">// ... 省略: dstTempOffset / srcTempOffset / tempCount 的计算 ...</span><br>    LocalTensor&lt;<span class="hljs-type">int8_t</span>&gt; castSpace = reduceWorkspace.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">int8_t</span>&gt;(UB_BLOCK_UNIT_SIZE);<br>    <span class="hljs-built_in">CastFp32ToInt8Template</span>(quantLocal, _inMMLocal, castSpace, dstTempOffset, srcTempOffset, tempCount);<br>    mmOutQueue.<span class="hljs-built_in">EnQue</span>(_inMMLocal);<br>    quantOutQueue.<span class="hljs-built_in">EnQue</span>(quantLocal);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>几个实现细节：</p>
+<ul>
+<li><strong>ReduceMax 的输入长度是 N&#x2F;2 &#x3D; 4096</strong>。<code>ReduceMaxTemplate</code>（utils.h:278-306）以 4096 为界：<code>count ≤ 4096</code> 走 <code>ReduceMaxSmall</code>（<code>WholeReduceMax</code> 两级归约），更大时先做两级 <code>BlockReduceMax</code> 再 <code>WholeReduceMax</code>。我们的例子正好卡在边界上，走的是小路径；utils.h 的注释写明本算子 N 在 <code>[32, 10240]</code>，对应 <code>count</code> 在 <code>[16, 5120]</code>。</li>
+<li><strong>scale 的倒数在标量核上算</strong>（<code>quantScale = 1 / quantScale</code>），不在向量流水里做 <code>Reciprocal</code>——每行只有一次除法，标量核更省事。写入 <code>y_scale</code> 的是倒数之前的值 <code>max/127</code>，下游用它来反量化：$\hat{S} &#x3D; y \times y_scale$。</li>
+<li><strong>量化公式是乘倒数而不是除</strong>：$S &#x2F; (max&#x2F;127) &#x3D; S \times (127&#x2F;max)$，向量指令只有 <code>Muls</code>，所以先在标量核把除法变成倒数。</li>
+<li><strong>Cast 到 INT8 分两步</strong>：</li>
+</ul>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant_utils.h:308-328</span><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">CastFp32ToInt8Template</span><span class="hljs-params">(LocalTensor&lt;<span class="hljs-type">int8_t</span>&gt; &amp;dstLocal, LocalTensor&lt;<span class="hljs-type">float</span>&gt; &amp;srcLocal,</span></span><br><span class="hljs-params"><span class="hljs-function">                                               LocalTensor&lt;<span class="hljs-type">int8_t</span>&gt; &amp;oneBlockWorkspace, <span class="hljs-type">int32_t</span> dstOffset,</span></span><br><span class="hljs-params"><span class="hljs-function">                                               <span class="hljs-type">int32_t</span> srcOffset, <span class="hljs-type">int32_t</span> count)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">Cast</span>(srcLocal[srcOffset].<span class="hljs-built_in">ReinterpretCast</span>&lt;half&gt;(), srcLocal[srcOffset], RoundMode::CAST_RINT, count);  <span class="hljs-comment">// fp32 → fp16</span><br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    <span class="hljs-keyword">if</span> ((dstOffset &amp; MOD_32_MASK) == <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-built_in">Cast</span>(dstLocal[dstOffset], srcLocal[srcOffset].<span class="hljs-built_in">ReinterpretCast</span>&lt;half&gt;(), RoundMode::CAST_RINT, count);  <span class="hljs-comment">// fp16 → int8</span><br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> ((dstOffset &amp; MOD_16_MASK) == <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-built_in">Cast</span>(dstLocal[dstOffset + ALIGN_16_ELE], srcLocal[srcOffset + ALIGN_8_ELE].<span class="hljs-built_in">ReinterpretCast</span>&lt;half&gt;(),<br>             RoundMode::CAST_RINT, count - ALIGN_16_ELE);<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>        <span class="hljs-built_in">Cast</span>(oneBlockWorkspace, srcLocal[srcOffset].<span class="hljs-built_in">ReinterpretCast</span>&lt;half&gt;(), RoundMode::CAST_RINT, ALIGN_16_ELE);<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">int32_t</span> i = <span class="hljs-number">0</span>; i &lt; ALIGN_16_ELE; i++) &#123;                 <span class="hljs-comment">// 头 16 个字节逐个搬运, 保证目的地址 32B 对齐</span><br>            <span class="hljs-type">int8_t</span> temp = oneBlockWorkspace.<span class="hljs-built_in">GetValue</span>(i);<br>            dstLocal.<span class="hljs-built_in">SetValue</span>(dstOffset + i, temp);<br>        &#125;<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>先 <code>CAST_RINT</code> 到 fp16、再 <code>CAST_RINT</code> 到 int8，两次都取”舍入到最近整数”，对应 README 里的 $\lfloor \cdot \rceil$。走 fp16 中转的原因代码没有说明（是否因为该架构的 Cast 不支持 fp32 直接到 int8，待确认）；数值上，量化后的值域是 $[-127, 127]$，fp16 在这个范围内能精确表示所有整数和 .5 分数，所以中转不引入额外误差。两个分支处理的是 <code>quantLocal</code> 里目的地址不是 32 B 对齐的情况：int8 一行 4096 B，<code>maxProcessRowNum = 1</code> 时每行的 <code>dstOffset = 0</code>，走第一个分支。<strong>代码里没有显式的 clamp（<code>Max</code>&#x2F;<code>Min</code> 到 ±127）</strong>：因为乘的系数是 <code>127/max</code>，最大值恰好映射到 127，数学上不需要截断；至于 Cast 对越界值的饱和行为、以及某一行 <code>max = 0</code> 时 <code>1/0</code> 的后果，代码中未见保护，本文无法从仓库内确认（待确认）。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><p><strong>一个 Cube 核（例如 blockIdx &#x3D; 0）</strong>：按 §4.3.1 的平铺规则分到 18 个块，每块是 <code>128 × 256 × 4096</code> 的 INT8 乘加（尾块按真实行数）。每块要从 GM 读 A 块 <code>128 × 4096 = 512 KB</code>、B 块 <code>4096 × 256 = 1 MB</code>（NZ 格式），向 workspace 写 <code>128 × 256 × 4 = 128 KB</code> 的 int32。18 块合计读约 27 MB、写 2.25 MB。20 个核加起来就是 352 块、34.4 G 次乘加、workspace 写入 32 MB。</p>
+<p><strong>一个 Vector 核（例如 blockIdx &#x3D; 0，分到 26 行）</strong>：每行经历</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>操作</th>
+<th>数据量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>拷入</td>
+<td><code>DataCopyPad</code> int32 → UB</td>
+<td>32 KB</td>
+</tr>
+<tr>
+<td>转型</td>
+<td><code>Cast</code> int32 → fp32，原地</td>
+<td>8192 个元素</td>
+</tr>
+<tr>
+<td>乘 x_scale</td>
+<td>标量核 <code>GetValue</code> + <code>Muls</code></td>
+<td>8192 个元素</td>
+</tr>
+<tr>
+<td>换组时</td>
+<td><code>DataCopyPad</code> weight_scale[g] 8192 个 fp32</td>
+<td>32 KB（仅在进入新专家时）</td>
+</tr>
+<tr>
+<td>反量化</td>
+<td><code>Mul</code> 逐列</td>
+<td>8192 个元素</td>
+</tr>
+<tr>
+<td>SwiGLU</td>
+<td>高阶 API，4096 个元素</td>
+<td>结果 4096 个 fp32</td>
+</tr>
+<tr>
+<td>ReduceMax</td>
+<td><code>Abs</code> 4096 + <code>WholeReduceMax</code> 两级</td>
+<td>4096 个元素</td>
+</tr>
+<tr>
+<td>量化</td>
+<td><code>GetValue</code> + 除法 + <code>Muls</code> + 两次 <code>Cast</code></td>
+<td>4096 个元素 → 4096 B</td>
+</tr>
+<tr>
+<td>写回</td>
+<td><code>DataCopyPad</code> y 一行 + y_scale 一个值</td>
+<td>4 KB + 4 B</td>
+</tr>
+</tbody></table>
+<p>26 行就是 26 次这样的循环：读 26 × 32 KB &#x3D; 832 KB 的 int32、写 26 × 4 KB &#x3D; 104 KB 的 int8。因为 <code>maxProcessRowNum = 1</code>，<code>outLoopNum = 26</code>、<code>innerLoopNum = 1</code>，第 4.3.2 节申请的双缓冲 <code>mmOutQueue</code> 实际只用到一半。另外要注意，这 26 行可能跨越多个专家：<code>UpdateVecConfig</code> 算出的 <code>startIdx</code> 落在哪个组，就先预取哪个组的 <code>weight_scale</code>（<code>PreLoadTokenAndChannel</code>），之后靠 <code>nextUpadteInterVal</code> 计数换组。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p>按 <code>UpdateVecConfig</code> 第四步的 5 次 <code>InitBuffer</code>（<code>grouped_matmul_swiglu_quant.h:356-364</code>）逐项计算（<code>maxProcessRowNum = 1</code>，N &#x3D; 8192）：</p>
+<table>
+<thead>
+<tr>
+<th>缓冲区</th>
+<th>公式</th>
+<th>字节数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>mmOutQueue</code></td>
+<td>2 × 1 × 8192 × 4</td>
+<td>65 536</td>
+<td>int32 结果，原地 Cast 成 fp32 后继续用</td>
+</tr>
+<tr>
+<td><code>perChannelScaleInQueue</code></td>
+<td>2 × 8192 × 4</td>
+<td>65 536</td>
+<td>fp32 scale；BF16 &#x2F; FP16 时后半段作 Cast 的落点</td>
+</tr>
+<tr>
+<td><code>quantOutQueue</code></td>
+<td>2 × 1 × 8192 &#x2F; 2 × 1</td>
+<td>8 192</td>
+<td>int8 输出</td>
+</tr>
+<tr>
+<td><code>quantScaleOutQueue</code></td>
+<td>2 × AlignUp(1, 8) × 4</td>
+<td>64</td>
+<td>每行的 y_scale，按 8 元素对齐</td>
+</tr>
+<tr>
+<td><code>reduceWorkspace</code></td>
+<td>4096 × 4 + 32 + 32</td>
+<td>16 448</td>
+<td>SwiGLU 工作区 + ReduceMax 结果与临时</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td><strong>155 776 B ≈ 152.1 KB</strong></td>
+<td>≤ 192 KB ✓</td>
+</tr>
+</tbody></table>
+<p>对照 host 侧 <code>CalMaxRowInUb</code> 的预算：固定项 16 KB + 64 KB + 64 B &#x3D; 80 KB，剩余 112 KB，每行 72 KB，1 行刚好放得下、2 行放不下——host 和 device 两边的算法是一致的。剩余的约 40 KB 是 <code>DOUBLE_BUFFER</code> 之外的余量；如果想一次处理更多行，最直接的办法是把 <code>perChannelScaleInQueue</code> 的双缓冲改成单缓冲（它每换一个组才更新一次），省下的 32 KB 够再放 1 行的 int8 输出和 scale——这是读代码时可以带着的优化思路，本文没有验证其正确性。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>Cube 与 Vector 的分工</strong>。Cube 只做整数乘加，INT8 输入、INT32 输出；所有浮点运算（两次 scale 乘法、Swish 的 exp 与除法、Abs、ReduceMax、量化）都在 Vector 上做。Cube 核没有浮点单元，这样分工是硬件结构决定的；融合的意义在于这些浮点运算不需要额外的 kernel 启动和 GM 往返——int32 结果虽然落在 workspace，但反量化、激活、量化在同一轮 Vector 循环里完成，浮点中间量从未离开 UB。</p>
+<p><strong>跨组平铺调度</strong>（§4.3.1）。Grouped GEMM 的经典问题是各组 M 不等，按组轮流分配会让核在组尾空闲。这里用 <code>count</code> 把余数带到下一组，352 个块在 20 个核上严格平铺，核间负载差不超过一块。</p>
+<p><strong>per-channel scale 的复用与 UB 复用</strong>（§4.3.3）。一个专家的 <code>weight_scale[g]</code> 只搬一次，被该专家的所有行复用；<code>nextUpadteInterVal</code> 用一个整数计数器判断何时换组，避免每行都去读 <code>group_list</code>。同一行数据在 UB 里也被反复复用：int32 → fp32 的 <code>Cast</code> 在同一块缓冲上原地完成，SwiGLU 的结果写回前半区，后半区立即被 <code>Abs</code> 当作临时区——一行数据从头到尾只占 <code>N × 4</code> 字节，而不是”int32 + fp32 + |S|”三份。</p>
+<p><strong>双 workspace 分轮流水</strong>（key 1，<code>grouped_matmul_swiglu_quant_split_ws.h:200-292</code>）。当 M 超过 2 × mLimit 时，把 M 切成多轮，每轮 mLimit 行，交替写入 <code>mmOutGM1</code> &#x2F; <code>mmOutGM2</code> 两块 workspace（<code>workspaceSplitLoopIdx % parallelNum</code>，<code>parallelNum = 2</code>）。Cube 侧从第 3 轮起在开头 <code>SyncAll</code>（等 Vector 把两轮前的那块处理完），Vector 侧在倒数第 2 轮之前在结尾 <code>SyncAll</code>（等 Cube 把下一块写完）。于是第 i 轮的 Vector 处理与第 i+1 轮的 Cube 计算可以重叠，代价只是多一块 mLimit × N × 4 的 workspace。还额外用 <code>MTE3_MTE2</code> &#x2F; <code>V_MTE3</code> 的事件在轮内做了拷出→拷入、向量→拷出的依赖保护。</p>
+<p><strong>A8W4 MSD 三段式</strong>（key 2）。INT4 权重要在 Cube 上算，需要把 INT8 的左矩阵拆成高 4 位和低 4 位两部分，各与 INT4 权重做一次矩阵乘，再把结果按 $C &#x3D; C_{high} \times 16 + C_{low} + weightAssistMatrix$ 合并（接口文档公式 3.1–3.3）。代码拆成 <code>GMMA8W4PreProcess</code>（预处理左矩阵，结果写 workspace 第一段）、<code>GMMA8W4MidProcess</code>（Cube 矩阵乘，fp16 结果写 workspace 第二段）、<code>GMMA8W4PostProcess</code>（合并、反量化、SwiGLU、量化）三个类，由 <code>GMMSwigluQuantPipelineSchedule</code> 编排。host 侧为它固定了 <code>baseM = 128</code>、<code>baseN = 256</code>、<code>baseK = 256</code>、<code>dbL0B = 2</code>、<code>stepKa = stepKb = 4</code>、<code>depthA1 = depthB1 = 8</code>（tiling.cpp:193-204），并要求 <code>weight_assistance_matrix</code> 离线算好作为输入。这条路径的细节本文只做概述。</p>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><h3 id="6-1-aclnn-两段式接口"><a href="#6-1-aclnn-两段式接口" class="headerlink" title="6.1 aclnn 两段式接口"></a>6.1 aclnn 两段式接口</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/docs/aclnnGroupedMatmulSwigluQuant.md:156-177（签名有换行合并）</span><br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnGroupedMatmulSwigluQuantGetWorkspaceSize</span><span class="hljs-params">(<span class="hljs-type">const</span> aclTensor *x, <span class="hljs-type">const</span> aclTensor *weight,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor *bias, <span class="hljs-type">const</span> aclTensor *offset, <span class="hljs-type">const</span> aclTensor *weightScale, <span class="hljs-type">const</span> aclTensor *xScale,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor *groupList, aclTensor *output, aclTensor *outputScale, aclTensor *outputOffset,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">uint64_t</span> *workspaceSize, aclOpExecutor **executor)</span></span>;<br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnGroupedMatmulSwigluQuant</span><span class="hljs-params">(<span class="hljs-type">void</span> *workspace, <span class="hljs-type">uint64_t</span> workspaceSize, aclOpExecutor *executor,</span></span><br><span class="hljs-params"><span class="hljs-function">  aclrtStream stream)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p><code>examples/test_aclnn_grouped_matmul_swiglu_quant.cpp:148-150</code> 的调用方式是 A8W8 场景的标准写法：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul_swiglu_quant/examples/test_aclnn_grouped_matmul_swiglu_quant.cpp:148-150</span><br>ret = <span class="hljs-built_in">aclnnGroupedMatmulSwigluQuantGetWorkspaceSize</span>(x, weight, <span class="hljs-literal">nullptr</span>, <span class="hljs-literal">nullptr</span>, weightScale, xScale,<br>                                                    groupList, output, outputScale, <span class="hljs-literal">nullptr</span>,<br>                                                    &amp;workspaceSize, &amp;executor);<br></code></pre></td></tr></table></figure>
+
+<p><code>bias</code>、<code>offset</code>、<code>outputOffset</code> 三个位置都传 <code>nullptr</code>——它们分别是 A8W4 辅助矩阵、非对称反量化 offset、非对称量化 offset，A8W8 对称量化都用不到。示例的 shape 是 <code>E = 4, M = 8192, N = 4096, K = 7168</code>，weight 用 5 维 NZ <code>{E, N/32, K/16, 16, 32}</code> 创建、格式 <code>ACL_FORMAT_FRACTAL_NZ</code>。</p>
+<h3 id="6-2-UT-的组织"><a href="#6-2-UT-的组织" class="headerlink" title="6.2 UT 的组织"></a>6.2 UT 的组织</h3><table>
+<thead>
+<tr>
+<th>文件</th>
+<th>测什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tests/ut/op_host/test_grouped_matmul_swiglu_quant_tiling.cpp</code></td>
+<td>构造 <code>TilingContext</code> 跑 tiling，断言 key、tiling data、workspace：用例 1 是 M&#x3D;16 &#x2F; N&#x3D;512 的 key 0，期望 workspace 16 809 984 B；用例 2 是 M&#x3D;1024 &#x2F; N&#x3D;4096 的 key 0，期望 17 039 360 B；用例 3 是 INT4 weight 的 key 2，期望 83 885 056 B</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/test_grouped_matmul_swiglu_quant_infershape.cpp</code></td>
+<td>输出 shape &#x2F; dtype 推导</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/op_api/test_aclnn_*.cpp</code></td>
+<td>aclnn 接口层（含 weight_nz 变体）</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_kernel/test_grouped_matmul_swiglu_quant.cpp</code></td>
+<td>用 <code>ICPU_SET_TILING_KEY</code> + <code>ICPU_RUN_KF</code> 在 20 个 block 上跑 kernel：<code>test_case_A8W8_tilingkey_0</code>（M&#x3D;16, N&#x3D;512, <code>maxProcessRowNum=41</code>）和 <code>test_case_A8W8_tilingkey_1</code>（M&#x3D;16384, N&#x3D;4096, <code>maxProcessRowNum=3</code>，覆盖分轮路径）</td>
+</tr>
+</tbody></table>
+<p>和第 01 篇介绍的 RoPE UT 不同，这里的 kernel UT 只构造随机输入（<code>gen_data.py</code>）把 kernel 跑通，<strong>没有 golden 比对</strong>；要验证数值正确性，需要自己按 §1.2 的公式用 NumPy &#x2F; PyTorch 算参考值。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：INT8 的 MatMul 结果为什么是 INT32？反量化为什么放在 Vector 上做？</strong><br>INT8 × INT8 的乘积范围是 $[-127^2, 127^2]$，沿 K 累加后需要 32 位才装得下；按本算子的 K 上限 65536 算，最大绝对值 $65536 \times 127 \times 127 \approx 1.06 \times 10^9$，小于 $2^{31}$，不会溢出。Cube 核只做整数乘加，没有浮点单元，所以乘 scale、SwiGLU、量化这些浮点运算必须交给 Vector；融合的价值是把它们塞进同一轮 UB 循环，浮点中间量不落 GM。</p>
+<p><strong>Q2：per-token 和 per-channel 的 scale 分别怎么作用？</strong><br><code>x_scale[M]</code> 一行一个数，用 <code>Muls</code> 乘整行；<code>weight_scale[E, N]</code> 一个专家的每列一个数，用 <code>Mul</code> 逐列乘。前者每行都要从 GM 读一次，后者每个专家只搬一次进 UB、被该专家的所有行复用，用一个”剩余行数”计数器判断何时换组。</p>
+<p><strong>Q3：输出量化的 scale 怎么算？为什么要取倒数？</strong><br>每行取 $\max|S|$，除以 127 得到 <code>y_scale[row]</code> 写回；再把倒数 $127&#x2F;\max$ 作为系数用 <code>Muls</code> 乘回去，最后两次 <code>CAST_RINT</code>（fp32 → fp16 → int8）得到 INT8。取倒数是因为向量指令只有乘标量、没有逐元素除标量，而每行一次的除法放在标量核上做更便宜。</p>
+<p><strong>Q4：各组 M 不等时，Cube 怎么保证核间负载均衡？</strong><br>把所有组的 <code>ceil(M_i/128) × ceil(N/256)</code> 个块平铺编号，用 <code>count</code> 记录前面各组块数对核数取余的结果，让余数和下一组的头几块拼成完整一轮；20 个核分 352 块就是 12 个核 18 块、8 个核 17 块，没有任何核在组间空转。</p>
+<p><strong>Q5：M 很大、workspace 装不下怎么办？</strong><br>host 按 64 MB 上限算出 <code>mLimit</code>（本例 1024 行），<code>M &gt; 2 × mLimit</code> 时切到 key 1：按 mLimit 分轮，两块 workspace 交替，Cube 算第 i+1 轮时 Vector 处理第 i 轮，用 <code>SyncAll</code> 在两头做同步。</p>
+<p><strong>Q6：这个算子和量化感知训练（QAT）有什么关系？</strong><br>算子本身不参与训练；它消费的是 QAT 或 PTQ 离线产出的 <code>weight_scale</code>（per-channel）和上游动态量化产出的 <code>x_scale</code>（per-token）。QAT 的意义在于让权重和 scale 在训练时就适应了 §4.3 那套”乘 scale → round 到 INT8”的量化误差。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/develop/aicore_develop_guide.md">算子开发指南</a></li>
+<li>本算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul_swiglu_quant/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul_swiglu_quant/docs/aclnnGroupedMatmulSwigluQuant.md">aclnn 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul_swiglu_quant/op_kernel/grouped_matmul_swiglu_quant.h">kernel 主路径</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul_swiglu_quant/op_host/grouped_matmul_swiglu_quant_tiling.cpp">tiling</a></li>
+<li>上游算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_quant_v2/README.md">moe_init_routing_quant_v2 README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_quant_v2/docs/aclnnMoeInitRoutingQuantV2.md">接口文档</a></li>
+<li>系列前文：第 05 篇 GroupedMatMul（分组调度）、第 08 篇 MoE 重排与合并（permute &#x2F; unpermute）</li>
+</ul>
+<!-- 事实核对记录（写完后 grep 回查，均存在于源码中）
+1. tiling key 常量：A8W4_MSD_TILING_KEY_MODE = 2、SPLITWORKSPACE_TILING_KEY_MODE = 1、COMMON_TILING_KEY_MODE = 0 —— gmm/grouped_matmul_swiglu_quant/op_host/grouped_matmul_swiglu_quant_tiling.h:84-86；kernel 入口 TILING_KEY_IS(0)/(1)/(2) —— op_kernel/grouped_matmul_swiglu_quant.cpp:74,82,92
+2. scale 参数名与 dtype：Input("weight_scale") DataType {FLOAT, BF16, FLOAT16, UINT64, UINT64}、Input("x_scale") FLOAT、Output("y") INT8、Output("y_scale") FLOAT —— op_host/grouped_matmul_swiglu_quant_def.cpp:31-54
+3. tiling 字段：GMMSwigluBaseParams 含 mLimit/workSpaceOffset1/workSpaceOffset2/quantGroupNum，GMMSwiglu 含 maxProcessRowNum/groupListLen/tokenLen —— op_host/grouped_matmul_swiglu_quant_tiling.h:24-45
+4. 量化常数：QUANT_SCALE_INT8 = 127.0f；SINGLE_CORE_M = 128、SINGLE_CORE_N = 256；CAST_RINT 两段 Cast fp32→half→int8 —— op_kernel/grouped_matmul_swiglu_quant_utils.h:72,50-51,312-315
+5. shape 约束：N 轴长度不能超过 10240、K 轴长度不能超过 65536 —— gmm/grouped_matmul_swiglu_quant/README.md:176-177；接口文档 N ≤ 10240、A8W8 K < 65536 —— docs/aclnnGroupedMatmulSwigluQuant.md:385-388,430-432
+6. 核类型与核数：KERNEL_TYPE_MIX_AIC_1_2 —— op_kernel/grouped_matmul_swiglu_quant.cpp:71；aivCoreNum = aicCoreNum * 2 —— op_kernel/grouped_matmul_swiglu_quant.h:108；UT 假设 aicNum_ = 20、ubSize_ = 192*1024 —— tests/ut/op_host/test_grouped_matmul_swiglu_quant_tiling.cpp:38-39
+7. SwiGLU 高阶 API 语义 dst = src0 ⊙ swish(beta × src1)：CANN 9.0.0 头文件 impl/adv_api/detail/activation/swiglu/swiglu_common_impl.h:156-183（注释 "Calculate dstTensor = Swish(srcTensor1)" / "srcTensor0 Mul dstTensor"）；调用处 src0 = 后半区、src1 = 前半区 —— op_kernel/grouped_matmul_swiglu_quant.h:465-468
+8. moe_init_routing_quant_v2：动态量化 row_max(abs(x))/127、输出 expandedXOut INT8 / dynamicQuantScaleOutOptional FLOAT / expertTokensCountOrCumsumOutOptional INT32 —— moe/moe_init_routing_quant_v2/README.md:62-66,181,195,209；def.cpp Output("expanded_x") DT_INT8 —— op_host/moe_init_routing_quant_v2_def.cpp:47-49
+9. workspace：SYS_WORKSPACE_SIZE = 16MB、USER_WORKSPACE_LIMIT = 64MB、mLimit = (64MB/2)/4/N、isSplitWorkSpace = m > mLimit*2 —— op_host/grouped_matmul_swiglu_quant_tiling.h:70-71, tiling.cpp:211,230,232；UT 期望 workspace 16809984 / 17039360 / 83885056 —— tests/ut/op_host/test_grouped_matmul_swiglu_quant_tiling.cpp:69,98,127
+待确认项：(a) SetL2CacheHint(CACHE_MODE_DISABLE) 的动机；(b) CastFp32ToInt8Template 走 fp16 中转的原因；(c) max|S| = 0 时 1/quantScale 的行为、Cast 越界饱和行为；(d) group_list INT32→INT64 转换发生在哪一层。
+-->
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/MoE/" class="print-no-link">#MoE</a>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96/" class="print-no-link">#量化</a>
+      
+        <a href="/tags/INT8/" class="print-no-link">#INT8</a>
+      
+        <a href="/tags/SwiGLU/" class="print-no-link">#SwiGLU</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-09-moe-quant-swiglu/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/" title="ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/" title="ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现">
+                        <span class="hidden-mobile">ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

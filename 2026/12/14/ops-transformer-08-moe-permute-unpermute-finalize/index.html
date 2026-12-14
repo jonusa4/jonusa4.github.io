@@ -1,0 +1,1591 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库（过长处删节并注明），文中的文件路径相对于仓库根目录。本文把 moe_token_permute、moe_token_unpermute、moe_finalize_routing_v2 三个算子合在一起讲：它们是 M">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库（过长处删节并注明），文中的文件路径相对于仓库根目录。本文把 moe_token_permute、moe_token_unpermute、moe_finalize_routing_v2 三个算子合在一起讲：它们是 M">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T06:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="Gather">
+<meta property="article:tag" content="MoE">
+<meta property="article:tag" content="Scatter">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="permute">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 14:00" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          33k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          277 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库（过长处删节并注明），文中的文件路径相对于仓库根目录。本文把 <code>moe_token_permute</code>、<code>moe_token_unpermute</code>、<code>moe_finalize_routing_v2</code> 三个算子合在一起讲：它们是 MoE 层里”专家计算”前后的两道数据搬运工序，共享同一套索引语义，拆开读反而看不全。</p>
+</blockquote>
+<h2 id="0-为什么讲这三个算子（岗位视角）"><a href="#0-为什么讲这三个算子（岗位视角）" class="headerlink" title="0. 为什么讲这三个算子（岗位视角）"></a>0. 为什么讲这三个算子（岗位视角）</h2><p>一个 MoE 层（Mixture of Experts，混合专家）的前向可以拆成四步：<strong>路由</strong>（gating 为每个 token 选出 topK 个专家和权重）→ <strong>重排</strong>（把 token 按专家分组，让每个专家拿到一段连续的矩阵）→ <strong>专家计算</strong>（GroupedMatMul，见第 05 篇）→ <strong>合并</strong>（把每个 token 的 topK 份结果按权重加回去）。<code>moe_token_permute</code> 负责第二步，<code>moe_token_unpermute</code> &#x2F; <code>moe_finalize_routing_v2</code> 负责第四步。</p>
+<p>这两个算子几乎没有乘法，却是 MoE 性能与正确性的关键：permute 的输出布局决定了 GroupedMatMul 看到的矩阵长什么样、每段有多长；unpermute 则必须用同一份索引把结果<strong>一一对应</strong>地合并回去。它们也是 Ascend C 里少见的一类算子——核心不是算，而是<strong>排序、散射（Scatter）、聚集（Gather）</strong>，正好对应 Vector 单元上”按索引搬运数据”的一整套技巧。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MoE &#x2F; 专家并行 &#x2F; dispatch-combine</td>
+<td>permute → GroupedMatMul → unpermute&#x2F;finalize 的数据流与索引契约</td>
+<td>§1.2、§2.2</td>
+</tr>
+<tr>
+<td>昇腾算子开发 &#x2F; Ascend C</td>
+<td><code>Sort</code> &#x2F; <code>MrgSort</code> 原语做 argsort，<code>DataCopyPad</code> 做按行散射与聚集，<code>SyncAll</code> 核间同步</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>Tiling 设计</td>
+<td>多核归并排序的核数取 4 的幂、按 UB 容量算每批 token 数、H 切分与 buffer 数的联合决策</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>性能优化</td>
+<td>双缓冲、乒乓缓冲、标量 <code>GetValue</code> 与搬运&#x2F;向量指令的事件同步</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>精度</td>
+<td>fp16&#x2F;bf16 升 fp32 累加、<code>CAST_RINT</code> 回写</td>
+<td>§4.3、§4.4</td>
+</tr>
+</tbody></table>
+<p><strong>它们在第 05 篇 GroupedMatMul 前后的位置</strong>：GroupedMatMul 的输入是”按专家分组、组内连续”的 <code>[T×topK, H]</code> 矩阵和每组的行数，它本身不负责把 token 按专家排队——这项工作由 <code>moe_token_permute</code> 在它之前完成（输出 <code>permute_tokens</code> 与 <code>sorted_indices</code>）；GroupedMatMul 算完之后，输出仍是按专家分组的 <code>[T×topK, H]</code>，<code>moe_token_unpermute</code>（或功能更全的 <code>moe_finalize_routing_v2</code>）用 <code>sorted_indices</code> 把属于同一个 token 的 topK 行取回、乘以路由权重 <code>probs</code> 并对 topK 维求和，恢复成 <code>[T, H]</code>。换句话说，这一对算子是 GroupedMatMul 的”进料口”和”出料口”，三者通过 <code>sorted_indices</code> 这一份索引严格配套。</p>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th></th>
+<th><code>moe_token_permute</code></th>
+<th><code>moe_token_unpermute</code></th>
+<th><code>moe_finalize_routing_v2</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>类别</td>
+<td>MoE 路由（token 重排）</td>
+<td>MoE 路由（token 合并）</td>
+<td>MoE 路由（合并 FFN 输出）</td>
+</tr>
+<tr>
+<td>输入</td>
+<td><code>tokens</code> [T, H]、<code>indices</code> [T, topK]</td>
+<td><code>permutedTokens</code> [T×topK, H]、<code>sortedIndices</code> [T×topK]、<code>probsOptional</code> [T, topK]</td>
+<td><code>expandedX</code> [T×topK, H]、<code>expandedRowIdx</code>、<code>x1/x2/bias/scales/expertIdx</code> 均可选</td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>permute_tokens</code> [numOutTokens, H]、<code>sorted_indices</code> [T×topK]</td>
+<td><code>out</code> [T, H]</td>
+<td><code>out</code> [T, H]</td>
+</tr>
+<tr>
+<td>dtype</td>
+<td>tokens：BF16&#x2F;FP16&#x2F;FP32&#x2F;INT8；indices：INT32&#x2F;INT64；sorted_indices 固定 INT32</td>
+<td>FP16&#x2F;BF16&#x2F;FP32；sortedIndices 固定 INT32；probs 可与 tokens 不同类型（mix 模式）</td>
+<td>FP16&#x2F;BF16&#x2F;FP32；expandedRowIdx &#x2F; expertIdx 为 INT32</td>
+</tr>
+<tr>
+<td>属性</td>
+<td><code>num_out_tokens</code>（默认 0）、<code>padded_mode</code>（仅支持 false）</td>
+<td><code>padded_mode</code>（仅 false）、<code>restoreShapeOptional</code>（仅 nullptr）</td>
+<td><code>drop_pad_mode</code>（expandedRowIdx 的排列方式）</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>Ascend 950PR&#x2F;950DT、A2、A3（950 上转调 <code>aclnnMoeInitRoutingV2</code>）</td>
+<td>A2、A3、Kirin 9030 等（950 上转调 <code>aclnnMoeFinalizeRoutingV2</code>）</td>
+<td>A2、A3、950、Kirin x90&#x2F;9030</td>
+</tr>
+<tr>
+<td>核心操作</td>
+<td>argsort ×2 + 按行散射</td>
+<td>按索引取回 + 乘 probs + 对 topK 求和</td>
+<td>取回 + 加 bias + 乘 scales + 求和 + 加残差</td>
+</tr>
+</tbody></table>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p>记 token 数为 $T$、隐藏维为 $H$、每个 token 选 $K$ 个专家（topK）、专家数为 $E$。把 <code>indices</code> 展平成长度 $T \cdot K$ 的一维数组，第 $j &#x3D; i \cdot K + k$ 个元素表示”第 $i$ 个 token 的第 $k$ 个专家”。</p>
+<p><strong>permute</strong>（<code>moe/moe_token_permute/README.md</code>，paddedMode 为 false 时）：</p>
+<p>$$ \mathrm{sortedIndicesFirst} &#x3D; \mathrm{argsort}(\mathrm{indices}) $$</p>
+<p>$$ \mathrm{sortedIndicesOut} &#x3D; \mathrm{argsort}(\mathrm{sortedIndicesFirst}) $$</p>
+<p>$$ \mathrm{permuteTokens}[\mathrm{sortedIndicesOut}[j]] &#x3D; \mathrm{tokens}[\lfloor j &#x2F; K \rfloor] $$</p>
+<p>直观地说：<code>sortedIndicesFirst[i]</code> 是”按专家 id 排好后，第 i 个位置原来是谁”（argsort），<code>sortedIndicesOut</code> 是它的逆置换——“第 j 个槽位排好之后去了第几行”。kernel 真正做散射时用的就是后者（见 §4.3.3 的 <code>CopyOut</code>），所以它才是 unpermute 需要的索引。</p>
+<p><strong>unpermute</strong>（<code>moe/moe_token_unpermute/README.md</code>，probs 非空时）：</p>
+<p>$$ \mathrm{out}[i] &#x3D; \sum_{k&#x3D;0}^{K-1} \mathrm{probs}[i][k] \cdot \mathrm{permutedTokens}[\mathrm{sortedIndices}[i \cdot K + k]] $$</p>
+<p>probs 为空时退化为 $K &#x3D; 1$、$\mathrm{out}[i] &#x3D; \mathrm{permutedTokens}[\mathrm{sortedIndices}[i]]$ 的纯取回。</p>
+<p><strong>finalize</strong>（<code>moe/moe_finalize_routing_v2/README.md</code>，记 $N$ 为 out 的行数、$e_{i,k} &#x3D; \mathrm{expertIdx}[i][k]$）：</p>
+<p>$$ \mathrm{out}[i][d] &#x3D; x_1[i][d] + x_2[i][d] + \sum_{k&#x3D;0}^{K-1} \mathrm{scales}[i][k] \cdot \left( \mathrm{expandedX}[\mathrm{expandedRowIdx}[i + k \cdot N]][d] + \mathrm{bias}[e_{i,k}][d] \right) $$</p>
+<p>把 finalize 的 <code>scales</code> 换成 <code>probs</code>、令 $x_1 &#x3D; x_2 &#x3D; 0$、<code>bias</code> 为空，就得到 unpermute 的公式——两者做的是同一件事，finalize 多了 <strong>可选的专家 bias</strong>、<strong>可选的残差支路 $x_1$&#x2F;$x_2$</strong> 和 <strong>drop-pad 模式</strong>。但要注意一个容易踩坑的差别：unpermute 的索引按 <code>[N][K]</code> 排（第 $(i,k)$ 个槽位在 $i \cdot K + k$），finalize 的索引按 <code>[K][N]</code> 排（在 $i + k \cdot N$，即 README 公式里的 <code>expandedRowIdx_{i+k*num_rows}</code>），同一组数值、两种排布，调用方不能混用。</p>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：permute 的 README 把第三条公式写作 <code>permuteTokens[sortedIndicesFirst[i]] = tokens[i//topK]</code>，但 kernel 入口是先对 indices 排一遍得到 sortedIndicesFirst，再对它排第二遍、用第二遍的结果作为散射目的行号（§4.3.3 的 <code>DataCopyPad(dstGm[indicesLocal.GetValue(offset) * cols], ...)</code>）。按代码与 unpermute README 的 <code>T[k] = T[S[k]]</code> 对照，以 <b>sortedIndicesOut</b> 为目的行号才是自洽的；README 该处写法疑似笔误，<b>待确认</b>。
+</div>
+
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>全文用这一组数字（取自指南推荐的 MoE 路由 shape，加上 GroupedMatMul 用例的 hidden）：tokens&#x3D;1024、hidden&#x3D;4096、num_experts&#x3D;8、topk&#x3D;2，tokens 为 fp16、indices 为 int32。平台以 Atlas A2（910B）为参照：向量核数 <code>GetCoreNumAiv()</code> 取 48、UB 取 192 KB &#x3D; 196608 B——这两个值随 SoC&#x2F;型号不同，以运行时平台信息为准，本文所有算式都写出，换成别的平台只需替换这两个数。</p>
+<div style="display:flex;gap:6px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">tokens [1024, 4096] fp16 = 8 MB</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">indices [1024, 2] int32 = 8 KB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">permute_tokens [2048, 4096] fp16 = 16 MB</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">sorted_indices [2048] int32 = 8 KB</span>
+  <span style="background:#f3e5f5;padding:4px 8px;border-radius:4px;">probs [1024, 2] fp16 = 4 KB</span>
+  <span style="background:#e0f2f1;padding:4px 8px;border-radius:4px;">out [1024, 4096] fp16 = 8 MB</span>
+</div>
+
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>广播后的行数</td>
+<td>$1024 \times 2$</td>
+<td>2048 行，即 permute_tokens 的行数</td>
+</tr>
+<tr>
+<td>permute_tokens 体积</td>
+<td>$2048 \times 4096 \times 2$ B</td>
+<td>16,777,216 B &#x3D; <strong>16 MB</strong>（fp16 下每个元素 2 B）</td>
+</tr>
+<tr>
+<td>每个专家平均分到的 token 数</td>
+<td>$2048 &#x2F; 8$</td>
+<td><strong>256</strong> 行（实际分布由路由决定，不一定均匀）</td>
+</tr>
+<tr>
+<td>sorted_indices 体积</td>
+<td>$2048 \times 4$ B</td>
+<td><strong>8 KB</strong></td>
+</tr>
+<tr>
+<td>unpermute 时每个输出 token 要累加的行数</td>
+<td>topK</td>
+<td><strong>2 行</strong>，每行 4096 个元素</td>
+</tr>
+<tr>
+<td>unpermute &#x2F; finalize 输出</td>
+<td>$1024 \times 4096 \times 2$ B</td>
+<td>8 MB</td>
+</tr>
+</tbody></table>
+<p>为了让”广播 + 排序”看得见，下面用一个 4 个 token、topK&#x3D;2、3 个专家的迷你例子（颜色 &#x3D; 专家 id：蓝 &#x3D; 专家 0，绿 &#x3D; 专家 1，橙 &#x3D; 专家 2）。把 <code>indices</code> 按槽位 $j &#x3D; i \cdot K + k$ 展平后得到 <code>indices = [1, 0, 2, 0, 1, 2, 0, 1]</code>，按专家 id 排序、同专家内按槽位先后排列，就得到每个槽位的目的行号：</p>
+<table style="border-collapse:collapse;margin:8px 0;font-size:14px;">
+  <tr style="background:#f5f5f5;">
+    <th style="border:1px solid #ddd;padding:4px 10px;">槽位 j</th><th style="border:1px solid #ddd;padding:4px 10px;">来源 token</th><th style="border:1px solid #ddd;padding:4px 10px;">k</th><th style="border:1px solid #ddd;padding:4px 10px;">专家 id</th><th style="border:1px solid #ddd;padding:4px 10px;">prob</th><th style="border:1px solid #ddd;padding:4px 10px;">sortedIndicesOut[j] = 目的行</th>
+  </tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">0</td><td style="border:1px solid #ddd;padding:4px 10px;">t0</td><td style="border:1px solid #ddd;padding:4px 10px;">0</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">1</td><td style="border:1px solid #ddd;padding:4px 10px;">0.6</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">3</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">1</td><td style="border:1px solid #ddd;padding:4px 10px;">t0</td><td style="border:1px solid #ddd;padding:4px 10px;">1</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">0</td><td style="border:1px solid #ddd;padding:4px 10px;">0.4</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">0</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">2</td><td style="border:1px solid #ddd;padding:4px 10px;">t1</td><td style="border:1px solid #ddd;padding:4px 10px;">0</td><td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">2</td><td style="border:1px solid #ddd;padding:4px 10px;">0.7</td><td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">6</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">3</td><td style="border:1px solid #ddd;padding:4px 10px;">t1</td><td style="border:1px solid #ddd;padding:4px 10px;">1</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">0</td><td style="border:1px solid #ddd;padding:4px 10px;">0.3</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">1</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">4</td><td style="border:1px solid #ddd;padding:4px 10px;">t2</td><td style="border:1px solid #ddd;padding:4px 10px;">0</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">1</td><td style="border:1px solid #ddd;padding:4px 10px;">0.5</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">4</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">5</td><td style="border:1px solid #ddd;padding:4px 10px;">t2</td><td style="border:1px solid #ddd;padding:4px 10px;">1</td><td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">2</td><td style="border:1px solid #ddd;padding:4px 10px;">0.5</td><td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">7</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">6</td><td style="border:1px solid #ddd;padding:4px 10px;">t3</td><td style="border:1px solid #ddd;padding:4px 10px;">0</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">0</td><td style="border:1px solid #ddd;padding:4px 10px;">0.8</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">2</td></tr>
+  <tr><td style="border:1px solid #ddd;padding:4px 10px;">7</td><td style="border:1px solid #ddd;padding:4px 10px;">t3</td><td style="border:1px solid #ddd;padding:4px 10px;">1</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">1</td><td style="border:1px solid #ddd;padding:4px 10px;">0.2</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">5</td></tr>
+</table>
+
+<p>于是 <code>sortedIndicesFirst = argsort(indices) = [1, 3, 6, 0, 4, 7, 2, 5]</code>，<code>sortedIndicesOut = argsort(sortedIndicesFirst) = [3, 0, 6, 1, 4, 7, 2, 5]</code>。散射之后 <code>permute_tokens</code> 长这样——同一个 token 出现两次（<strong>广播</strong>），专家 id 单调不减（<strong>排序</strong>），每个专家的起始行就是专家计数的<strong>前缀和</strong>：</p>
+<table style="border-collapse:collapse;margin:8px 0;font-size:14px;">
+  <tr style="background:#f5f5f5;">
+    <th style="border:1px solid #ddd;padding:4px 10px;">目的行</th><th style="border:1px solid #ddd;padding:4px 10px;">0</th><th style="border:1px solid #ddd;padding:4px 10px;">1</th><th style="border:1px solid #ddd;padding:4px 10px;">2</th><th style="border:1px solid #ddd;padding:4px 10px;">3</th><th style="border:1px solid #ddd;padding:4px 10px;">4</th><th style="border:1px solid #ddd;padding:4px 10px;">5</th><th style="border:1px solid #ddd;padding:4px 10px;">6</th><th style="border:1px solid #ddd;padding:4px 10px;">7</th>
+  </tr>
+  <tr>
+    <td style="border:1px solid #ddd;padding:4px 10px;background:#f5f5f5;">复制自</td>
+    <td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">t0</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">t1</td><td style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;">t3</td>
+    <td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">t0</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">t2</td><td style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;">t3</td>
+    <td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">t1</td><td style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;">t2</td>
+  </tr>
+  <tr>
+    <td style="border:1px solid #ddd;padding:4px 10px;background:#f5f5f5;">专家区间</td>
+    <td colspan="3" style="background:#e3f2fd;border:1px solid #ddd;padding:4px 10px;text-align:center;">专家 0：[0, 3)，计数 3</td>
+    <td colspan="3" style="background:#e8f5e9;border:1px solid #ddd;padding:4px 10px;text-align:center;">专家 1：[3, 6)，计数 3</td>
+    <td colspan="2" style="background:#fff3e0;border:1px solid #ddd;padding:4px 10px;text-align:center;">专家 2：[6, 8)，计数 2</td>
+  </tr>
+</table>
+
+<p>unpermute 时按 token 走：t0 读槽位 0、1 → 目的行 3、0，<code>out[0] = 0.6 × 行3 + 0.4 × 行0</code>；t1 读槽位 2、3 → 行 6、1；以此类推。若中间没有专家 FFN，行 3 和行 0 都是 t0，而 $0.6 + 0.4 &#x3D; 1$，所以 <code>out[0] = t0</code>——这也是调试时最常用的恒等式。</p>
+<p><strong>直方图 + 前缀和，还是排序？</strong> 教科书里的 permute 常写成”直方图（数每个专家多少 token）→ 前缀和（算每个专家的起始行）→ 散射”。ops-transformer 这三个算子走的是另一条路：<strong>对 <code>indices</code> 做 argsort</strong>，排序本身就把”按专家分组”和”组内顺序”两件事一起定了，前缀和只是结果的副产品（上面的”专家区间”行）。排序用到了 Vector 单元的 <code>Sort</code> &#x2F; <code>MrgSort</code> 原语（§4.3.1、§4.3.2），代价是 $O(n \log n)$ 而不是 $O(n + E)$；仓库里 <code>moe/moe_init_routing_v2</code> 也用同样的 <code>Sort&lt;float, true&gt;</code> 路线，带 PREFIX_SUM 字样 tiling key 的只有 <code>moe/3rd/moe_masked_scatter</code>（本文未展开，<strong>待确认</strong>其实现方式）。</p>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列关键文件）"><a href="#2-1-目录结构（只列关键文件）" class="headerlink" title="2.1 目录结构（只列关键文件）"></a>2.1 目录结构（只列关键文件）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs text">moe/moe_token_permute/<br>├── op_host/moe_token_permute_def.cpp          # 算子定义：tokens / indices → permute_tokens / sorted_indices<br>├── op_host/moe_token_permute_infershape.cpp   # sorted_indices = [topK*N]，permute_tokens 行数受 num_out_tokens 影响<br>├── op_host/moe_token_permute_tiling.h/.cpp    # TilingData（VBS / VMS / SortOut / IndexCopy 四段）+ tiling key 1~8<br>├── op_kernel/moe_token_permute.cpp            # 入口：排序两遍 + 按索引拷贝，按 key 1~8 分发<br>├── op_kernel/moe_sort_one_core.h              # 单核排序：Cast → 取负 → Sort 原语 → Extract，只写出索引<br>├── op_kernel/moe_sort_multi_core.h            # 多核：VBS 各核局部排序 → VMS 4 路归并 → SortOut 输出<br>├── op_kernel/moe_mrgsort.h / moe_mrgsort_out.h  # 归并排序的&quot;中间层&quot;与&quot;输出层&quot;封装（MrgSort 原语）<br>├── op_kernel/moe_index_copy.h                 # 散射：按目的行号把 token 行 DataCopyPad 到输出<br>└── tests/ut/op_host/test_moe_token_permute_tiling.cpp   # 断言 tiling key 与整份 TilingData<br>moe/moe_token_unpermute/<br>├── op_host/moe_token_unpermute_tiling.h/.cpp  # tiling key 位编码 + UB 容量公式<br>└── op_kernel/moe_token_unpermute.h            # KernelMoeTokenUnpermute：取回 → Cast → Muls → Add → Cast<br>moe/moe_finalize_routing_v2/<br>├── op_host/moe_finalize_routing_v2_tiling.h   # TilingData（行数 / H 切分 / K 切分 / 核循环）+ key 20000~<br>├── op_host/moe_finalize_routing_v2_tiling_membase.cpp  # 路径决策树与 UB 公式（925 行）<br>└── op_kernel/moe_finalize_routing_v2.cpp + *_fp_db_all_bias.h 等  # 6 个 kernel 家族 × 有/无 bias × 混合精度<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><p>三个算子都遵循第 01 篇讲过的”aclnn 两段式 → op_host 推导 + tiling → kernel 按 key 分发”链路。不同的是 permute 的 kernel 内部有<strong>两个阶段、两种并行度</strong>：排序阶段只在 0 号核做（小规模）或多核归并，散射阶段所有核一起做，中间用 <code>SyncAll</code> 隔开。</p>
+<pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码 aclnnMoeTokenPermute / aclnnMoeTokenUnpermute / aclnnMoeFinalizeRoutingV2&quot;] --&gt; B[&quot;op_host/op_api 两段式接口 GetWorkspaceSize + 执行&quot;]
+    B --&gt; C[&quot;op_host Infershape 推导 permute_tokens 与 sorted_indices 的 shape&quot;]
+    C --&gt; D[&quot;op_host Tiling 算核数 UB 分块 循环次数 写 TilingData 与 tilingKey&quot;]
+    D --&gt; E[&quot;框架 SetBlockDim 启动 AIV 核 TilingData 随 kernel 参数下发&quot;]
+    E --&gt; F1[&quot;permute kernel 阶段一 排序两遍得到目的行号&quot;]
+    F1 --&gt; F1b[&quot;permute kernel 阶段二 SyncAll 后 48 核按行号散射&quot;]
+    E --&gt; F2[&quot;unpermute kernel 按行号取回 乘 probs 对 topK 求和&quot;]
+    E --&gt; F3[&quot;finalize kernel 取回 加 bias 乘 scales 求和 加残差&quot;]
+    F1b --&gt; G[&quot;permute_tokens 2048 x 4096 与 sorted_indices 送入第 05 篇 GroupedMatMul&quot;]
+    G --&gt; F2
+    G --&gt; F3
+</code></pre>
+
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><table>
+<thead>
+<tr>
+<th>算子</th>
+<th>TilingData 主要字段</th>
+<th>tiling key 编码</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>permute</td>
+<td><code>coreNum, n, cols, colsAlign, topK</code> + 四个子结构 <code>vbsComputeParamsOp</code>（排序阶段核数&#x2F;每核元素&#x2F;循环）、<code>vmsMiddleComputeParamsOp</code>（中间归并核数）、<code>sortOutComputeParamsOp</code>（归并输出每轮最多 1024 个元素）、<code>indexCopyComputeParamsOp</code>（散射阶段核数、每批 token 数、UB 大小）</td>
+<td>基值 1 &#x3D; 单核排序、2 &#x3D; 多核排序；+4 <code>ENABLE_NUMOUTTOKENS</code>（num_out_tokens 生效）；+2 <code>SPILT_D_MODE</code>（一行放不进 UB、需切 H）→ 共 1~8</td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td><code>hidden_size, top_k, num_out_tokens</code>、H 切分三元组 <code>hidden_splited_length/num/remain</code>、核切分 <code>tokens_core_length/remain</code>、token 批切分 <code>tokens_splited_length/num/remain</code>、<code>buffer_num</code></td>
+<td>位叠加：+1 有 probs；+2 fp16、+4 fp32（bf16 为 0）；+8&#x2F;+16&#x2F;+24 表示 probs 与 tokens 类型不一致时的 probs 类型</td>
+</tr>
+<tr>
+<td>finalize</td>
+<td><code>totalCoreNum, usedCoreNum</code>、<code>H, normalH, unnormalH, hSliceNum</code>、<code>K, normalK, kSliceNum</code>、普通核&#x2F;尾核各三级循环字段、<code>dropPadMode, scalesIsNull, skip1IsNull</code></td>
+<td>20000 段：路径（CutK &#x2F; DB &#x2F; Cuth &#x2F; CuthK2 &#x2F; CuthK4 &#x2F; DbAllBias &#x2F; Network）× dtype（fp32 &#x2F; fp16 &#x2F; bf16）× 有无 bias，bf16 另有混合精度段</td>
+</tr>
+</tbody></table>
+<p>permute 的 key 用的是<strong>算术叠加</strong>而不是分段：<code>tilingKey_</code> 先按排序规模置 1 或 2，<code>Tiling4IndexCopyCompute()</code> 再视情况加 2 或 4，kernel 入口把 1~8 八个值逐一枚举。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（moe-token-permute-def-cpp-节选）"><a href="#3-1-算子定义（moe-token-permute-def-cpp-节选）" class="headerlink" title="3.1 算子定义（moe_token_permute_def.cpp 节选）"></a>3.1 算子定义（<code>moe_token_permute_def.cpp</code> 节选）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_host/moe_token_permute_def.cpp:23-52（删节）</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;tokens&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_BF16, ge::DT_BF16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT8, ge::DT_INT8&#125;)<br>    .<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;indices&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT64, ge::DT_INT32, ge::DT_INT64, ge::DT_INT32, ge::DT_INT64, ge::DT_INT32, ge::DT_INT64, ge::DT_INT32&#125;)<br>    .<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Output</span>(<span class="hljs-string">&quot;permute_tokens&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED) <span class="hljs-comment">/* dtype 列表与 tokens 相同 */</span>;<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Output</span>(<span class="hljs-string">&quot;sorted_indices&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32&#125;);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;num_out_tokens&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;padded_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">false</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910b&quot;</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910_93&quot;</span>);<br></code></pre></td></tr></table></figure>
+
+<p>两个值得注意的点：<strong>dtype 列表是成对的</strong>（tokens 与 indices 各 8 项一一对应，支持 int32 &#x2F; int64 两种索引类型）；<code>sorted_indices</code> 无论输入什么类型都是 INT32——这就是 unpermute 的 <code>sortedIndices</code> 固定为 INT32 的来源。<code>infershape</code> 里 <code>sorted_indices</code> 的长度是 <code>topK * N</code>，<code>permute_tokens</code> 的行数则由 <code>num_out_tokens</code> 决定：小于等于 0 表示”不丢 token”，为正时取 <code>min(num_out_tokens, topK*N)</code>（<code>moe_token_permute_infershape.cpp:56-67</code>）。</p>
+<h3 id="3-2-Tiling-模板划分表"><a href="#3-2-Tiling-模板划分表" class="headerlink" title="3.2 Tiling 模板划分表"></a>3.2 Tiling 模板划分表</h3><table>
+<thead>
+<tr>
+<th>算子</th>
+<th>触发条件</th>
+<th>tiling key</th>
+<th>实现类</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>permute</td>
+<td><code>totalLength = N×topK ≤ sortLoopMaxElement</code>，num_out_tokens 不生效，H 不切</td>
+<td>1</td>
+<td><code>MoeSortOneCore</code> ×2 + <code>MoeindexCopyOp&lt;T, false&gt;</code></td>
+</tr>
+<tr>
+<td>permute</td>
+<td>同上但一行放不进 UB（切 D）</td>
+<td>3</td>
+<td><code>MoeindexCopySpiltDOp</code></td>
+</tr>
+<tr>
+<td>permute</td>
+<td><code>totalLength &gt; sortLoopMaxElement</code>（多核排序）</td>
+<td>2 &#x2F; 4</td>
+<td><code>MoeSortMultiCore</code> ×2 + 上述两种拷贝类</td>
+</tr>
+<tr>
+<td>permute</td>
+<td>以上任一 + num_out_tokens 生效</td>
+<td>+4（5&#x2F;6&#x2F;7&#x2F;8）</td>
+<td>拷贝类模板参数 <code>ifNumOutTokens = true</code>，只写目的行号 &lt; numOutTokens 的行</td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td>fp16 tokens + fp16 probs</td>
+<td>1 + 2 &#x3D; 3</td>
+<td><code>KernelMoeTokenUnpermute&lt;half, int32_t, half, true&gt;</code></td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td>bf16 tokens、无 probs</td>
+<td>0</td>
+<td><code>KernelMoeTokenUnpermute&lt;bfloat16_t, int32_t, bfloat16_t, false&gt;</code></td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td>fp32 tokens + fp32 probs</td>
+<td>4 + 1 &#x3D; 5</td>
+<td><code>KernelMoeTokenUnpermute&lt;float, int32_t, float, true&gt;</code></td>
+</tr>
+<tr>
+<td>finalize</td>
+<td><code>LoadBiasAndCalcTiling</code> 成功（K ≤ 256 且每循环至少 1 行）</td>
+<td>20015 &#x2F; 20016 &#x2F; 20017（fp32&#x2F;fp16&#x2F;bf16），无 bias 为 20034~20036</td>
+<td><code>MoeFinalizeRoutingV2FpDbAllBias&lt;T, ISBIASEXIST&gt;</code></td>
+</tr>
+<tr>
+<td>finalize</td>
+<td>上一条失败、<code>LoadHKAndCalcTiling</code> 成功</td>
+<td>20004 &#x2F; 20005 &#x2F; 20003</td>
+<td><code>MoeFinalizeRoutingV2FpDb&lt;T, bool&gt;</code></td>
+</tr>
+<tr>
+<td>finalize</td>
+<td>整行放不下，切 H；再按 K 选</td>
+<td>20012<del>20014（Cuth）、20006</del>20011（K2&#x2F;K4 展开）、20000~20002（K &gt; 256 的 CutK）</td>
+<td><code>*Cuth</code> &#x2F; <code>*CuthK2</code> &#x2F; <code>*CuthK4</code> &#x2F; <code>*CutK</code></td>
+</tr>
+</tbody></table>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p><strong>permute</strong>。先算排序阶段”一个核一次最多排多少个元素”（<code>moe_token_permute_tiling.cpp:420-421</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_host/moe_token_permute_tiling.cpp:420-421</span><br>sortLoopMaxElement = (aicoreParams_.ubSize - aivNum * ONE_BLOCK_BYTE) / (NUM_FOUR * NUM_TWO * NUM_FOUR) /<br>                     SORT32_ALIGN_ELEMENT * SORT32_ALIGN_ELEMENT;<br></code></pre></td></tr></table></figure>
+
+<p>注意末尾是”除以 32 再乘 32”——向下对齐到 32 的倍数，而不是连除两次。代入 $(196608 - 48 \times 32) &#x2F; 32 &#x3D; 6096$，对齐后 <code>sortLoopMaxElement = 6080</code>。<code>totalLength = 1024 × 2 = 2048 ≤ 6080</code>，所以走<strong>单核排序</strong>，基值 key &#x3D; 1。</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>排序阶段核数</td>
+<td><code>Tinlig4VBSOneCoreCompute</code>：needCoreNum &#x3D; 1</td>
+<td>1 个核，perCoreElements &#x3D; 2048，perCoreLoops &#x3D; 1</td>
+</tr>
+<tr>
+<td>中间归并核数</td>
+<td>needCoreNum (1) ≤ <code>MRG_LIST_NUM</code> (4)</td>
+<td>0（不需要中间归并）</td>
+</tr>
+<tr>
+<td>散射阶段核数</td>
+<td>frontCoreNum &#x3D; 1024 % 48 &#x3D; 16，tailCoreNum &#x3D; 32</td>
+<td>48 个核：前 16 个各 22 个 token，后 32 个各 21 个</td>
+</tr>
+<tr>
+<td>一行字节数</td>
+<td>$4096 \times 2$</td>
+<td>8192 B</td>
+</tr>
+<tr>
+<td>每批 token 数 <code>onceUbTokenNums</code></td>
+<td>$196608 &#x2F; (8192 \times 2 + 2 \times 2 \times 4) &#x3D; 11.98$</td>
+<td>11（分母 &#x3D; 双缓冲两份行 + 每行 topK 个 int32 索引）</td>
+</tr>
+<tr>
+<td>索引区 <code>indicesUB</code></td>
+<td>$11 \times 2 \times 186 \times 4$ B，向上对齐 32</td>
+<td>16384 B</td>
+</tr>
+<tr>
+<td>行缓冲 <code>tokenUB</code></td>
+<td>$11 \times 8192$</td>
+<td>90112 B</td>
+</tr>
+<tr>
+<td>key</td>
+<td>2048 &#x3D;&#x3D; numOutTokens，不切 D</td>
+<td><strong>1</strong></td>
+</tr>
+</tbody></table>
+<p><strong>unpermute</strong>（<code>moe_token_unpermute_tiling.cpp</code>）。核数取 <code>min(tokensNum, 48)</code> &#x3D; 48；每个 hidden 元素在 UB 里占 <code>dtypeSize × (QUE_NUM + bufferNum − 1) + 4 × castNum</code> 字节（fp16、bufferNum &#x3D; 2 时为 $2 \times 3 + 4 \times 2 &#x3D; 14$ B）：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一批最多装多少 hidden</td>
+<td><code>AlignN((196608 − 5120) / 14 − 512, 512)</code> &#x3D; AlignN(13165, 512)</td>
+<td>13056 ≥ 4096 → H 不切，<code>hidden_splited_num = 1</code></td>
+</tr>
+<tr>
+<td>buffer 数</td>
+<td>从 4 开始试：<code>AlignN((196608 − 5120) / 18 − 512, 512)</code> &#x3D; 9728 ≥ 4096</td>
+<td><strong>buffer_num &#x3D; 4</strong>（fp16 行缓冲四缓冲）</td>
+</tr>
+<tr>
+<td>每核 token 数</td>
+<td>1024 &#x2F; 48 &#x3D; 21 余 16</td>
+<td>前 16 核 22 个、其余 21 个（<code>tokens_core_length = 21, remain = 16</code>）</td>
+</tr>
+<tr>
+<td>索引 + probs 空间</td>
+<td>$21 \times 2 \times (4 + 2 + 4)$ &#x3D; 420 B ≤ 剩余 122624 B</td>
+<td>token 不再分批，<code>tokens_splited_num = 1</code></td>
+</tr>
+<tr>
+<td>key</td>
+<td>fp16 (+2) + 有 probs (+1)</td>
+<td><strong>3</strong></td>
+</tr>
+</tbody></table>
+<p><strong>finalize</strong>（<code>moe_finalize_routing_v2_tiling_membase.cpp:600-628</code> 的决策树）。<code>normalCoreHandleNum = ceil(1024 / 48) = 22</code>，<code>usedCoreNum = min(ceil(1024 / 22), 48) = 47</code>，尾核 12 行。先试”全载 bias + 整行 H + 整行 K”路径 <code>LoadBiasAndCalcTiling</code>（<code>:493-547</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>K 对齐后的列数</td>
+<td>int32：AlignParamV2(2, 4) &#x3D; 8；fp16：AlignParamV2(2, 2) &#x3D; 16</td>
+<td>8、16</td>
+</tr>
+<tr>
+<td>行缓冲 + 乒乓缓冲</td>
+<td>$(4096 + 0) \times 2 \times 2 + 4096 \times 2$（无 bias）</td>
+<td>24576 B</td>
+</tr>
+<tr>
+<td>skip1 + skip2 + out 每行</td>
+<td>$(4096 + 0 + 4096) \times 2$</td>
+<td>16384 B</td>
+</tr>
+<tr>
+<td>本核索引</td>
+<td>AlignParamV2(22, 4) &#x3D; 24 → $24 \times 2 \times 4$</td>
+<td>192 B</td>
+</tr>
+<tr>
+<td>每循环行数</td>
+<td>$(196608 - 24576 - 192) &#x2F; (16384 + 32 + 32) &#x3D; 10.45$</td>
+<td><strong>10 行</strong> &gt; 0 → <code>isCanLoadAllBias = true</code></td>
+</tr>
+<tr>
+<td>循环次数</td>
+<td>普通核 ceil(22 &#x2F; 10) &#x3D; 3（10 + 10 + 2），尾核 ceil(12 &#x2F; 10) &#x3D; 2</td>
+<td>3 &#x2F; 2</td>
+</tr>
+<tr>
+<td>key</td>
+<td>fp16、无 bias、有 scales</td>
+<td><strong>20035</strong> → <code>MoeFinalizeRoutingV2FpDbAllBias&lt;half, false&gt;</code></td>
+</tr>
+</tbody></table>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><table>
+<thead>
+<tr>
+<th>算子</th>
+<th>公式（源码）</th>
+<th>本文 shape 的结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>permute</td>
+<td><code>sizeof(float) × totalLength × 2 × 3 + coreNum × 32 × 2 + 16 MB</code>（<code>moe_token_permute_tiling.cpp:443-446</code>）</td>
+<td>$4 \times 2048 \times 6 + 48 \times 64 + 16777216$ &#x3D; <strong>16,829,440 B</strong>；前两项是排序的乒乓工作区与核间同步区，16 MB 是框架保留</td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td><code>GetLibApiWorkSpaceSize()</code>（<code>moe_token_unpermute_tiling.cpp:365</code>）</td>
+<td>由平台库决定，本文不展开</td>
+</tr>
+<tr>
+<td>finalize</td>
+<td>固定 <code>WORKSPACE_RESERVED = 16 MB</code>（<code>moe_finalize_routing_v2_tiling.cpp:22</code>）</td>
+<td>16,777,216 B</td>
+</tr>
+</tbody></table>
+<p>permute 的 <code>PostTiling</code> 还做了一件第 01 篇没见过的事：<code>context_-&gt;SetScheduleMode(1)</code>，源码注释写明”涉及核间同步的算子必须设置 schedule_mode 为 1，独占全核”——因为排序阶段与散射阶段之间有 <code>SyncAll</code>，不能与其他任务分时共享核。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><p>permute 的入口把”排序两遍 + 按索引拷贝”写成了一个宏，三个阶段各用独立的 <code>TPipe</code>，排序阶段结束后 <code>Destroy()</code> 释放 UB 再进入下一阶段：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_kernel/moe_token_permute.cpp:29-42, 65-72（删节）</span><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> GENERAL_OP_IMPL(sortClass1, sortClass2, indexCopyClass, ...)                  \</span><br><span class="hljs-meta">    do &#123;                                                                              \</span><br><span class="hljs-meta">        sortClass1&lt;DTYPE_INDICES&gt; op;                                                 \</span><br><span class="hljs-meta">        op.Init(indices, sortedIndices, userWS, t, &amp;sortPipe);                        \</span><br><span class="hljs-meta">        op.Process();                                                                 \</span><br><span class="hljs-meta">        sortPipe.Destroy();                                                           \</span><br><span class="hljs-meta">        sortClass2&lt;int32_t&gt; op2;                                                      \</span><br><span class="hljs-meta">        op2.Init(sortedIndices, sortedIndices, userWS, t, &amp;sortPipe2);                \</span><br><span class="hljs-meta">        op2.Process();                                                                \</span><br><span class="hljs-meta">        sortPipe2.Destroy();                                                          \</span><br><span class="hljs-meta">        indexCopyClass&lt;__VA_ARGS__&gt; indexCopyOp;                                      \</span><br><span class="hljs-meta">        indexCopyOp.Init(tokens, sortedIndices, permuteTokens, t, &amp;MoeindexCopyPipe); \</span><br><span class="hljs-meta">        indexCopyOp.Process();                                                        \</span><br><span class="hljs-meta">    &#125; while (0)</span><br><span class="hljs-comment">// ...</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1</span>)) &#123;<br>        <span class="hljs-built_in">GENERAL_OP_IMPL</span>(MoeSortOneCore, MoeSortOneCore, MoeindexCopyOp, DTYPE_TOKENS, <span class="hljs-literal">false</span>);<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">3</span>)) &#123;<br>        <span class="hljs-built_in">GENERAL_OP_IMPL</span>(MoeSortOneCore, MoeSortOneCore, MoeindexCopySpiltDOp, DTYPE_TOKENS, <span class="hljs-literal">false</span>);<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">2</span>)) &#123;<br>        <span class="hljs-built_in">GENERAL_OP_IMPL</span>(MoeSortMultiCore, MoeSortMultiCore, MoeindexCopyOp, DTYPE_TOKENS, <span class="hljs-literal">false</span>);<br>    &#125; <span class="hljs-comment">// ... 4 / 5 / 6 / 7 / 8 同理，分别是多核+切D、单核+numOutTokens 等组合</span><br></code></pre></td></tr></table></figure>
+
+<p>三步的语义对照 §1.2：第一遍 <code>op</code> 读 <code>indices</code>、写 <code>sortedIndices</code>（得到 sortedIndicesFirst）；第二遍 <code>op2</code> 以 <code>sortedIndices</code> 为输入、<strong>原地</strong>写回它的 argsort（得到 sortedIndicesOut）；第三遍 <code>indexCopyOp</code> 读 <code>tokens</code> 与 <code>sortedIndices</code>、写 <code>permuteTokens</code>。入口开头还有一句 <code>if (g_coreType == AIC) return;</code>——这是纯 Vector 算子，Cube 核直接退出。</p>
+<p>unpermute 的入口按 §3.2 的 key 实例化 <code>KernelMoeTokenUnpermute&lt;T1, T2, T3, PROBS&gt;</code>（<code>moe_token_unpermute.cpp:50-86</code>），本文 shape 对应 <code>TILING_KEY_IS(3)</code> → <code>&lt;half, int32_t, half, true&gt;</code>。finalize 的入口声明 <code>KERNEL_TASK_TYPE_AIV_ONLY</code>，按 <code>ORIG_DTYPE_EXPANDED_X</code> 编译宏与 20000 段的 key 选择 kernel 家族（<code>moe_finalize_routing_v2.cpp:85-198</code>），本文 shape 对应 <code>TILING_KEY_IS(TILING_KEY_DTYPE_FLOAT16_DB_ALL_BIAS_V2_WITHOUT_BIAS)</code> → <code>MoeFinalizeRoutingV2FpDbAllBias&lt;half, false&gt;</code>。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><p>permute 的两个阶段——“广播 + 排序”发生在索引上，token 本身直到散射阶段才被搬运：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph S1[&quot;阶段一 排序 只在 0 号核执行&quot;]
+        I[&quot;GM indices 1024 x 2 int32&quot;] --&gt; C1[&quot;UB Cast 到 fp32 并乘 -1&quot;]
+        C1 --&gt; SP[&quot;Sort 原语 每 32 个 key-index 对一组&quot;]
+        SP --&gt; P[&quot;sortedIndicesFirst = argsort indices 写回 GM&quot;]
+        P --&gt; SP2[&quot;第二遍 Sort 对 sortedIndicesFirst 再排一次&quot;]
+        SP2 --&gt; Q[&quot;sortedIndicesOut 覆盖写回同一块 GM&quot;]
+    end
+    subgraph S2[&quot;阶段二 散射 SyncAll 之后 48 个核&quot;]
+        T[&quot;GM tokens 1024 x 4096 fp16&quot;] --&gt; UB[&quot;UB 每批 11 个 token 行 双缓冲&quot;]
+        UB --&gt; SC[&quot;DataCopyPad 到 dstGm 行号 x cols&quot;]
+        IDX[&quot;UB 每批 11 x 2 个目的行号&quot;] --&gt; SC
+        SC --&gt; O[&quot;GM permute_tokens 2048 x 4096 按专家分组&quot;]
+    end
+    Q --&gt; IDX
+</code></pre>
+
+<p>unpermute 与 finalize 的数据流是同一个骨架——“按索引取回一行 → 乘权重 → 累加”——差别只在 finalize 多了 bias 与残差支路，并且用乒&#x2F;乓两块缓冲把两次取回叠起来：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph U[&quot;moe_token_unpermute 每核约 21 个输出 token&quot;]
+        SI[&quot;GM sortedIndices 2048 个 int32&quot;] --&gt; IL[&quot;UB indicesLocal 每批 21 x 2 个&quot;]
+        PR[&quot;GM probs 1024 x 2 fp16&quot;] --&gt; PL[&quot;UB probs_tensor Cast 到 fp32&quot;]
+        PT[&quot;GM permuted_tokens 2048 x 4096&quot;] --&gt; G1[&quot;CopyTokenIn 取回第 k 行 8192 B&quot;]
+        IL --&gt; G1
+        G1 --&gt; CA[&quot;Cast 到 fp32&quot;]
+        CA --&gt; MU[&quot;Muls 乘以 probs i,k&quot;]
+        MU --&gt; AD[&quot;Add 累加到 token_tensor0&quot;]
+        AD --&gt; CO[&quot;Cast 回 fp16 写 GM out 1024 x 4096&quot;]
+    end
+    subgraph F[&quot;moe_finalize_routing_v2 FpDbAllBias 路径&quot;]
+        ER[&quot;GM expandedRowIdx 布局为 K 在外&quot;] --&gt; EUB[&quot;UB expandedSrcToDstRow_&quot;]
+        EUB --&gt; G2[&quot;取回 expandedX 的行 乒 Db0 乓 Db1&quot;]
+        G2 --&gt; AB[&quot;Add 加 bias 可选&quot;]
+        AB --&gt; MS[&quot;Muls 乘以 scales i,k&quot;]
+        MS --&gt; SK[&quot;Add 累加并加上 x1 x2 可选&quot;]
+        SK --&gt; OUT[&quot;写 GM out&quot;]
+    end
+</code></pre>
+
+<p>finalize 选哪条 kernel 路径完全由 host 侧的决策树决定，值得单独画出来，因为它体现了”优先整行、装不下再切”的通用思路：</p>
+<pre><code class=" mermaid">flowchart TD
+    S[&quot;CalcTilingData 把 N 行均分到 AIV 核 算出普通核与尾核行数&quot;] --&gt; N&#123;&quot;H 等于 5120 且 fp32 且有 x1 与 bias 且 K 为偶数&quot;&#125;
+    N -- 是 --&gt; O[&quot;OptimizedCutH key 20018&quot;]
+    N -- 否 --&gt; L1&#123;&quot;LoadBiasAndCalcTiling K 不超过 256 且每循环至少 1 行&quot;&#125;
+    L1 -- 成功 --&gt; K1[&quot;isCanLoadAllBias 为真 key 20015 到 20017 及无 bias 变体&quot;]
+    L1 -- 失败 --&gt; L2&#123;&quot;LoadHKAndCalcTiling 双缓冲整行 H 与 K&quot;&#125;
+    L2 -- 成功 --&gt; K2[&quot;isCanLoadH 为真 key 20003 到 20005&quot;]
+    L2 -- 失败 --&gt; C[&quot;CutH 切 H 再按 K 选 CutK 或 CuthK2 或 CuthK4 或 Cuth&quot;]
+</code></pre>
+
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><h4 id="4-3-1-permute-单核排序：把-argsort-交给-Sort-原语"><a href="#4-3-1-permute-单核排序：把-argsort-交给-Sort-原语" class="headerlink" title="4.3.1 permute 单核排序：把 argsort 交给 Sort 原语"></a>4.3.1 permute 单核排序：把 argsort 交给 <code>Sort</code> 原语</h4><p><code>MoeSortOneCore&lt;T&gt;::CopyIn</code> 把整段 <code>indices</code> 搬进 UB，同时用 <code>ArithProgression</code> 生成 <code>0, 1, 2, ..., totalLength-1</code> 作为每个 key 的初始序号；<code>SortCompute</code> 则完成排序并<strong>只写出序号</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_kernel/moe_sort_one_core.h:64-105（删节）</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> T&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> MoeSortOneCore&lt;T&gt;::<span class="hljs-built_in">SortCompute</span>()<br>&#123;<br>    LocalTensor&lt;T&gt; inLocal = sortDataCopyInQueue.<span class="hljs-built_in">DeQue</span>&lt;T&gt;();<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; expertForSourceRowLocalFp32 = inLocal[<span class="hljs-number">0</span>].<span class="hljs-keyword">template</span> <span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-built_in">Cast</span>(expertForSourceRowLocalFp32, inLocal[<span class="hljs-number">0</span>], RoundMode::CAST_ROUND, <span class="hljs-keyword">this</span>-&gt;tileLength);   <span class="hljs-comment">// 专家 id → fp32</span><br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    <span class="hljs-built_in">Muls</span>(expertForSourceRowLocalFp32, expertForSourceRowLocalFp32, (<span class="hljs-type">float</span>)<span class="hljs-number">-1</span>, <span class="hljs-keyword">this</span>-&gt;tileLength); <span class="hljs-comment">// 取负</span><br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br><br>    <span class="hljs-type">int64_t</span> duplicateNum = <span class="hljs-keyword">this</span>-&gt;totalLength % ONE_REPEAT_SORT_NUM;                           <span class="hljs-comment">// 32 对一组，尾部补 MIN_FP32</span><br>    <span class="hljs-keyword">if</span> (duplicateNum &gt; <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-type">int</span> duplicateIndex = <span class="hljs-keyword">this</span>-&gt;totalLength - duplicateNum;<br>        <span class="hljs-type">uint64_t</span> mask0 = UINT64_MAX;<br>        mask0 = mask0 &lt;&lt; duplicateNum;<br>        mask0 = mask0 &amp; (UINT64_MAX &gt;&gt; ONE_REPEAT_SORT_NUM);<br>        <span class="hljs-type">uint64_t</span> mask[<span class="hljs-number">2</span>] = &#123;mask0, <span class="hljs-number">0</span>&#125;;<br>        <span class="hljs-built_in">Duplicate</span>(expertForSourceRowLocalFp32[duplicateIndex], MIN_FP32, mask, <span class="hljs-number">1</span>, DST_BLK_STRIDE, DST_REP_STRIDE);<br>    &#125;<br><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; concatLocal;<br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; outLocal = sortDataCopyOutQueue.<span class="hljs-built_in">AllocTensor</span>&lt;<span class="hljs-type">float</span>&gt;();<br>    <span class="hljs-built_in">Concat</span>(concatLocal, expertForSourceRowLocalFp32, outLocal, <span class="hljs-keyword">this</span>-&gt;sortNum / ONE_REPEAT_SORT_NUM); <span class="hljs-comment">// 拼成 key-index 交错布局</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; sortedLocal = sortedBuffer.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">float</span>&gt;(<span class="hljs-built_in">GetSortLen</span>&lt;<span class="hljs-type">float</span>&gt;(<span class="hljs-keyword">this</span>-&gt;sortNum));<br>    LocalTensor&lt;<span class="hljs-type">uint32_t</span>&gt; sourceRowLocal = indexLocal.<span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;();<br>    <span class="hljs-built_in">Sort</span>&lt;<span class="hljs-type">float</span>, <span class="hljs-literal">true</span>&gt;(sortedLocal, concatLocal, sourceRowLocal, outLocal, <span class="hljs-keyword">this</span>-&gt;sortNum / ONE_REPEAT_SORT_NUM); <span class="hljs-comment">// 每 32 个一组排序</span><br>    LocalTensor&lt;<span class="hljs-type">float</span>&gt; sortedExpertForSourceRowLocal = outLocal[<span class="hljs-number">0</span>];<br>    LocalTensor&lt;<span class="hljs-type">uint32_t</span>&gt; expandDstToSrcRowLocal = outLocal[<span class="hljs-keyword">this</span>-&gt;sortNum].<span class="hljs-keyword">template</span> <span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;();<br>    <span class="hljs-built_in">Extract</span>(sortedExpertForSourceRowLocal, expandDstToSrcRowLocal, sortedLocal, <span class="hljs-keyword">this</span>-&gt;sortNum / ONE_REPEAT_SORT_NUM); <span class="hljs-comment">// 拆回 key 与 index</span><br>    sortDataCopyOutQueue.<span class="hljs-built_in">EnQue</span>&lt;<span class="hljs-type">float</span>&gt;(outLocal);<br>    sortDataCopyInQueue.<span class="hljs-built_in">FreeTensor</span>(inLocal);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>三个要点：</p>
+<ol>
+<li><strong>key 和 index 一起排</strong>。<code>Sort&lt;float, true&gt;</code> 的 <code>repeat</code> 参数是 <code>sortNum / 32</code>，即每次 repeat 处理 32 个 (专家 id, 原始序号) 对；<code>Concat</code> 把两列数据拼成原语要求的交错布局，<code>Extract</code> 再把排好的 key 与 index 拆成前后两半——<code>outLocal[0..sortNum)</code> 是排好的 key，<code>outLocal[sortNum..)</code> 是 index。<code>CopyOut</code> 只把后半段写回 GM（<code>moe_sort_one_core.h:117-126</code>），排好的专家 id 被丢弃，因为下游只需要”谁排在了第几位”。</li>
+<li><strong>取负与 <code>true</code> 模板参数</strong>配合决定排序方向；本机没有 CANN 的 Sort 头文件，<code>true</code> 的精确含义（升&#x2F;降序开关）<strong>待确认</strong>，但从第二遍再排一次、再作为散射目的行号的做法看，方向本身不影响正确性——两遍一致即可。</li>
+<li><strong>尾部补 <code>MIN_FP32</code></strong>：<code>Duplicate</code> 只作用于最后一组不足 32 个的位置，让补位值不影响真实元素的次序。</li>
+</ol>
+<p>第二遍 <code>op2</code> 用同一份代码、以 int32 的 <code>sortedIndices</code> 为 key 再排一次，输出的 index 就是逆置换。两遍都用 <code>sortNum = Ceil(2048, 32) × 32 = 2048</code>、64 个 repeat，UB 占用见 §4.5。</p>
+<h4 id="4-3-2-permute-多核排序：VBS-→-VMS-→-SortOut"><a href="#4-3-2-permute-多核排序：VBS-→-VMS-→-SortOut" class="headerlink" title="4.3.2 permute 多核排序：VBS → VMS → SortOut"></a>4.3.2 permute 多核排序：VBS → VMS → SortOut</h4><p>当 <code>totalLength &gt; sortLoopMaxElement</code> 时（UT 里的 16384 token × topk 3 用例，<code>test_moe_token_permute_tiling.cpp:78-101</code>，key &#x3D; 2），排序分三段：<strong>VBS</strong>（每个核先对自己那段做 §4.3.1 的局部排序）、<strong>VMS</strong>（多核之间 4 路归并，<code>MrgSort</code> 原语，用两块 workspace 乒乓）、<strong>SortOut</strong>（0 号核做最后一层归并并写出索引）。host 侧 <code>Tinlig4VBSMultiCoreCompute</code> 把核数取成 $4^x$（<code>std::pow(4, CeilLog4(needCoreNum))</code>）就是为了配合”每轮 4 路归并”；该 UT 用例的期望值是 needCoreNum &#x3D; 16、perCoreElements &#x3D; 3072、中间归并 needCoreNum &#x3D; 4。每一段结束都有 <code>SyncAll</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_kernel/moe_sort_multi_core.h:245-265</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> T&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> MoeSortMultiCore&lt;T&gt;::<span class="hljs-built_in">VBSProcess</span>()<br>&#123;<br>    <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;blockIdx &lt; <span class="hljs-keyword">this</span>-&gt;vbsTilingData-&gt;needCoreNum) &#123;<br>        <span class="hljs-type">int64_t</span> sortNum = <span class="hljs-built_in">Ceil</span>(sortCoreLoopElements, ONE_REPEAT_SORT_NUM) * ONE_REPEAT_SORT_NUM;<br>        <span class="hljs-built_in">ArithProgressionSupportInt32</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<br>            indexLocal, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<span class="hljs-keyword">this</span>-&gt;blockIdx * blockFactor), <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<span class="hljs-number">1</span>),<br>            sortCoreLoopElements);                                   <span class="hljs-comment">// 本核分段的起始序号</span><br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> loop = <span class="hljs-number">0</span>; loop &lt; sortCoreLoops - <span class="hljs-number">1</span>; loop++) &#123;<br>            <span class="hljs-built_in">UBSortProcess</span>(loop, sortCoreLoopElements, sortNum);      <span class="hljs-comment">// 局部排序并写到 workspace</span><br>            <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>            <span class="hljs-built_in">Adds</span>(indexLocal, indexLocal, (<span class="hljs-type">int32_t</span>)sortCoreLoopElements, sortCoreLoopElements);<br>        &#125;<br>        sortNum = <span class="hljs-built_in">Ceil</span>(sortCoreLastLoopElements, ONE_REPEAT_SORT_NUM) * ONE_REPEAT_SORT_NUM;<br>        <span class="hljs-built_in">UBSortProcess</span>(sortCoreLoops - <span class="hljs-number">1</span>, sortCoreLastLoopElements, sortNum);<br>        <span class="hljs-built_in">OneCoreVMSProcess</span>(sortCoreLoops, sortCoreLoopElements, sortCoreLastLoopElements); <span class="hljs-comment">// 核内归并成一个有序段</span><br>    &#125;<br>    AscendC::<span class="hljs-built_in">SyncAll</span>();<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h4 id="4-3-3-permute-散射：按目的行号搬整行"><a href="#4-3-3-permute-散射：按目的行号搬整行" class="headerlink" title="4.3.3 permute 散射：按目的行号搬整行"></a>4.3.3 permute 散射：按目的行号搬整行</h4><p><code>MoeindexCopyOp</code> 的 <code>Process</code> 先把本批 <code>onceIndicesTokenNums</code> 个 token 的索引搬进 UB（<code>CopyInIndices</code>），等 <code>MTE2_S</code> 事件后，再分批搬入 token 行并散射。真正的散射只有一行 <code>DataCopyPad</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_kernel/moe_index_copy.h:114-135</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> T, <span class="hljs-type">bool</span> ifNumOutTokens&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> MoeindexCopyOp&lt;T, ifNumOutTokens&gt;::<span class="hljs-built_in">CopyOut</span>(<br>    <span class="hljs-type">int64_t</span> innerLoop, <span class="hljs-type">int64_t</span> outTokenNum, DataCopyExtParams&amp; dataCopyExtParams,<br>    DataCopyPadExtParams&lt;T&gt;&amp; dataCopyPadExtParams)<br>&#123;<br>    LocalTensor&lt;T&gt; inLocal = copyInQueue.<span class="hljs-built_in">DeQue</span>&lt;T&gt;();<br>    <span class="hljs-type">int64_t</span> offset = innerLoop * onceUbIndicesCols;<br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">int32_t</span> tokensId = <span class="hljs-number">0</span>; tokensId &lt; outTokenNum; tokensId++) &#123;<br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">int32_t</span> topKId = <span class="hljs-number">0</span>; topKId &lt; topK; topKId++) &#123;<br>            <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(ifNumOutTokens == <span class="hljs-literal">true</span>)</span> </span>&#123;<br>                <span class="hljs-keyword">auto</span> indicesValue = indicesLocal.<span class="hljs-built_in">GetValue</span>(offset);<br>                <span class="hljs-keyword">if</span> (indicesValue &lt; numOutTokens) &#123;                       <span class="hljs-comment">// 目的行超出 numOutTokens 的副本被丢弃</span><br>                    <span class="hljs-built_in">DataCopyPad</span>(dstGm[indicesValue * cols], inLocal[tokensId * colsAlign], dataCopyExtParams);<br>                &#125;<br>            &#125; <span class="hljs-keyword">else</span> &#123;<br>                <span class="hljs-built_in">DataCopyPad</span>(<br>                    dstGm[indicesLocal.<span class="hljs-built_in">GetValue</span>(offset) * cols], inLocal[tokensId * colsAlign], dataCopyExtParams);<br>            &#125;<br>            offset++;<br>        &#125;<br>    &#125;<br>    copyInQueue.<span class="hljs-built_in">FreeTensor</span>(inLocal);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>这就是”广播”的落点：每个输入 token 在 UB 里只有一份（<code>inLocal[tokensId * colsAlign]</code>），但外层 <code>topKId</code> 循环让它被 <code>DataCopyPad</code> 到 topK 个不同的目的行——同一个源地址、不同目的地址，不占额外 UB。<code>GetValue</code> 是标量读，所以 <code>Process</code> 里用 <code>SetFlag/WaitFlag&lt;HardEvent::MTE2_S&gt;</code> 保证索引已经从 GM 搬到 UB 后再读（<code>moe_index_copy.h:219-231</code>）。<code>num_out_tokens</code> 的语义也在这里：目的行号 ≥ numOutTokens 的副本直接不写，相当于在排序后截断。</p>
+<h4 id="4-3-4-unpermute：取回-→-升精度-→-乘-probs-→-累加"><a href="#4-3-4-unpermute：取回-→-升精度-→-乘-probs-→-累加" class="headerlink" title="4.3.4 unpermute：取回 → 升精度 → 乘 probs → 累加"></a>4.3.4 unpermute：取回 → 升精度 → 乘 probs → 累加</h4><p><code>CalPartOutToken</code> 处理”一个输出 token 的一段 hidden”，对 topK 个槽位依次取回并累加：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_unpermute/op_kernel/moe_token_unpermute.h:231-273（删节）</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> T1, <span class="hljs-keyword">typename</span> T2, <span class="hljs-keyword">typename</span> T3, <span class="hljs-type">bool</span> PROBS&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> KernelMoeTokenUnpermute&lt;T1, T2, T3, PROBS&gt;::<span class="hljs-built_in">CalPartOutToken</span>(<br>    <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> start_token, <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> h_index, <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> h_length, <span class="hljs-type">const</span> <span class="hljs-type">int64_t</span> out_token_index)<br>&#123;<br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(IsSameType&lt;T1, <span class="hljs-type">float</span>&gt;::value)</span> </span>&#123;<br>        <span class="hljs-keyword">this</span>-&gt;token_tensor0 = <span class="hljs-keyword">this</span>-&gt;outque.<span class="hljs-keyword">template</span> <span class="hljs-built_in">AllocTensor</span>&lt;T1&gt;();<br>    &#125;<br>    <span class="hljs-type">int64_t</span> end_token = start_token + <span class="hljs-keyword">this</span>-&gt;top_k;<br>    <span class="hljs-type">bool</span> needCopyIn = <span class="hljs-literal">false</span>;<br>    <span class="hljs-type">float</span> prob_value = <span class="hljs-number">0</span>;<br>    T2 acl_token_idx = <span class="hljs-keyword">this</span>-&gt;indicesLocal.<span class="hljs-built_in">GetValue</span>(start_token);          <span class="hljs-comment">// 第 0 个槽位的目的行号</span><br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(PROBS)</span> </span>&#123;<br>        prob_value = <span class="hljs-keyword">this</span>-&gt;probs_tensor.<span class="hljs-built_in">GetValue</span>(start_token);<br>        needCopyIn = acl_token_idx &lt; <span class="hljs-keyword">this</span>-&gt;num_out_tokens &amp;&amp; prob_value != <span class="hljs-number">0</span>;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        needCopyIn = acl_token_idx &lt; <span class="hljs-keyword">this</span>-&gt;num_out_tokens;<br>    &#125;<br>    <span class="hljs-comment">// 处理第一个Token数据</span><br>    <span class="hljs-keyword">if</span> (needCopyIn) &#123;<br>        <span class="hljs-built_in">CopyTokenIn</span>(acl_token_idx, h_index, h_length);                    <span class="hljs-comment">// GM → UB：permuted_tokens[idx * hidden + h 偏移]</span><br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>        <span class="hljs-built_in">CalFirstToken</span>(prob_value, h_length);                              <span class="hljs-comment">// Cast 到 fp32（非 fp32 时），有 probs 则 Muls</span><br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>        <span class="hljs-built_in">Duplicate</span>(<span class="hljs-keyword">this</span>-&gt;token_tensor0, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(<span class="hljs-number">0</span>), h_length);  <span class="hljs-comment">// 被丢弃的槽位补 0</span><br>    &#125;<br>    <span class="hljs-comment">// 处理剩余的Token数据</span><br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> token_index = start_token + <span class="hljs-number">1</span>; token_index &lt; end_token; token_index++) &#123;<br>        acl_token_idx = <span class="hljs-keyword">this</span>-&gt;indicesLocal.<span class="hljs-built_in">GetValue</span>(token_index);<br>        <span class="hljs-comment">// ... 同样读取 prob_value 并判断 needCopyIn ...</span><br>        <span class="hljs-keyword">if</span> (needCopyIn) &#123;<br>            <span class="hljs-built_in">CopyTokenIn</span>(acl_token_idx, h_index, h_length);<br>            <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>            <span class="hljs-built_in">CalToken</span>(prob_value, h_length);                               <span class="hljs-comment">// Cast → Muls → Add 累加到 token_tensor0</span><br>        &#125;<br>    &#125;<br>    <span class="hljs-comment">// 输出计算结果</span><br>    <span class="hljs-built_in">CopyOut</span>(out_token_index, h_index, h_length);                          <span class="hljs-comment">// Cast 回 T1（CAST_RINT）并写 GM</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>CalToken</code> 里能看到升精度累加的全部动作（<code>:317-340</code>）：非 fp32 输入先 <code>Cast</code> 到 <code>token_tensor1</code>，<code>Muls(token_tensor1, token_tensor1, prob_value, h_length)</code> 乘权重，再 <code>Add(token_tensor0, token_tensor0, token_tensor1, h_length)</code> 累加；fp32 输入则直接在搬入的 <code>tokensLocal</code> 上 <code>Muls</code> 后 <code>Add</code>，省掉一次 <code>Cast</code>。probs 为 fp16&#x2F;bf16 时也在 <code>CalMultiOutToken</code> 里先 <code>Cast</code> 成 fp32（<code>probs_tensor</code>），所以权重乘法始终在 fp32 里做。两个小优化：<code>prob_value == 0</code> 的槽位<strong>跳过搬运</strong>；<code>acl_token_idx &gt;= num_out_tokens</code> 的槽位补 0——这与 permute 的 <code>num_out_tokens</code> 截断是对偶的。</p>
+<h4 id="4-3-5-finalize：乒-乓两块缓冲掩盖取回延迟"><a href="#4-3-5-finalize：乒-乓两块缓冲掩盖取回延迟" class="headerlink" title="4.3.5 finalize：乒&#x2F;乓两块缓冲掩盖取回延迟"></a>4.3.5 finalize：乒&#x2F;乓两块缓冲掩盖取回延迟</h4><p><code>MoeFinalizeRoutingV2FpDbAllBias::Compute</code> 的主循环对每个输出行 <code>i</code>、每组两个 k（<code>PARALLEL_NUM = 2</code>）交替使用 <code>Db0</code> &#x2F; <code>Db1</code> 两块缓冲：先在标量侧读出两个 k 的行号与 scale，再发出两次取回，然后在向量侧依次完成”加 bias → 乘 scale → 累加”：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_finalize_routing_v2/op_kernel/moe_finalize_routing_v2_fp_db_all_bias.h:347-388, 428-448（删节）</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> i = <span class="hljs-number">0</span>; i &lt; curRepeatTimes; i++) &#123;<br>    <span class="hljs-type">int64_t</span> outRowIndex = i * <span class="hljs-built_in">AlignmentProcess</span>(tilingData_.H);<br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> j = <span class="hljs-number">0</span>; j &lt; tilingData_.K / PARALLEL_NUM; j++) &#123;<br>        <span class="hljs-comment">/*******************************乒***********************************************/</span><br>        <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::V_S&gt;(EVENT_ID0);<br>        <span class="hljs-type">int64_t</span> expandedSrcToDstRowIndexDb0 = nLoopIdx * curCoreHandleNumPerLoop_ + i +<br>                                              PARALLEL_NUM * j * <span class="hljs-built_in">Int32AlignmentProcess</span>(curCoreHandleNum_);  <span class="hljs-comment">// dropPadMode 0/1</span><br>        <span class="hljs-type">int64_t</span> expandedPermutedRowsIndexDb0 = expandedSrcToDstRow_.<span class="hljs-built_in">GetValue</span>(expandedSrcToDstRowIndexDb0);<br>        <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::S_MTE2&gt;(EVENT_ID0);<br>        T scalesValDb0 = <span class="hljs-number">1.0</span>;<br>        <span class="hljs-keyword">if</span> (tilingData_.scalesIsNull == <span class="hljs-number">0</span>) &#123;<br>            scalesValDb0 = scalesLocal.<span class="hljs-built_in">GetValue</span>(i * <span class="hljs-built_in">AlignmentProcess</span>(tilingData_.K) + PARALLEL_NUM * j);<br>        &#125;<br>        <span class="hljs-comment">/*******************************乓***********************************************/</span><br>        <span class="hljs-comment">// ... 同样读出 Db1 的行号与 scale，行号偏移多一个 Int32AlignmentProcess(curCoreHandleNum_) ...</span><br>        <span class="hljs-keyword">if</span> (expandedPermutedRowsIndexDb0 != INVALID_ROW_INDEX) &#123;          <span class="hljs-comment">// -1 表示该槽位被 drop-pad 丢弃</span><br>            <span class="hljs-built_in">DataCopyPadCustom</span>&lt;T, DataCopyParams, DataCopyPadParams&gt; (<br>                expandedPermutedTmpUbDb0, gmExpandedPermutedRows_[expandedPermutedRowsIndexDb0 * tilingData_.H],<br>                copyParams, padParams);<br>        &#125;<br>        <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(ISBIASEXIST)</span> </span>&#123;                                      <span class="hljs-comment">// 无 bias 时模板参数为 false，整段不编译</span><br>            <span class="hljs-built_in">DataCopyPadCustom</span>&lt;T, DataCopyParams, DataCopyPadParams&gt; (biasTmpUbDb0, gmBias_[biasIndexDb0 * tilingData_.H], copyParams, padParams);<br>        &#125;<br>        <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE2_V&gt;(EVENT_ID0);<br>        <span class="hljs-comment">// ...</span><br>        <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE2_V&gt;(EVENT_ID0);<br>        <span class="hljs-keyword">if</span> (expandedPermutedRowsIndexDb0 == INVALID_ROW_INDEX &amp;&amp; <span class="hljs-comment">/* dropPadMode 1/3 */</span>) &#123;<br>            <span class="hljs-built_in">Duplicate</span>(expandedPermutedTmpUbDb0, (T)<span class="hljs-number">0</span>, tilingData_.H);<br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            <span class="hljs-keyword">if</span> <span class="hljs-keyword">constexpr</span> (ISBIASEXIST) &#123;<br>                <span class="hljs-built_in">Add</span>(skip1Local, expandedPermutedTmpUbDb0, biasTmpUbDb0, tilingData_.H);   <span class="hljs-comment">// x + bias</span><br>            &#125; <span class="hljs-keyword">else</span> &#123;<br>                <span class="hljs-built_in">Adds</span>(skip1Local, expandedPermutedTmpUbDb0, (T)<span class="hljs-number">0</span>, tilingData_.H);           <span class="hljs-comment">// 无 bias：拷到累加缓冲</span><br>            &#125;<br>        &#125;<br>        <span class="hljs-comment">// ... 首个 k：Muls(out, skip1Local, scalesValDb0)；其余 k：Muls + Add 到 out ...</span><br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>与 unpermute 相比有三个实现层面的差异：① 行号在 UB 里按 <code>[K][AlignInt32(每核行数)]</code> 排列（<code>Int32AlignmentProcess(curCoreHandleNum_)</code> 是第二个 k 的起始），<code>PrepareData</code> 用 <code>blockCount = K</code>、<code>srcStride = (totalRowNum - curCoreHandleNum) * 4</code> 的 <code>DataCopyPad</code> 从 GM 的 <code>[K][N]</code> 布局搬入（<code>:216-222</code>）；② <code>INVALID_ROW_INDEX = -1</code> 是 drop-pad 模式的”此槽位无效”标记，模式 1&#x2F;3 下补 0 再参与乘加；③ 这条路径的乘加直接在输入类型 <code>T</code>（如 fp16）上做，没有像 unpermute 那样升到 fp32——bf16 的混合精度 key（20038~20048）才用 <code>float</code> 作为第二模板参数。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>哪个核</th>
+<th>搬入</th>
+<th>计算</th>
+<th>搬出</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>permute 排序</td>
+<td>仅 0 号核（其余核在 <code>SyncAll</code> 等待）</td>
+<td>indices 2048 × 4 B &#x3D; 8 KB（int32）× 2 遍</td>
+<td>每遍 2048 个元素：<code>Cast</code> + <code>Muls</code> + 64 个 repeat 的 <code>Sort</code> + <code>Extract</code></td>
+<td>每遍写 2048 × 4 B &#x3D; 8 KB 索引</td>
+</tr>
+<tr>
+<td>permute 散射</td>
+<td>前 16 核各 22 个 token，后 32 核各 21 个</td>
+<td>每 11 个 token 一批：$11 \times 8192$ &#x3D; 90112 B；索引 22 个 token × 2 × 4 &#x3D; 176 B</td>
+<td>无向量计算，纯搬运；每批 22 次（或 21 次）<code>GetValue</code> + <code>DataCopyPad</code></td>
+<td>每个副本 8192 B，22 个 token → 44 行 → <strong>360448 B</strong>（21 个 token → 344064 B）</td>
+</tr>
+<tr>
+<td>unpermute</td>
+<td>前 16 核各 22 个 token，其余 21 个</td>
+<td>每批索引 42 × 4 &#x3D; 168 B、probs 42 × 2 &#x3D; 84 B；每 token 取回 2 行 × 8192 B → 21 个 token 共 <strong>344064 B</strong></td>
+<td>每 token：2 次 <code>Cast</code>(4096) + 2 次 <code>Muls</code> + 1 次 <code>Add</code> + 1 次 <code>Cast</code> 回 fp16，共 6 条向量指令；21 个 token 共 126 条</td>
+<td>21 × 8192 &#x3D; <strong>172032 B</strong></td>
+</tr>
+<tr>
+<td>finalize</td>
+<td>46 个普通核各 22 行，尾核 12 行</td>
+<td>每循环 10 行的索引与 scales；每行取回 2 × 8192 B；22 行共 <strong>360448 B</strong></td>
+<td>每行：2 次 <code>Adds/Add</code> + 2 次 <code>Muls</code> + 2 次 <code>Add</code>（无 bias）；3 个循环（10 + 10 + 2）</td>
+<td>22 × 8192 &#x3D; <strong>180224 B</strong></td>
+</tr>
+</tbody></table>
+<p>permute 整体的搬运量：散射阶段 48 个核合计读入 1024 × 8192 &#x3D; 8 MB、写出 2048 × 8192 &#x3D; 16 MB——输出是输入的两倍，因为每个 token 被复制了 topK &#x3D; 2 份。unpermute 与 finalize 则反过来：读 16 MB（按索引、不连续地读 2048 行）、写 8 MB。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><table>
+<thead>
+<tr>
+<th>算子 &#x2F; 阶段</th>
+<th>UB 缓冲</th>
+<th>大小算式</th>
+<th>字节数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>permute 排序（0 号核，<code>MoeSortOneCore::Init</code>）</td>
+<td><code>sortDataCopyInQueue</code>（int64 时为 2 倍）&#x2F; <code>indexBuffer</code> &#x2F; <code>sortDataCopyOutQueue</code> &#x2F; <code>sortedBuffer</code></td>
+<td>2048 × 8 &#x2F; 2048 × 4 &#x2F; 2048 × 8 &#x2F; 2048 × 8</td>
+<td>16384 + 8192 + 16384 + 16384 &#x3D; <strong>57344 B（56 KB）</strong></td>
+</tr>
+<tr>
+<td>permute 散射（<code>MoeindexCopyOp::Init</code>）</td>
+<td><code>copyInQueue</code>（深度 2）&#x2F; <code>indicesBuffer</code></td>
+<td>2 × 90112 &#x2F; 16384</td>
+<td>180224 + 16384 &#x3D; <strong>196608 B（192 KB，刚好占满）</strong></td>
+</tr>
+<tr>
+<td>unpermute（fp16 + fp16 probs，buffer_num &#x3D; 4）</td>
+<td><code>tokens_inque</code> ×4 &#x2F; <code>outque</code> &#x2F; <code>temp_buffer0</code> &#x2F; <code>temp_buffer1</code> &#x2F; <code>indices_inque</code> &#x2F; <code>probs_inque</code> &#x2F; <code>temp_buffer2</code></td>
+<td>4 × 8192 &#x2F; 8192 &#x2F; 16384 + 256 &#x2F; 16384 &#x2F; 168 &#x2F; 84 &#x2F; 168</td>
+<td>32768 + 8192 + 16640 + 16384 + 168 + 84 + 168 &#x3D; <strong>74404 B（约 72.7 KB）</strong></td>
+</tr>
+<tr>
+<td>finalize DbAllBias（无 bias，10 行&#x2F;循环）</td>
+<td><code>skip1Queue</code> &#x2F; <code>outQueue</code> &#x2F; 两个乒乓缓冲 + <code>tmpBuf</code> &#x2F; 索引缓冲 &#x2F; <code>scalesQueue</code></td>
+<td>10 × 8192 &#x2F; 10 × 8192 &#x2F; 3 × 8192 &#x2F; 24 × 2 × 4 &#x2F; 10 × 16 × 2</td>
+<td>81920 + 81920 + 24576 + 192 + 320 &#x3D; <strong>188928 B（184.5 KB）</strong></td>
+</tr>
+</tbody></table>
+<p>四组都满足 ≤ 192 KB。两个值得记住的现象：permute 的散射阶段把 UB <strong>用满</strong>了——<code>onceUbTokenNums</code> 的公式就是用 UB 总量除以”两份行 + 索引”得到的；finalize 即便没有 <code>x1</code>，<code>skip1Queue</code> 也按 10 行分配（<code>Init</code> 不判断 <code>skip1IsNull</code>，<code>:160-161</code>），无 bias 路径拿它当累加缓冲用（<code>Adds(skip1Local, ..., 0)</code>），所以 UB 占用比 unpermute 高得多。</p>
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：permute 的 UB 由"每批 11 个 token 行 × 双缓冲"决定，unpermute 的 UB 由"H 整行 × 四缓冲 + 两块 fp32 累加缓冲"决定，finalize 的 UB 由"每循环 10 行 × 行缓冲 + 输出缓冲"决定——三者的 tiling 公式形式不同，但都是"UB 容量 − 固定开销，再除以每单位开销"的同一套思路。
+</div>
+
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><table>
+<thead>
+<tr>
+<th>设计点</th>
+<th>在这三个算子里的体现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>排序只做必要的功</strong></td>
+<td>小规模（≤ 6080 个索引）时整个排序只在 1 个核上完成，其余核在 <code>SyncAll</code> 处等待；大规模时才启用多核 VBS + 4 路归并，核数取 $4^x$ 以减少归并轮数。排序的 key 用 fp32、index 用 int32 一起排，排完只写 4 B&#x2F;元素的索引</td>
+</tr>
+<tr>
+<td><strong>散射&#x2F;聚集不复制源数据</strong></td>
+<td>permute 散射时一个 token 行在 UB 里只有一份，被 <code>DataCopyPad</code> 到 topK 个目的行；unpermute 聚集时按需取回，<code>prob == 0</code> 或越界的槽位直接跳过搬运</td>
+</tr>
+<tr>
+<td><strong>双缓冲 &#x2F; 乒乓</strong></td>
+<td>permute 散射的 <code>copyInQueue</code> 用 <code>TQueBind&lt;VECIN, VECOUT, 1&gt;</code> 加深度 2 的 <code>InitBuffer</code>，搬下一批时上一批还在写；unpermute 的 <code>buffer_num</code> 在 UB 允许时升到 4；finalize 用 <code>Db0/Db1</code> 两块缓冲让两次取回的 MTE2 与向量计算重叠</td>
+</tr>
+<tr>
+<td><strong>标量索引读取的同步</strong></td>
+<td>三处 <code>GetValue</code> 都依赖”索引已从 GM 搬到 UB”或”向量已用完缓冲”，分别用 <code>MTE2_S</code>、<code>V_S</code>、<code>S_MTE2</code>、<code>MTE2_V</code> 事件对（<code>SetFlag/WaitFlag</code>）串起来，避免整段 <code>PipeBarrier</code></td>
+</tr>
+<tr>
+<td><strong>升精度累加</strong></td>
+<td>unpermute 把 token 与 probs 都 <code>Cast</code> 到 fp32 后 <code>Muls</code> + <code>Add</code>，最后 <code>CAST_RINT</code> 回原类型；finalize 仅 bf16 混合精度 key 走 fp32 计算</td>
+</tr>
+<tr>
+<td><strong>独占全核</strong></td>
+<td>permute 因核间 <code>SyncAll</code> 设置 <code>SetScheduleMode(1)</code>，避免与其他任务共享核时死等</td>
+</tr>
+</tbody></table>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><p>三个算子的 aclnn 两段式接口（<code>op_host/op_api/aclnn_*.h</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// moe/moe_token_permute/op_host/op_api/aclnn_moe_token_permute.h:24-30</span><br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnMoeTokenPermuteGetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor* tokens, <span class="hljs-type">const</span> aclTensor* indices, <span class="hljs-type">int64_t</span> numOutTokens, <span class="hljs-type">bool</span> paddedMode,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor* permuteTokensOut, <span class="hljs-type">const</span> aclTensor* sortedIndicesOut, <span class="hljs-type">uint64_t</span>* workspaceSize,</span></span><br><span class="hljs-params"><span class="hljs-function">    aclOpExecutor** executor)</span></span>;<br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnMoeTokenPermute</span><span class="hljs-params">(<span class="hljs-type">void</span>* workspace, <span class="hljs-type">uint64_t</span> workspaceSize, aclOpExecutor* executor, aclrtStream stream)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p>unpermute 的签名是 <code>aclnnMoeTokenUnpermuteGetWorkspaceSize(permutedTokens, sortedIndices, probsOptional, paddedMode, restoreShapeOptional, out, ...)</code>，finalize 是 <code>aclnnMoeFinalizeRoutingV2GetWorkspaceSize(expandedX, expandedRowIdx, x1Optional, x2Optional, biasOptional, scalesOptional, expertIdxOptional, dropPadMode, out, ...)</code>。端到端示例分别在三个目录的 <code>examples/test_aclnn_*.cpp</code>。</p>
+<p>UT 的组织方式与第 01 篇一致，但 permute 的 host 侧用例把<strong>整份 TilingData 当字符串</strong>比对，是学习 tiling 公式的好材料：<code>test_moe_token_permute_tiling.cpp</code> 用 2 个 token、topk 3 的小 shape 断言 key &#x3D; 1，用 16384 × 3 的大 shape 断言 key &#x3D; 2、needCoreNum &#x3D; 16、<code>oneLoopMaxElements = 8096</code>（对应 UT faker 的 64 核 &#x2F; 256 KB 平台，<code>tests/ut/framework_normal/common/tiling_context_faker.h:51-52</code>）。kernel 侧 <code>tests/ut/op_kernel/test_moe_token_permute.cpp</code> 有 9 个用例（含 int8）；finalize 的 golden 由 <code>tests/ut/op_kernel/finalize_routing_v2_data/gen_data.py</code> 生成、<code>compare_data.py</code> 比对。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：MoE 为什么要 permute？直接按 token 做 topK 次矩阵乘不行吗？</strong><br>按 token 做意味着每次专家计算的行数不固定、权重切换频繁；permute 之后每个专家面对的是一段连续的行，GroupedMatMul 可以按组一次完成。代价是 token 被复制 topK 份（本文 shape 下 8 MB 变 16 MB），并且要额外保存一份 <code>sorted_indices</code> 供合并阶段使用。</p>
+<p><strong>Q2：ops-transformer 的 permute 是怎么算”每个 token 去哪一行”的？</strong><br>对展平的 <code>indices</code> 做 argsort（<code>Sort</code> 原语，每 32 个 key-index 对一组，大规模时多核 4 路归并），得到 sortedIndicesFirst；再对它做一次 argsort 得到逆置换 sortedIndicesOut，即每个槽位的目的行号。散射阶段每个 token 行只搬进 UB 一次，按 topK 个目的行号 <code>DataCopyPad</code> 出去。它不是直方图 + 前缀和，但排序结果天然给出了每个专家的起始行。</p>
+<p><strong>Q3：unpermute 和 finalize 有什么区别？</strong><br>数学上 finalize &#x3D; unpermute + 可选 bias + 可选残差 $x_1$&#x2F;$x_2$ + drop-pad 模式。实现上 unpermute 升 fp32 累加、按 <code>[N][K]</code> 读索引；finalize 的索引按 <code>[K][N]</code> 排，乘加直接在输入类型上做（bf16 有独立的混合精度 key），并有 6 个 kernel 家族按 UB 容量选路。</p>
+<p><strong>Q4：<code>num_out_tokens</code> &#x2F; drop-pad 是怎么生效的？</strong><br>permute 散射时目的行号 ≥ num_out_tokens 的副本不写（输出行数也随之减小）；unpermute 读到越界行号时补 0；finalize 用 <code>expandedRowIdx = -1</code>（<code>INVALID_ROW_INDEX</code>）标记被丢弃的槽位，drop-pad 模式 1&#x2F;3 下补 0 参与乘加。</p>
+<p><strong>Q5：这类算子的性能瓶颈在哪？</strong><br>不是算，而是搬：permute 写出 2 倍于输入的数据，unpermute&#x2F;finalize 要按索引做不连续的行读取。所以优化手段都是围绕”让 MTE2 忙起来”——双缓冲、乒乓缓冲、跳过无效槽位、把标量 <code>GetValue</code> 与搬运用事件而不是整段屏障同步。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a></li>
+<li><code>moe_token_permute</code>：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/docs/aclnnMoeTokenPermute.md">aclnn 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/op_host/moe_token_permute_tiling.cpp">tiling</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/op_kernel/moe_token_permute.cpp">kernel 入口</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/op_kernel/moe_sort_one_core.h">单核排序</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_permute/op_kernel/moe_index_copy.h">散射</a></li>
+<li><code>moe_token_unpermute</code>：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_unpermute/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_unpermute/op_host/moe_token_unpermute_tiling.cpp">tiling</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_token_unpermute/op_kernel/moe_token_unpermute.h">kernel</a></li>
+<li><code>moe_finalize_routing_v2</code>：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_finalize_routing_v2/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_finalize_routing_v2/op_host/moe_finalize_routing_v2_tiling_membase.cpp">tiling 决策树</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_finalize_routing_v2/op_kernel/moe_finalize_routing_v2_fp_db_all_bias.h">DbAllBias kernel</a></li>
+<li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看 Sort &#x2F; MrgSort 排序接口与 DataCopyPad 章节）</li>
+</ul>
+<!-- 事实核对记录
+以下断言均已用 grep 在 /home/z00802863/ops-transformer 中回查（分支 9.0.0）：
+1. permute 输出 sorted_indices 固定 INT32、属性 num_out_tokens 默认 0 / padded_mode 默认 false：moe/moe_token_permute/op_host/moe_token_permute_def.cpp:43-50（this->Output("sorted_indices") ... DataType({ge::DT_INT32, ...})；Attr("num_out_tokens").AttrType(OPTIONAL).Int(0)；Attr("padded_mode")...Bool(false)）
+2. permute tiling 常量与 key 叠加规则：moe/moe_token_permute/op_host/moe_token_permute_tiling.cpp:40-44（SORT_ONE_CORE_MODE = 1, SORT_MULTI_CORE_MODE = 2, ENABLE_NUMOUTTOKENS = 4, SPILT_D_MODE = 2, SORT_LIMIT_LENGTH = 16777215）、:35（MAX_INDICES_NUM = 512）、:420-421（sortLoopMaxElement 公式，/ 32 * 32）、:459（SetScheduleMode(1)）
+3. permute kernel 入口三段式宏与 key 1~8 分发、Sort 原语调用、散射 DataCopyPad：moe/moe_token_permute/op_kernel/moe_token_permute.cpp:29-42,65-81；moe_sort_one_core.h:100（Sort<float, true>(sortedLocal, concatLocal, sourceRowLocal, outLocal, this->sortNum / ONE_REPEAT_SORT_NUM)）；moe_index_copy.h:128-129（DataCopyPad(dstGm[indicesLocal.GetValue(offset) * cols], inLocal[tokensId * colsAlign], dataCopyExtParams)）
+4. unpermute tiling key 位编码与 kernel 取回/乘权/累加：moe/moe_token_unpermute/op_host/moe_token_unpermute_tiling.h:32-37（TILINGKEY_PROBS = 1, TILINGKEY_FLOAT16 = 2, TILINGKEY_FLOAT = 4, MIX_* = 8/16/24）；op_kernel/moe_token_unpermute.cpp:35 与 :66-67（两个架构分支均为 TILING_KEY_IS(3) → KernelMoeTokenUnpermute<half, int32_t, half, true>）；op_kernel/moe_token_unpermute.h:240-242（indicesLocal.GetValue / probs_tensor.GetValue）、:328-331（Muls + Add(token_tensor0, token_tensor0, token_tensor1, h_length)）
+5. finalize key 20035 与 DbAllBias 路径、索引布局 K 在外、INVALID_ROW_INDEX：moe/moe_finalize_routing_v2/op_kernel/moe_finalize_routing_v2.cpp:64,185-188（TILING_KEY_DTYPE_FLOAT16_DB_ALL_BIAS_V2_WITHOUT_BIAS = 20035 → MoeFinalizeRoutingV2FpDbAllBias<half, false>）；op_host/moe_finalize_routing_v2_tiling_membase.cpp:600-628（决策树 LoadBiasAndCalcTiling → LoadHKAndCalcTiling → CutH）、:493-547（每循环行数公式）；op_kernel/moe_finalize_routing_v2_fp_db_all_bias.h:216-222（blockCount = K, srcStride = (totalRowNum - curCoreHandleNum) * sizeof(int32_t)）、:362（expandedSrcToDstRow_.GetValue）；op_kernel/moe_finalize_routing_v2_common.h:28（INVALID_ROW_INDEX = -1）；op_host/moe_finalize_routing_v2_tiling.cpp:22（WORKSPACE_RESERVED = 16 MB）
+6. README 公式：moe/moe_token_permute/README.md:21-29（sortedIndicesFirst=argSort(Indices); sortedIndicesOut=argSort(sortedIndicesFirst); permuteTokens[sortedIndicesFirst[i]]=tokens[i//topK]，第三条与 kernel 用法不一致，文中标"待确认"）；moe/moe_token_unpermute/README.md:24-32（T[k] = T[S[k]]; T[k] = T[k] * P[i][j]; O[i] = sum_{k=i*topK}^{(i+1)*topK-1} T[k]）；moe/moe_finalize_routing_v2/README.md:26（expandedRowIdx_{i+k*num_rows}）
+7. UT 期望值：moe/moe_token_permute/tests/ut/op_host/test_moe_token_permute_tiling.cpp:97-98（key 2，needCoreNum 16，oneLoopMaxElements 8096）；tests/ut/framework_normal/common/tiling_context_faker.h:51-52（coreNum = 64, ubSize = 262144）
+未能确认的问题：(a) Sort<float, true> 中模板参数 true 的精确语义（本机未找到 CANN Sort 接口头文件）；(b) Atlas A2 的 GetCoreNumAiv() = 48 与 UB = 192 KB 为本文平台假设，仓库文档中未找到明文数值；(c) permute README 第三条公式的索引名与 kernel 不一致，疑为笔误；(d) moe/3rd/moe_masked_scatter 的 PREFIX_SUM 路径未阅读。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/MoE/" class="print-no-link">#MoE</a>
+      
+        <a href="/tags/permute/" class="print-no-link">#permute</a>
+      
+        <a href="/tags/Gather/" class="print-no-link">#Gather</a>
+      
+        <a href="/tags/Scatter/" class="print-no-link">#Scatter</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-09-moe-quant-swiglu/" title="ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-07-mla-sparse-attention/" title="ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择">
+                        <span class="hidden-mobile">ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

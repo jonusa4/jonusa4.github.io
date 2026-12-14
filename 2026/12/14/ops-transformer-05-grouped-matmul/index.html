@@ -1,0 +1,1755 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 gmm&#x2F;grouped_matmul&#x2F;。本文按”主路径”精读：非量化、groupType&#x3D;0（M 轴分组）、单 x &#x2F; 单 weight &#x2F; 单 y、BF16、A">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-05-grouped-matmul/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 gmm&#x2F;grouped_matmul&#x2F;。本文按”主路径”精读：非量化、groupType&#x3D;0（M 轴分组）、单 x &#x2F; 单 weight &#x2F; 单 y、BF16、A">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T04:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="Cube">
+<meta property="article:tag" content="GroupedMatMul">
+<meta property="article:tag" content="MoE">
+<meta property="article:tag" content="ops-transformer">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 12:30" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          33k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          277 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 <code>gmm/grouped_matmul/</code>。本文按”主路径”精读：非量化、<code>groupType=0</code>（M 轴分组）、单 x &#x2F; 单 weight &#x2F; 单 y、BF16、A3（Atlas A3）平台。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>MoE（Mixture of Experts）模型的推理流程里，路由（routing）决定”每个 token 去哪几个专家”，而真正吃掉算力的是后面那一步：<strong>把分好组的 token 分别和各自专家的权重做矩阵乘</strong>。8 个专家就是 8 次尺寸不同的 MatMul，如果用 8 次 kernel 启动去做，每次的 M 只有几十到几百行，Cube 利用率极低。<code>GroupedMatMul</code>（下文简称 GMM）要解决的就是”<strong>一次 kernel 调度，完成 g 组尺寸不同的 MatMul</strong>“。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Cube &#x2F; 矩阵乘 &#x2F; MatMul 高阶 API</td>
+<td><code>matmul_tiling::MultiCoreMatmulTiling</code>、<code>mm.SetSingleShape</code> &#x2F; <code>IterateAll</code></td>
+<td>§3.3、§4.3</td>
+</tr>
+<tr>
+<td>多核并行 &#x2F; 负载均衡</td>
+<td>跨组的”基本块轮询”调度：<code>curBlock += coreNum</code>、<code>count = curCount % coreNum</code></td>
+<td>§4.3、§5.1</td>
+</tr>
+<tr>
+<td>Tiling 设计 &#x2F; L0 &#x2F; L1 分块</td>
+<td><code>baseM/baseN/baseK</code> 由 L0A&#x2F;L0B&#x2F;L0C 容量反推；<code>stepKa/stepKb</code> 由 L1 容量反推</td>
+<td>§3.3、§4.5</td>
+</tr>
+<tr>
+<td>动态 shape &#x2F; 变长输入</td>
+<td><code>groupList</code> 是 Device 侧张量，Host 侧 tiling 不知道每组的 M</td>
+<td>§1.2、§4.3</td>
+</tr>
+<tr>
+<td>L2 cache 优化</td>
+<td>对角线分核策略、<code>SetL2CacheHint(CACHE_MODE_DISABLE)</code></td>
+<td>§5.2、§5.3</td>
+</tr>
+<tr>
+<td>MoE &#x2F; 大模型推理</td>
+<td>与 <code>moe_init_routing</code>（第 04 篇）、量化版 GMM（第 09 篇）的衔接</td>
+<td>§1.4</td>
+</tr>
+</tbody></table>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>GroupedMatmul</code>（接口 <code>aclnnGroupedMatmulV5</code>，目录 <code>gmm/grouped_matmul</code>）</td>
+</tr>
+<tr>
+<td>类别</td>
+<td>分组矩阵乘（Grouped MatMul，GMM），MoE 专家计算核心</td>
+</tr>
+<tr>
+<td>数学</td>
+<td>$y_i &#x3D; x_i \times weight_i + bias_i$，$i &#x3D; 1 \ldots g$</td>
+</tr>
+<tr>
+<td>分组方式</td>
+<td><code>groupType=-1</code> 不分组（多多多）；<code>0</code> 沿 M 轴分组（本文主线）；<code>2</code> 沿 K 轴分组（反向求 weight 梯度）</td>
+</tr>
+<tr>
+<td>支持的 dtype（A2&#x2F;A3 非量化）</td>
+<td>x &#x2F; weight &#x2F; y：FLOAT16、BFLOAT16、FLOAT；bias：FLOAT16 &#x2F; FLOAT &#x2F; 空</td>
+</tr>
+<tr>
+<td>weight 格式</td>
+<td>ND 或 NZ</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>Ascend 950PR&#x2F;950DT、Atlas A2 训练&#x2F;推理、Atlas A3 训练&#x2F;推理、Atlas 推理系列；不支持 Atlas 200I&#x2F;500 A2 和 Atlas 训练系列（310P 只支持 FP16 + NZ 权重）</td>
+</tr>
+<tr>
+<td>场景</td>
+<td>非量化（纯 Cube）、伪量化 A16W8 &#x2F; A16W4 &#x2F; A8W4、全量化 A8W8 &#x2F; A4W4（后两类见第 09 篇）</td>
+</tr>
+</tbody></table>
+<p>来源：<code>README.md</code>“功能说明 &#x2F; 参数说明 &#x2F; 约束说明”，<code>docs/aclnnGroupedMatmulV5.md</code>“场景分类”。</p>
+<h3 id="1-2-数学定义与输入语义"><a href="#1-2-数学定义与输入语义" class="headerlink" title="1.2 数学定义与输入语义"></a>1.2 数学定义与输入语义</h3><p>GMM 计算的是一组共享 K、N 但 M 各不相同的矩阵乘：</p>
+<p>$$ y_i[m_i, n] &#x3D; x_i[m_i, k] \times w_i[k, n] + b_i[n], \quad i &#x3D; 1 \ldots g $$</p>
+<p>它与普通 <code>BatchMatMul</code> 的区别只有一点，但这一点决定了整个实现：<strong>BatchMatMul 要求每组的 M 相同（shape 是 <code>[b, m, k]</code>），而 GMM 的 $m_i$ 各不相同</strong>——有的专家分到 96 个 token，有的分到 160 个。在 <code>groupType=0</code>、单单单场景下，接口把 g 组数据紧凑地拼成三个张量：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>shape</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>x</code></td>
+<td><code>[M_total, K]</code></td>
+<td>所有组的 token 沿 M 轴<strong>首尾相接</strong>；第 i 组占 <code>[offset_i, offset_i + m_i)</code> 行</td>
+</tr>
+<tr>
+<td><code>weight</code></td>
+<td><code>[g, K, N]</code> 或 <code>[g, N, K]</code></td>
+<td>第 i 个专家的权重；不转置时是 <code>[g, K, N]</code>，转置时是 <code>[g, N, K]</code>（由 stride 判断）</td>
+</tr>
+<tr>
+<td><code>biasOptional</code></td>
+<td><code>[g, N]</code></td>
+<td>可选</td>
+</tr>
+<tr>
+<td><code>groupListOptional</code></td>
+<td><code>[g]</code>，INT64</td>
+<td><strong>描述每组的 M 怎么切</strong>，是 Device 侧张量</td>
+</tr>
+<tr>
+<td><code>out</code></td>
+<td><code>[M_total, N]</code></td>
+<td>与 x 行对齐</td>
+</tr>
+</tbody></table>
+<p><code>groupListOptional</code> 是整个算子的”灵魂参数”。它由属性 <code>groupListType</code> 决定语义（接口文档 <code>aclnnGroupedMatmulV5.md</code>“公共约束”）：</p>
+<table>
+<thead>
+<tr>
+<th><code>groupListType</code></th>
+<th>语义</th>
+<th>示例（M&#x3D;789，E&#x3D;9，专家 0&#x2F;2&#x2F;5 各处理 123&#x2F;333&#x2F;333 个 token）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><strong>cumsum（累积和）</strong>：非负单调非递减，<code>groupList[i]</code> 是前 i+1 组的 token 总数</td>
+<td><code>[123, 123, 456, 456, 456, 789, 789, 789, 789]</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td><strong>count（每组大小）</strong>：非负数列，<code>groupList[i]</code> 是第 i 组的 token 数</td>
+<td><code>[123, 0, 333, 0, 0, 333, 0, 0, 0]</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong><code>[g, 2]</code> 的 <code>[groupIdx, groupSize]</code> 对</strong>，非零组前移，适合大量专家为空的场景</td>
+<td><code>[[0,123],[2,333],[5,333],[1,0],...]</code></td>
+</tr>
+</tbody></table>
+<p>count 形式更直观（routing 算出来的就是每组多少个 token），cumsum 形式则省掉了 Device 侧的一次前缀和。两种形式在 kernel 里只差一行（见 §4.3 的 <code>GetSplitValueFromGroupList</code>）。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：<code>groupList</code> 是一个 <b>Device 侧张量</b>，不是 Host 侧属性。这意味着 <b>Host 侧 tiling 时并不知道每组的 M 是多少</b>——tiling 只能按"总 M"和"N、K"来算基本块大小，真正的分组切分要等到 kernel 跑起来、从 GM 读到 <code>groupList</code> 之后才能确定。这是 GMM 与普通 MatMul 在 tiling 上的根本差异。
+</div>
+
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>后文所有 tiling、分核、搬运的字节数都用这一组数字：</p>
+<ul>
+<li>8 个专家（<code>num_groups = g = 8</code>），每个专家分到的 token 数分别为 <strong>96, 128, 160, 128, 96, 160, 128, 128</strong>，合计 <strong>1024</strong> 个 token</li>
+<li><code>K = 1024</code>（hidden size），<code>N = 4096</code>（FFN intermediate）</li>
+<li>dtype：BF16（2 字节），带 bias，weight 不转置，<code>groupListType = 0</code>（cumsum）</li>
+</ul>
+<div style="display:flex;gap:4px;align-items:stretch;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e8f5e9;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 0</b><br>M = 96</span>
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 1</b><br>M = 128</span>
+  <span style="background:#fff3e0;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 2</b><br>M = 160</span>
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 3</b><br>M = 128</span>
+  <span style="background:#e8f5e9;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 4</b><br>M = 96</span>
+  <span style="background:#fff3e0;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 5</b><br>M = 160</span>
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 6</b><br>M = 128</span>
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;flex:0 0 96px;"><b>专家 7</b><br>M = 128</span>
+</div>
+
+<p>对应的张量与字节数：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>字节数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>x</code></td>
+<td><code>[1024, 1024]</code></td>
+<td>1024 × 1024 × 2 &#x3D; <strong>2 MB</strong></td>
+</tr>
+<tr>
+<td><code>weight</code></td>
+<td><code>[8, 1024, 4096]</code></td>
+<td>8 × 1024 × 4096 × 2 &#x3D; <strong>64 MB</strong></td>
+</tr>
+<tr>
+<td><code>bias</code></td>
+<td><code>[8, 4096]</code></td>
+<td>8 × 4096 × 2 &#x3D; <strong>64 KB</strong></td>
+</tr>
+<tr>
+<td><code>groupList</code>（cumsum）</td>
+<td><code>[8]</code> &#x3D; <code>[96, 224, 384, 512, 608, 768, 896, 1024]</code></td>
+<td>64 B</td>
+</tr>
+<tr>
+<td><code>out</code></td>
+<td><code>[1024, 4096]</code></td>
+<td>1024 × 4096 × 2 &#x3D; <strong>8 MB</strong></td>
+</tr>
+</tbody></table>
+<p>计算量：每个 token 做 K×N 次乘加，合计 1024 × 1024 × 4096 × 2 ≈ <strong>8.6 GFLOP</strong>。注意 weight 是 x 的 32 倍——GMM 是典型的”权重访存受限”算子，这也是后文 L2 cache 策略的出发点。</p>
+<h3 id="1-4-在-MoE-流水线中的位置：与第-04-篇、第-09-篇的衔接"><a href="#1-4-在-MoE-流水线中的位置：与第-04-篇、第-09-篇的衔接" class="headerlink" title="1.4 在 MoE 流水线中的位置：与第 04 篇、第 09 篇的衔接"></a>1.4 在 MoE 流水线中的位置：与第 04 篇、第 09 篇的衔接</h3><p><strong>与第 04 篇（MoE 路由）的衔接</strong>：GMM 的输入 <code>x [M_total, K]</code> 和 <code>groupList</code> 正是路由算子（<code>moe_init_routing</code> &#x2F; <code>moe_token_permute</code> 一族）的输出。路由算子先对每个 token 做 top-k，得到 <code>expertIdx</code>，然后按目标专家把 token **重排（permute）**成一个紧凑的张量——同一专家的 token 连续存放——同时输出每个专家分到的 token 数。这个”重排后的 token 张量”就是本文的 <code>x</code>，”每专家 token 数”就是 <code>groupList</code>（count 形式；如果路由算子顺手做了前缀和，就是 cumsum 形式）。换句话说，路由算子负责”把数据摆成 GMM 想要的样子”，GMM 只认 <code>[M_total, K] + groupList</code>，不关心 token 原本属于哪个位置；算完之后还需要一个逆重排（<code>moe_token_unpermute</code> &#x2F; <code>moe_finalize_routing</code>）把结果按 top-k 权重加回原位置。读第 04 篇时可以反过来核对：它的输出 shape 约束，正是本文 §1.2 的输入约束。</p>
+<p><strong>与第 09 篇（量化版本）的衔接</strong>：本文讲的是非量化主路径——x、weight 都是 BF16，kernel 是纯 Cube（<code>GROUPED_MATMUL_CUBE_ONLY</code>），Vector 核在入口处直接 <code>return</code>。当 weight 换成 INT8（A16W8 伪量化）或 x、weight 都是 INT8（A8W8 全量化）时，Host 侧会走另一套 tiling（<code>GMMSetUbDivideBlkQuant</code> &#x2F; <code>GMMSetUbDivideBlkAntiquant</code>），TilingKey 中的 <code>AIV_AIC_RATIO</code> 变成 1:1 或 1:2，kernel 变成 Cube + Vector 协同：Cube 算出 INT32 中间结果，Vector 侧做反量化、乘 scale、加 bias、再 cast 回 BF16。此时 UB 的分配（设计文档给的例子是 28 份 × 6 KB &#x3D; 168 KB）和 workspace 的使用（<code>SetWorkspscesPerTokenQuant</code>）都成为新的设计重点。本文 §2.3 的 TilingKey 编码和 §4.1 的分发树已经为那条路径留好了位置。</p>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列主路径关键文件）"><a href="#2-1-目录结构（只列主路径关键文件）" class="headerlink" title="2.1 目录结构（只列主路径关键文件）"></a>2.1 目录结构（只列主路径关键文件）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs text">gmm/grouped_matmul/<br>├── op_host/<br>│   ├── grouped_matmul_def.cpp                   # 算子定义：输入/输出/属性/dtype/格式，按 SoC 分别注册<br>│   ├── grouped_matmul_infershape.cpp            # 形状推导（1791 行，含各种 tensor 组合的检查）<br>│   ├── grouped_matmul_host_util.h               # 常量：BEST_BASEN=256、MAX_BASEM=256、SYS_WORKSPACE_SIZE 等<br>│   ├── op_tiling/grouped_matmul_tiling.h        # TilingData 结构：GMMBaseParams / GMMArray / GMMTilingData<br>│   ├── op_tiling/grouped_matmul_tiling.cpp      # Tiling 主逻辑（2139 行）：CalMMTiling / GMMSetMMTiling / RunFusionKernelTiling<br>│   └── op_api/aclnn_grouped_matmul_v5.h         # aclnn V5 两段式接口<br>├── op_kernel/<br>│   ├── grouped_matmul.cpp                       # kernel 入口：模板化 __global__ 函数，按 TilingKey 的 constexpr 分发<br>│   ├── grouped_matmul_tiling_key.h              # TilingKey 的模板参数定义（dtype / 转置 / AIV_AIC_RATIO 等）<br>│   ├── grouped_matmul.h                         # ★ 主 kernel：GMMProcess（分组+调度）与 GMMCompute（单块 MatMul）<br>│   ├── grouped_matmul_utils.h                   # GetSplitValueFromGroupList、Ceil、GetTensorAddr 等工具<br>│   ├── grouped_matmul_antiquant*.h              # 伪量化路径（第 09 篇）<br>│   ├── grouped_matmul_quant_mixcore.h           # 全量化 Cube-Vector 协同路径（第 09 篇）<br>│   └── arch35/...                               # Ascend 950 专属实现<br>├── docs/<br>│   ├── aclnnGroupedMatmulV5.md                  # 接口文档（1191 行）<br>│   └── GroupedMatmul算子设计介绍.md             # 设计文档：UB 分配、基本块分核、对角线分核<br>├── examples/test_aclnn_grouped_matmul.cpp       # 端到端调用示例<br>└── tests/ut/&#123;op_host,op_kernel&#125;/...             # UT：tiling 断言 + kernel golden 比对<br></code></pre></td></tr></table></figure>
+
+<p>整个目录约 38k 行，但主路径只有 <code>grouped_matmul_tiling.cpp</code> 的 <code>RunFusionKernelTiling</code> 一条链、<code>grouped_matmul.h</code> 一个头文件。其余是量化、950、各种 tensor 组合的变体。</p>
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码 examples/test_aclnn_grouped_matmul.cpp&quot;] --&gt; B[&quot;aclnnGroupedMatmulV5GetWorkspaceSize&quot;]
+    B --&gt; C[&quot;op_host/op_api 校验 dtype/shape 组合&quot;]
+    C --&gt; D[&quot;Infershape: out = x 的 M 行 × weight 的 N 列&quot;]
+    D --&gt; E[&quot;TilingPrepare: 读取平台 aicNum / L0A / L0B / L0C / L1 / UB&quot;]
+    E --&gt; F[&quot;RunFusionKernelTiling&quot;]
+    F --&gt; F1[&quot;Init: 解析 groupType / 转置 / groupListType, 填 mList/kList/nList&quot;]
+    F1 --&gt; F2[&quot;CalMMTiling: baseN=256, baseK 由 L0B 反推, baseM 由 L0A/L0C 反推&quot;]
+    F2 --&gt; F3[&quot;GMMSetMMTiling: MultiCoreMatmulTiling.GetTiling + stepKa/stepKb 由 L1 反推&quot;]
+    F3 --&gt; F4[&quot;GMMSetTplTilingKey + SetBlockDim(usedCoreNum)&quot;]
+    F4 --&gt; G[&quot;框架: SetBlockDim 启动 24 个 AIC, TilingData 随参数下发&quot;]
+    G --&gt; H[&quot;op_kernel/grouped_matmul.cpp: 模板入口&quot;]
+    H --&gt; I[&quot;GMM_CUBE_IMP: AIV 直接 return, mm.Init&quot;]
+    I --&gt; J[&quot;GMMProcess.Init / Process&quot;]
+    J --&gt; K[&quot;GMMCompute.MMCompute: 每个基本块一次 IterateAll&quot;]
+    K --&gt; L[&quot;AI Core: GM → L1 → L0A/L0B → L0C → GM&quot;]
+</code></pre>
+
+<p>与第 01 篇 RoPE 相比，链路的骨架一样（aclnn → tiling → kernel），但有两处不同：① TilingKey 不是手写的 <code>TILING_KEY_IS(1011)</code> 整数，而是 <code>ASCENDC_TPL_*</code> 宏生成的<strong>模板参数</strong>（见 §2.3）；② kernel 内部多了一层 <code>GMMProcess → GMMCompute</code> 的分工：前者管”哪个核做哪一块”，后者管”一块怎么算”。</p>
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><strong>TilingData</strong> 定义在 <code>op_host/op_tiling/grouped_matmul_tiling.h</code>，由三段组成：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.h</span><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(GMMBaseParams)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, groupNum);      <span class="hljs-comment">// 专家数 g</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, coreNum);       <span class="hljs-comment">// 实际使用的 Cube 核数</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, activeType);    <span class="hljs-comment">// 激活函数类型（非量化恒为 0）</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, ubBaseK);       <span class="hljs-comment">// Vector 侧 UB 分块（量化路径用）</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, ubBaseN);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, singleWeight);  <span class="hljs-comment">// 1 = weight 是单 tensor（[g,K,N]），0 = 多 tensor</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, singleX);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, singleY);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int32_t</span>, groupType);      <span class="hljs-comment">// -1 / 0 / 2</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, singleN);       <span class="hljs-comment">// 非顺序写时的 singleN，默认 0</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, groupListType); <span class="hljs-comment">// 0 cumsum / 1 count / 2 sparse</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, m);             <span class="hljs-comment">// 总 M</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, hasBias);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint64_t</span>, workspaceSize);<br><span class="hljs-comment">// ... 省略 A8W4 MSD 专用字段 ...</span><br>END_TILING_DATA_DEF;<br><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(GMMArray)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">int32_t</span>, <span class="hljs-number">128</span>, mList); <span class="hljs-comment">// 128 = MAX_TENSOR_CONT</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">int32_t</span>, <span class="hljs-number">128</span>, kList);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_ARR</span>(<span class="hljs-type">int32_t</span>, <span class="hljs-number">128</span>, nList);<br>END_TILING_DATA_DEF;<br><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(GMMTilingData)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(GMMBaseParams, gmmBaseParams);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(GMMArray, gmmArray);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(TCubeTiling, mmTilingData);   <span class="hljs-comment">// MatMul 高阶 API 的 tiling</span><br>END_TILING_DATA_DEF;<br></code></pre></td></tr></table></figure>
+
+<p>三个部分各管一件事：<code>GMMBaseParams</code> 是 GMM 自己的调度参数；<code>GMMArray</code> 是每组 M&#x2F;K&#x2F;N 的数组（<strong>只在多 tensor 时才逐组不同</strong>，单单单场景只有 <code>kList[0]</code>、<code>nList[0]</code> 有意义，<code>mList[0]</code> 被填成 -1——每组的 M 要到 Device 侧从 groupList 读）；<code>TCubeTiling</code> 是 CANN MatMul 高阶 API 的标准 tiling 结构，<code>mm.Init(&amp;mmTilingData_, &amp;tPipe)</code> 直接消费它。</p>
+<p><strong>TilingKey</strong> 在 <code>GMMSetTplTilingKey</code> 里生成：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp</span><br><span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> tilingKey = <span class="hljs-built_in">GET_TPL_TILING_KEY</span>(<span class="hljs-built_in">GetTplDataType</span>(xDType_),<br>                                              <span class="hljs-built_in">GetTplDataType</span>(weightDtype_),<br>                                              <span class="hljs-built_in">GetTplDataType</span>(yDtype_),<br>                                              transposeX_? <span class="hljs-number">1UL</span> : <span class="hljs-number">0UL</span>,<br>                                              transposeWeight_? <span class="hljs-number">1UL</span> : <span class="hljs-number">0UL</span>,<br>                                              groupListType_,<br>                                              isStaticTilingApi,<br>                                              a8w4KernelTemplate,<br>                                              a16w8KernelTemplate,<br>                                              aivAicRatio,<br>                                              isEnableFixedAxis);<br>context-&gt;<span class="hljs-built_in">SetTilingKey</span>(tilingKey);<br></code></pre></td></tr></table></figure>
+
+<p>它把 11 个维度编码进一个整数：x &#x2F; weight &#x2F; y 三个 dtype、x &#x2F; weight 是否转置、groupListType、是否静态 tiling API、A8W4 &#x2F; A16W8 模板、<strong>AIV:AIC 配比</strong>、是否定轴。其中 <code>aivAicRatio</code> 决定了核的类型：</p>
+<table>
+<thead>
+<tr>
+<th><code>aivAicRatio</code></th>
+<th>含义</th>
+<th>触发条件（<code>GMMSetTplTilingKey</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GROUPED_MATMUL_CUBE_ONLY</code>（0）</td>
+<td>纯 Cube，<code>MIX_AIC_1_0</code></td>
+<td>非量化且 x 不转置、x 与 weight 同 dtype（FP16&#x2F;BF16&#x2F;FP32）</td>
+</tr>
+<tr>
+<td><code>GROUPED_MATMUL_AIV_AIC_RATIO_1</code>（1）</td>
+<td>1 AIV : 1 AIC，<code>MIX_AIC_1_1</code></td>
+<td>x 转置（切 K 场景）、或量化路径</td>
+</tr>
+<tr>
+<td><code>GROUPED_MATMUL_AIV_AIC_RATIO_2</code>（2）</td>
+<td>2 AIV : 1 AIC，<code>MIX_AIC_1_2</code></td>
+<td>A4W4 或伪量化性能模式</td>
+</tr>
+</tbody></table>
+<p>本文的例子（BF16，不转置）落在第一行：<strong>纯 Cube</strong>。Device 侧对应 <code>op_kernel/grouped_matmul_tiling_key.h</code> 里的 <code>SET_GMM_NO_QUANT_TPL_ARGS(ASCENDC_TPL_MIX_AIC_1_0, GMM_TPL_BF16, 0, 0, GROUPED_MATMUL_CUBE_ONLY)</code>，编译器会为这组模板参数实例化一个独立的 kernel。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（grouped-matmul-def-cpp-节选）"><a href="#3-1-算子定义（grouped-matmul-def-cpp-节选）" class="headerlink" title="3.1 算子定义（grouped_matmul_def.cpp 节选）"></a>3.1 算子定义（<code>grouped_matmul_def.cpp</code> 节选）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/grouped_matmul_def.cpp</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;x&quot;</span>)<br>    .<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT8, <span class="hljs-comment">/* ... 按场景逐组注册 ... */</span>&#125;)<br>    .<span class="hljs-built_in">Format</span>(&#123;ge::FORMAT_ND, <span class="hljs-comment">/* ... */</span>&#125;)<br>    <span class="hljs-comment">/* ... */</span>;<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;weight&quot;</span>)<br>    .<span class="hljs-built_in">ParamType</span>(REQUIRED)<br>    .<span class="hljs-built_in">DataType</span>(&#123;ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT8, <span class="hljs-comment">/* ... */</span>&#125;)<br>    .<span class="hljs-built_in">Format</span>(&#123;ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_NZ, <span class="hljs-comment">/* ... */</span>&#125;)<br>    <span class="hljs-comment">/* ... */</span>;<br><span class="hljs-comment">// ... biasOptional / scaleOptional / groupListOptional / ... / out ...</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;splitItem&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">Int</span>(<span class="hljs-number">3</span>);      <span class="hljs-comment">// 0/1 输出多 tensor；2/3 输出单 tensor</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;groupType&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);      <span class="hljs-comment">// -1 / 0 / 2</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;groupListType&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);  <span class="hljs-comment">// 0 cumsum / 1 count / 2 sparse</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;actType&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br></code></pre></td></tr></table></figure>
+
+<p><code>splitItem</code> 与 <code>groupType</code> 的组合决定了 x &#x2F; weight &#x2F; y 是”单”还是”多”：<code>splitItem=3</code> 表示 y 是单 tensor，<code>groupType=0</code> 下 weight 第 0 维就是 g。<code>groupListOptional</code> 在 def 层只是 <code>DT_INT64</code> 的一维张量，它的语义完全由 <code>groupListType</code> 解释。</p>
+<h3 id="3-2-Tiling-模板划分表"><a href="#3-2-Tiling-模板划分表" class="headerlink" title="3.2 Tiling 模板划分表"></a>3.2 Tiling 模板划分表</h3><p>GMM 没有用 RoPE 那种 <code>REGISTER_OPS_TILING_TEMPLATE</code> 注册表，而是一个 <code>GMMTiling</code> 类内部分流。按本文的维度梳理：</p>
+<table>
+<thead>
+<tr>
+<th>触发条件</th>
+<th>Host 入口</th>
+<th>Device 模板（<code>aivAicRatio</code>）</th>
+<th>kernel 实现类</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>非量化，x 不转置，FP16&#x2F;BF16&#x2F;FP32</td>
+<td><code>RunFusionKernelTiling</code> → <code>CalMMTiling</code></td>
+<td><code>CUBE_ONLY</code>（MIX_AIC_1_0）</td>
+<td><code>GMMProcess</code> + <code>GMMCompute</code>（<strong>本文</strong>）</td>
+</tr>
+<tr>
+<td>非量化，weight 转置</td>
+<td>同上，<code>transposeWeight_=true</code></td>
+<td><code>CUBE_ONLY</code></td>
+<td>同上，<code>mm.SetTensorB(…, true)</code></td>
+</tr>
+<tr>
+<td>非量化，x 转置（切 K，反向）</td>
+<td>同上，<code>groupType=2</code></td>
+<td><code>AIV_AIC_RATIO_1</code></td>
+<td><code>GMMProcess</code> + <code>EmptyTensorCompute</code>（AIV 侧清零）</td>
+</tr>
+<tr>
+<td>A16W8 伪量化（weight INT8）</td>
+<td><code>RunFusionKernelTiling</code> + <code>GMMSetUbDivideBlkAntiquant</code></td>
+<td><code>AIV_AIC_RATIO_1</code></td>
+<td><code>GMMAntiquantComputeNorm</code>（第 09 篇）</td>
+</tr>
+<tr>
+<td>A8W8 全量化</td>
+<td>同上 + <code>GMMSetUbDivideBlkQuant</code>，<code>FindBestSingleN</code></td>
+<td><code>CUBE_ONLY</code> 或 <code>RATIO_1/2</code></td>
+<td><code>GMMQuantMixCoreCompute</code> &#x2F; <code>GMM_CUBE_IMP</code>（第 09 篇）</td>
+</tr>
+<tr>
+<td>A8W4 autotiling</td>
+<td><code>A8W4Tiling</code>（独立入口）</td>
+<td>—</td>
+<td><code>GMMA4W8AutotilingCompute</code>（第 09 篇）</td>
+</tr>
+<tr>
+<td>Ascend 950</td>
+<td><code>op_tiling/arch35/*</code></td>
+<td>—</td>
+<td><code>op_kernel/arch35/*</code>（本文不讲）</td>
+</tr>
+</tbody></table>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p><strong>第一步：解析 shape</strong>（<code>SplitMSingleXSingleWeightSingleY</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp</span><br><span class="hljs-function">ge::graphStatus <span class="hljs-title">GMMTiling::SplitMSingleXSingleWeightSingleY</span><span class="hljs-params">(<span class="hljs-type">const</span> gert::Shape &amp;xShape, <span class="hljs-type">const</span> gert::Shape &amp;wShape)</span> </span>&#123;<br>  groupNum_ = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(wShape.<span class="hljs-built_in">GetDim</span>(<span class="hljs-number">0</span>));           <span class="hljs-comment">// g = weight.shape[0]</span><br>  <span class="hljs-type">int64_t</span> m = <span class="hljs-built_in">GMMGetBS</span>(xShape);                                  <span class="hljs-comment">// 总 M = x.shape[0]</span><br>  <span class="hljs-type">int64_t</span> k = xShape.<span class="hljs-built_in">GetDim</span>(xKDim_);                             <span class="hljs-comment">// K = x.shape[-1]</span><br>  <span class="hljs-type">int64_t</span> n = wShape.<span class="hljs-built_in">GetDim</span>(weightNDim_) * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(nzFactor_);  <span class="hljs-comment">// N</span><br>  kList_[<span class="hljs-number">0</span>] = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(k);  <span class="hljs-comment">// if split M axis, the K axis values of x tensorList are all the same.</span><br>  nList_[<span class="hljs-number">0</span>] = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(n);<br>  mList_[<span class="hljs-number">0</span>] = <span class="hljs-number">-1</span>;                                                <span class="hljs-comment">// 每组 M 由 Device 侧 groupList 决定</span><br>  maxM_ = m;  maxK_ = k;  maxN_ = n;<br>  totalM_ = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(m);<br>  <span class="hljs-comment">// ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>代入：<code>groupNum=8</code>，<code>m=1024</code>，<code>k=1024</code>，<code>n=4096</code>。</p>
+<p><strong>第二步：算 baseN &#x2F; baseK &#x2F; baseM</strong>（<code>CalMMTiling</code>）。平台参数取 UT 里 mock 的 A3 值（<code>tests/ut/op_host/test_grouped_matmu_tiling.cpp</code>）：<code>aicNum=24</code>，<code>L0A=L0B=64 KB</code>，<code>L0C=128 KB</code>，<code>L1=512 KB</code>，<code>UB=192 KB</code>。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp（CalMMTiling，非量化分支）</span><br>baseN_ = BEST_BASEN;                                    <span class="hljs-comment">// 256</span><br><span class="hljs-comment">// according to the double buffer enabled L0B, compute baseK</span><br>baseK_ = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;((compileInfoPtr-&gt;l0BSize / DOUBLE_BUFFER_L0A_L0B) /<br>                             (<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(baseN_) * mmDataTypeSize_));<br>baseK_ = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(<span class="hljs-built_in">SixteenAlign</span>(<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(baseK_)));<br><span class="hljs-comment">// according to the double buffer enabled L0A/L0C, compute baseM(cube)</span><br><span class="hljs-type">uint32_t</span> maxBaseM = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(compileInfoPtr-&gt;l0CSize /<br>                                          (<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(baseN_) * FP32_DATATYPE_SIZE));<br>baseM_ = std::<span class="hljs-built_in">min</span>&lt;<span class="hljs-type">uint32_t</span>&gt;((compileInfoPtr-&gt;l0ASize / DOUBLE_BUFFER_L0A_L0B) /<br>                           (<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(baseK_) * mmDataTypeSize_), maxBaseM);<br>baseM_ = baseM_ &gt; maxM_ ? <span class="hljs-built_in">SixteenAlign</span>(maxM_, <span class="hljs-literal">true</span>) : <span class="hljs-built_in">SixteenAlign</span>(<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(baseM_));<br><span class="hljs-keyword">if</span> (baseM_ &gt; MAX_BASEM) &#123; baseM_ = MAX_BASEM; &#125;         <span class="hljs-comment">// 256</span><br></code></pre></td></tr></table></figure>
+
+<p>代入（BF16 占 2 字节，<code>mmDataTypeSize_ = 2</code>；<code>DOUBLE_BUFFER_L0A_L0B = 2</code>；<code>FP32_DATATYPE_SIZE = 4</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+<th>约束来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>baseN</td>
+<td><code>BEST_BASEN</code></td>
+<td><strong>256</strong></td>
+<td>常量</td>
+</tr>
+<tr>
+<td>baseK</td>
+<td><code>(64 KB / 2) ÷ (256 × 2)</code> &#x3D; 32768 ÷ 512</td>
+<td><strong>64</strong></td>
+<td>L0B 开双缓冲后放 baseN × baseK 的 B 分片</td>
+</tr>
+<tr>
+<td>maxBaseM</td>
+<td><code>128 KB ÷ (256 × 4)</code> &#x3D; 131072 ÷ 1024</td>
+<td>128</td>
+<td>L0C 放 baseM × baseN 的 FP32 结果（L0C 不开双缓冲）</td>
+</tr>
+<tr>
+<td>baseM</td>
+<td><code>min((64 KB / 2) ÷ (64 × 2), 128)</code> &#x3D; min(256, 128)</td>
+<td><strong>128</strong></td>
+<td>L0A 开双缓冲 vs L0C 容量，取小</td>
+</tr>
+</tbody></table>
+<p>所以本文例子的基本块是 <strong>baseM&#x3D;128 × baseN&#x3D;256 × baseK&#x3D;64</strong>。它的物理含义：Cube 一次从 L0A 取 128×64 的 A 分片、从 L0B 取 256×64 的 B 分片，在 L0C 里累加出一个 128×256 的 FP32 结果，沿 K 轴循环 K&#x2F;baseK &#x3D; 1024&#x2F;64 &#x3D; <strong>16 次</strong>。</p>
+<p><strong>第三步：算 L1 的 stepKa &#x2F; stepKb</strong>（<code>CalcStepKaKb</code>）。L1 要同时放 A 和 B 的双缓冲，先扣掉 bias：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp（CalcStepKaKb）</span><br><span class="hljs-type">uint64_t</span> availableL1Size = compileInfoPtr-&gt;l1Size;                     <span class="hljs-comment">// 512 KB</span><br><span class="hljs-keyword">if</span> (hasBias_) &#123;<br>  availableL1Size -= <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(baseN_) * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(<span class="hljs-number">4</span>);  <span class="hljs-comment">// bias 占 baseN × 4B</span><br>&#125;<br><span class="hljs-type">uint64_t</span> l1ASize = baseM_ &gt; baseN_ ? L1_PARTA_SIZE : availableL1Size - L1_PARTA_SIZE;  <span class="hljs-comment">// L1_PARTA_SIZE = 256 KB</span><br><span class="hljs-type">uint64_t</span> l1BSize = availableL1Size - l1ASize;<br>mmStepKa = (l1ASize / <span class="hljs-number">2UL</span>) / (<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(baseM_) * baseK_ * mmDataTypeSize_);<br>mmStepKb = (l1BSize / <span class="hljs-number">2UL</span>) / (<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(baseN_) * baseK_ * mmDataTypeSize_);<br><span class="hljs-comment">// ... 把 stepKa 和 stepKb 对齐成倍数关系 ...</span><br><span class="hljs-keyword">if</span> (mmStepKa &gt; mmStepKb) &#123; mmStepKa = mmStepKa / mmStepKb * mmStepKb; &#125;<br><span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (mmStepKa &lt; mmStepKb) &#123; mmStepKb = mmStepKb / mmStepKa * mmStepKa; &#125;<br></code></pre></td></tr></table></figure>
+
+<p>代入：<code>availableL1 = 524288 − 256×4 = 523264</code>；<code>baseM(128) ≤ baseN(256)</code> → <code>l1B = 262144</code>，<code>l1A = 261120</code>。<br><code>stepKa = 130560 ÷ (128×64×2) = 130560 ÷ 16384 = 7</code>；<code>stepKb = 131072 ÷ (256×64×2) = 4</code>；7 &gt; 4 → <code>stepKa = 7/4×4 = 4</code>。于是 <strong>stepKa &#x3D; stepKb &#x3D; 4</strong>：L1 一次装 4 个 K 步的 A 和 B，<code>depthA1 = depthB1 = 4 × 2 = 8</code>（双缓冲）。K 轴 16 步被切成 16&#x2F;4 &#x3D; <strong>4 次 L1 搬运</strong>。</p>
+<p><strong>第四步：每组切几块</strong>。<code>singleM = baseM = 128</code>，<code>singleN = baseN = 256</code>（非量化下 <code>gmmBaseParams.singleN = 0</code>，kernel 退回 baseN）：</p>
+<table>
+<thead>
+<tr>
+<th>专家 i</th>
+<th>$m_i$</th>
+<th>blockDimM &#x3D; ⌈m_i &#x2F; 128⌉</th>
+<th>blockDimN &#x3D; ⌈4096 &#x2F; 256⌉</th>
+<th>基本块数</th>
+<th>M 尾块行数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>96</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td><strong>96</strong>（整块都是尾块）</td>
+</tr>
+<tr>
+<td>1</td>
+<td>128</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td>128（无尾块）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>160</td>
+<td>2</td>
+<td>16</td>
+<td>32</td>
+<td><strong>32</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>128</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td>128</td>
+</tr>
+<tr>
+<td>4</td>
+<td>96</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td><strong>96</strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td>160</td>
+<td>2</td>
+<td>16</td>
+<td>32</td>
+<td><strong>32</strong></td>
+</tr>
+<tr>
+<td>6</td>
+<td>128</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td>128</td>
+</tr>
+<tr>
+<td>7</td>
+<td>128</td>
+<td>1</td>
+<td>16</td>
+<td>16</td>
+<td>128</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td>1024</td>
+<td>10</td>
+<td>—</td>
+<td><strong>160</strong></td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>把这张表”画”出来——每一行是一个专家，每个色块是一个 128 行 × 256 列的基本块，斜纹块是尾块（行数不足 128）：</p>
+<div style="display:flex;flex-direction:column;gap:3px;margin:8px 0;font-size:13px;">
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 0</span><span style="background:repeating-linear-gradient(45deg,#c8e6c9,#c8e6c9 6px,#a5d6a7 6px,#a5d6a7 12px);padding:4px 8px;border-radius:3px;">96 行（尾块）× 16 块</span><span style="color:#2e7d32;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 1</span><span style="background:#bbdefb;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="color:#1565c0;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 2</span><span style="background:#ffe0b2;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="background:repeating-linear-gradient(45deg,#ffe0b2,#ffe0b2 6px,#ffcc80 6px,#ffcc80 12px);padding:4px 8px;border-radius:3px;">32 行（尾块）× 16 块</span><span style="color:#e65100;">32 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 3</span><span style="background:#bbdefb;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="color:#1565c0;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 4</span><span style="background:repeating-linear-gradient(45deg,#c8e6c9,#c8e6c9 6px,#a5d6a7 6px,#a5d6a7 12px);padding:4px 8px;border-radius:3px;">96 行（尾块）× 16 块</span><span style="color:#2e7d32;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 5</span><span style="background:#ffe0b2;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="background:repeating-linear-gradient(45deg,#ffe0b2,#ffe0b2 6px,#ffcc80 6px,#ffcc80 12px);padding:4px 8px;border-radius:3px;">32 行（尾块）× 16 块</span><span style="color:#e65100;">32 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 6</span><span style="background:#bbdefb;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="color:#1565c0;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;"><span style="width:52px;color:#555;">专家 7</span><span style="background:#bbdefb;padding:4px 8px;border-radius:3px;">128 行 × 16 块</span><span style="color:#1565c0;">16 块</span></div>
+  <div style="display:flex;align-items:center;gap:4px;border-top:1px solid #ccc;padding-top:4px;margin-top:2px;"><span style="width:52px;color:#333;"><b>合计</b></span><span style="color:#333;">8 个专家的 160 个块首尾相接，24 个核按 <code>curBlock += 24</code> 轮询</span><span style="background:#333;color:#fff;padding:2px 8px;border-radius:3px;"><b>160 块</b></span></div>
+</div>
+
+<p>图中可以看到两件事：① 专家 0 &#x2F; 4 的 96 行不够一个 baseM，整块都是尾块；② 专家 2 &#x2F; 5 的 160 行比 128 多出 32 行，这 32 行单独占一个块——它们的 L0C 占用与 128 行整块相同，但有用计算只有 1&#x2F;4。</p>
+<p>160 个基本块分给 24 个 Cube 核：160 &#x3D; 24 × 6 + 16，所以 <strong>16 个核各做 7 块、8 个核各做 6 块</strong>。注意”尾块”并不小多少——专家 2 的 160 行被切成 128 + 32，那个 32 行的块仍要占用一个完整的 128×256 L0C 空间，这是下一节负载均衡要解决的问题。</p>
+<p><strong>第五步：收尾</strong>（<code>RunFusionKernelTiling</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp（RunFusionKernelTiling）</span><br>tilingData.mmTilingData.<span class="hljs-built_in">set_usedCoreNum</span>(usedCoreNum_);  <span class="hljs-comment">// usedCoreNum is ai_core num</span><br>tilingData.gmmBaseParams.<span class="hljs-built_in">set_coreNum</span>(usedCoreNum_);     <span class="hljs-comment">// ai cube number</span><br><span class="hljs-built_in">GMMSetTplTilingKey</span>(context);<br>tilingData.<span class="hljs-built_in">SaveToBuffer</span>(context-&gt;<span class="hljs-built_in">GetRawTilingData</span>()-&gt;<span class="hljs-built_in">GetData</span>(), context-&gt;<span class="hljs-built_in">GetRawTilingData</span>()-&gt;<span class="hljs-built_in">GetCapacity</span>());<br>context-&gt;<span class="hljs-built_in">SetBlockDim</span>(usedCoreNum_);  <span class="hljs-comment">// block dim is the number of aicube</span><br></code></pre></td></tr></table></figure>
+
+<p><code>usedCoreNum_ = aicNum = 24</code>（非量化路径不调整核数），<code>SetBlockDim(24)</code>。</p>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/op_tiling/grouped_matmul_tiling.cpp（DivideUbAndSetWorkspace）</span><br><span class="hljs-type">size_t</span>* workspaces = context-&gt;<span class="hljs-built_in">GetWorkspaceSizes</span>(<span class="hljs-number">1</span>);<br>workspaces[<span class="hljs-number">0</span>] = SYS_WORKSPACE_SIZE;  <span class="hljs-comment">// default size, 16 MB</span><br><span class="hljs-keyword">if</span> (weightDtype_ != ge::DT_INT8 &amp;&amp; weightDtype_ != ge::DT_INT4) &#123;<br>  <span class="hljs-keyword">return</span> ge::GRAPH_SUCCESS;          <span class="hljs-comment">// 非量化：只有系统 workspace，不申请用户 workspace</span><br>&#125;<br><span class="hljs-comment">// ... 量化路径：反量化的 weight 搬运区 / per-token scale 等 ...</span><br></code></pre></td></tr></table></figure>
+
+<p>非量化路径的 workspace 就是 <code>SYS_WORKSPACE_SIZE = 16 MB</code> 的系统预留，<strong>用户 workspace 为 0</strong>——因为 A、B、C 都直接在 GM 和 L1&#x2F;L0 之间搬运，不需要中间落盘。量化路径则不同：A8W8 会为 <code>FixedAxisMove</code>（定轴搬运）申请 <code>maxM × maxN × 4</code> 字节，per-token 量化会为 scale 广播申请额外空间（<code>SetWorkspscesPerTokenQuant</code>）。这些留给第 09 篇。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><p><code>op_kernel/grouped_matmul.cpp</code> 的入口是一个模板化的 <code>__global__</code> 函数，模板参数就是 §2.3 编码进 TilingKey 的那 11 个维度。非量化路径的分发树：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.cpp（NO_QUANT 分支，节选）</span><br><span class="hljs-meta">#<span class="hljs-keyword">elif</span> defined(GMM_FLOAT)</span><br>    <span class="hljs-comment">// NO_QUANT</span><br>    <span class="hljs-keyword">if</span> (GROUP_LIST_TYPE != GROUPED_MATMUL_GROUP_LIST_TYPE_SPARSEM &amp;&amp;<br>        IS_STATIC_TILING_API == <span class="hljs-number">0</span> &amp;&amp;<br>        A8W4_KERNEL_TEMPLATE == GROUPED_MATMUL_A8W4_KERNEL_TEMPLATE_NONE) &#123;<br>            <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(TRANS_A == <span class="hljs-number">0</span> &amp;&amp; TRANS_B == <span class="hljs-number">0</span> &amp;&amp; AIV_AIC_RATIO == GROUPED_MATMUL_CUBE_ONLY)</span> </span>&#123;<br>                    <span class="hljs-built_in">GMM_CUBE_IMP</span>(GMMProcess, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, matmulCFGUnitFlag);<br>            &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> <span class="hljs-keyword">constexpr</span> (TRANS_A == <span class="hljs-number">0</span> &amp;&amp; TRANS_B == <span class="hljs-number">1</span> &amp;&amp; AIV_AIC_RATIO == GROUPED_MATMUL_CUBE_ONLY) &#123;<br>                    <span class="hljs-built_in">GMM_CUBE_IMP</span>(GMMProcess, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">false</span>, matmulCFGUnitFlag);<br>            &#125; <span class="hljs-comment">// ... TRANS_A == 1 走 MIX_AIC_1_1，AIV 侧 EmptyTensorCompute 清零 ...</span><br>    &#125;<br><span class="hljs-meta">#<span class="hljs-keyword">endif</span></span><br></code></pre></td></tr></table></figure>
+
+<p><code>GMM_CUBE_IMP</code> 宏把”构造 MatMul 对象 → 绑定 tiling → 构造计算类和调度类 → 执行”串起来：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.cpp</span><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> GMM_CUBE_IMP(processClass, transA, transB, sync, cfg)                                     \</span><br><span class="hljs-meta">    do &#123;                                                                                           \</span><br><span class="hljs-meta">        <span class="hljs-keyword">if</span> ASCEND_IS_AIV &#123;                                                                         \</span><br><span class="hljs-meta">            return;                                                                                \</span><br><span class="hljs-meta">        &#125;                                                                                          \</span><br><span class="hljs-meta">        using matmulType = MMImplType&lt;xType&lt;transA&gt;, weightType&lt;transB&gt;, yType, biasType, cfg&gt;;    \</span><br><span class="hljs-meta">        matmulType::MT mm;                                                                         \</span><br><span class="hljs-meta">        GET_TILING_DATA_MEMBER(GMMTilingData, gmmBaseParams, gmmBaseParams_, tiling);              \</span><br><span class="hljs-meta">        GET_TILING_DATA_MEMBER(GMMTilingData, mmTilingData, mmTilingData_, tiling);                \</span><br><span class="hljs-meta">        GET_TILING_DATA_MEMBER_ADDR(GMMTilingData, gmmArray, gmmArrayAddr_, tiling);               \</span><br><span class="hljs-meta">        mm.SetSubBlockIdx(0);                                                                      \</span><br><span class="hljs-meta">        mm.Init(&amp;mmTilingData_, &amp;tPipe);                                                           \</span><br><span class="hljs-meta">        GMMCompute&lt;matmulType, sync&gt; computeOp(mm);                                                \</span><br><span class="hljs-meta">        computeOp.Init(x, weight, bias, <span class="hljs-comment">/* scale, offset, antiquant..., */</span> groupList, perTokenScale, \</span><br><span class="hljs-meta">                       y, user1,  &amp;gmmBaseParams_, &amp;mmTilingData_, &amp;tPipe);                        \</span><br><span class="hljs-meta">        processClass&lt;decltype(computeOp)&gt; op(computeOp);                                           \</span><br><span class="hljs-meta">        op.Init(&amp;gmmBaseParams_, &amp;mmTilingData_, gmmArrayAddr_, groupList, tiling);                \</span><br><span class="hljs-meta">        op.Process();                                                                              \</span><br><span class="hljs-meta">    &#125; while (0)</span><br></code></pre></td></tr></table></figure>
+
+<p>三个细节：① <code>if ASCEND_IS_AIV &#123; return; &#125;</code>——纯 Cube 任务，向量核进来就退出；② <code>GET_TILING_DATA_MEMBER</code> 只拷贝 <code>gmmBaseParams</code> 和 <code>mmTilingData</code> 两个小结构体到栈上，<code>gmmArray</code>（3×128×4 &#x3D; 1.5 KB）只取地址 <code>GET_TILING_DATA_MEMBER_ADDR</code>，避免占栈空间（设计文档 §3.1 特意说明了这一点）；③ <code>GMMCompute</code> 持有 <code>mm</code> 的引用，<code>GMMProcess</code> 持有 <code>GMMCompute</code> 的引用——<strong>计算在下层，调度在上层</strong>。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><pre><code class=" mermaid">flowchart LR
+    subgraph GM
+        X[&quot;x GM: 1024 × 1024 × BF16, 2 MB&quot;]
+        W[&quot;weight GM: 8 × 1024 × 4096 × BF16, 64 MB&quot;]
+        B[&quot;bias GM: 8 × 4096 × BF16&quot;]
+        GL[&quot;groupList GM: 8 × INT64, cumsum&quot;]
+        Y[&quot;out GM: 1024 × 4096 × BF16, 8 MB&quot;]
+    end
+    subgraph Core[&quot;一个 Cube 核处理一个基本块 (mIdx, nIdx)&quot;]
+        direction TB
+        R[&quot;GMMProcess: 读 groupList 得 m_i, 算出本块的 xOffset / wOffset / outOffset&quot;]
+        R --&gt; L1[&quot;L1 (512 KB): A 分片 128×64×2B × db, B 分片 256×64×2B × db, 每次 stepK=4 步&quot;]
+        L1 --&gt; L0A[&quot;L0A 64 KB: 128 × 64 × 2B × db = 32 KB&quot;]
+        L1 --&gt; L0B[&quot;L0B 64 KB: 256 × 64 × 2B × db = 64 KB&quot;]
+        L0A --&gt; L0C[&quot;L0C 128 KB: 128 × 256 × FP32 = 128 KB, 沿 K 累加 16 次&quot;]
+        L0B --&gt; L0C
+        B --&gt; L0C
+        L0C --&gt; Y
+    end
+    X --&gt; L1
+    W --&gt; L1
+    GL --&gt; R
+</code></pre>
+
+<p>数据路径是标准 Cube MatMul：GM → L1（按 stepKa&#x2F;stepKb 分批，双缓冲）→ L0A&#x2F;L0B（按 baseM×baseK &#x2F; baseN×baseK，双缓冲）→ L0C（FP32 累加 + bias）→ GM。GMM 特有的只有最上面那一层：<strong>先用 groupList 把全局 blockIdx 翻译成”第几组、第几个 M 块、第几个 N 块”，再据此设置 x &#x2F; weight &#x2F; out 的 GM 偏移</strong>。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><p><strong>步骤 ①：从 groupList 读出每组的 M，并把所有组的基本块串成一条序列</strong>（<code>GMMProcess::Process</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.h</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> ComputeType&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMProcess&lt;ComputeType&gt;::<span class="hljs-built_in">Process</span>() &#123;<br>    MNConfig mnConfig;<br>    <span class="hljs-keyword">if</span> (gmmBaseParams-&gt;groupType != <span class="hljs-number">-1</span>) &#123;  <span class="hljs-comment">// -1: no split</span><br>        <span class="hljs-keyword">if</span> (<span class="hljs-built_in">unlikely</span>(groupListPtr == <span class="hljs-literal">nullptr</span>)) &#123; <span class="hljs-keyword">return</span>; &#125;<br>        preOffset = <span class="hljs-number">0</span>;<br>    &#125;<br>    AscendC::<span class="hljs-built_in">WaitPreTaskEnd</span>();<br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> groupIdx = <span class="hljs-number">0</span>, count = <span class="hljs-number">0</span>; groupIdx &lt; groupNum; ++groupIdx) &#123;<br>        <span class="hljs-built_in">UpdateMnConfig</span>(mnConfig);                                                  <span class="hljs-comment">// 累加 xBaseOffset / yBaseOffset / wBaseOffset</span><br>        <span class="hljs-type">int32_t</span> splitValue = <span class="hljs-built_in">GetSplitValueFromGroupList</span>(groupIdx, preOffset, gmmBaseParams, groupListGm);<br>        <span class="hljs-built_in">SetMNConfig</span>(splitValue, groupIdx, mnConfig);                               <span class="hljs-comment">// m = splitValue, k/n 取 kList/nList</span><br>        <span class="hljs-keyword">if</span> (mnConfig.m &lt;= <span class="hljs-number">0</span> || mnConfig.k &lt;= <span class="hljs-number">0</span> || mnConfig.n &lt;= <span class="hljs-number">0</span>) &#123; <span class="hljs-keyword">continue</span>; &#125;  <span class="hljs-comment">// 该专家没有 token，跳过</span><br>        mnConfig.blockDimM = <span class="hljs-built_in">Ceil</span>(mnConfig.m, mnConfig.singleM);                   <span class="hljs-comment">// ⌈m_i / 128⌉</span><br>        mnConfig.blockDimN = <span class="hljs-built_in">Ceil</span>(mnConfig.n, mnConfig.singleN);                   <span class="hljs-comment">// ⌈4096 / 256⌉ = 16</span><br><br>        <span class="hljs-type">uint32_t</span> curCount = count + mnConfig.blockDimM * mnConfig.blockDimN;       <span class="hljs-comment">// 到本组为止的总块数</span><br>        <span class="hljs-type">uint32_t</span> curBlock = coreIdx &gt;= count ? coreIdx : coreIdx + gmmBaseParams-&gt;coreNum;<br>        <span class="hljs-type">uint32_t</span> thresholdM_dimN = thresholdBlockNum * mnConfig.blockDimN;<br><br>        <span class="hljs-keyword">while</span> (curBlock &lt; curCount) &#123;<br>            <span class="hljs-built_in">MNBlockIdxCompute</span>(mnConfig, curBlock, count, thresholdM_dimN);         <span class="hljs-comment">// 全局块号 → (mIdx, nIdx)</span><br>            computeOp.<span class="hljs-built_in">MMCompute</span>(groupIdx, mnConfig, coreIdx);                      <span class="hljs-comment">// 算一块</span><br>            computeOp.<span class="hljs-built_in">VectorCompute</span>(mnConfig);                                     <span class="hljs-comment">// 非量化：空函数</span><br>            curBlock += gmmBaseParams-&gt;coreNum;                                    <span class="hljs-comment">// 轮询：下次隔 coreNum 个块再来</span><br>        &#125;<br>        count = curCount % gmmBaseParams-&gt;coreNum;                                 <span class="hljs-comment">// ★ 跨组续接轮询</span><br>    &#125;<br>    computeOp.<span class="hljs-built_in">PostCompute</span>();<br>    AscendC::<span class="hljs-built_in">SetNextTaskStart</span>();<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>这段 30 行的循环是 GMM 的调度核心。用 §1.3 的例子逐组跟踪（coreNum &#x3D; 24，块号从 0 起全局编号）：</p>
+<table>
+<thead>
+<tr>
+<th>组</th>
+<th>$m_i$</th>
+<th>块数</th>
+<th><code>count</code>（进入时）</th>
+<th><code>curCount</code></th>
+<th>哪些核做哪些块</th>
+<th><code>count</code>（离开时）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>96</td>
+<td>16</td>
+<td>0</td>
+<td>16</td>
+<td>核 0–15 各做 1 块（块 0–15）；核 16–23 不做</td>
+<td>16 % 24 &#x3D; <strong>16</strong></td>
+</tr>
+<tr>
+<td>1</td>
+<td>128</td>
+<td>16</td>
+<td>16</td>
+<td>32</td>
+<td><code>curBlock = coreIdx ≥ 16 ? coreIdx : coreIdx + 24</code>：核 16–23 做块 16–23，核 0–7 做块 24–31；核 8–15 不做</td>
+<td>32 % 24 &#x3D; <strong>8</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td>160</td>
+<td>32</td>
+<td>8</td>
+<td>40</td>
+<td><code>curBlock = coreIdx ≥ 8 ? coreIdx : coreIdx + 24</code>：核 8–23 做块 8–23，核 0–7 做块 24–31；再加 24 后核 8–15 做块 32–39</td>
+<td>40 % 24 &#x3D; <strong>16</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td>128</td>
+<td>16</td>
+<td>16</td>
+<td>32</td>
+<td>同组 1 的模式：核 16–23 和核 0–7 各 1 块</td>
+<td>8</td>
+</tr>
+<tr>
+<td>…</td>
+<td>…</td>
+<td>…</td>
+<td>…</td>
+<td>…</td>
+<td>…</td>
+<td>…</td>
+</tr>
+</tbody></table>
+<p><code>count</code> 的作用是让轮询<strong>跨组不归零</strong>：组 0 结束时块号停在 16，组 1 就从核 16 接着发，而不是又从核 0 开始——否则每组都让同一批核先干活，小专家组会反复让后半截核空转。跟踪到 8 组结束，160 个块恰好按 7&#x2F;6 分配到 24 个核（§3.3 第四步）。</p>
+<p><code>GetSplitValueFromGroupList</code> 则解释了 cumsum 与 count 的差别：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul_utils.h</span><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">int32_t</span> <span class="hljs-title">GetSplitValueFromGroupList</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> groupIdx, <span class="hljs-type">int32_t</span> &amp;preOffset,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                     <span class="hljs-type">const</span> GMMBaseParams* __restrict &amp;gmmBaseParams,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                     <span class="hljs-type">const</span> GlobalTensor&lt;<span class="hljs-type">int64_t</span>&gt; &amp;groupListGm)</span> </span>&#123;<br>    <span class="hljs-type">int32_t</span> splitValue = <span class="hljs-number">0</span>;<br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">likely</span>(gmmBaseParams-&gt;groupType != <span class="hljs-number">-1</span>)) &#123;  <span class="hljs-comment">// -1: no  need to split</span><br>        <span class="hljs-keyword">if</span> (gmmBaseParams-&gt;groupListType == <span class="hljs-number">0</span>) &#123;<br>            <span class="hljs-type">int32_t</span> offset = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(groupListGm.<span class="hljs-built_in">GetValue</span>(groupIdx));<br>            splitValue = offset - preOffset;       <span class="hljs-comment">// cumsum：本组 M = 本组 cumsum − 上一组 cumsum</span><br>            preOffset = offset;<br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            splitValue = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(groupListGm.<span class="hljs-built_in">GetValue</span>(groupIdx));  <span class="hljs-comment">// count：直接就是 M</span><br>        &#125;<br>    &#125;<br>    <span class="hljs-keyword">return</span> splitValue;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>用例子验证：<code>groupList = [96, 224, 384, …]</code>，组 0：<code>96 − 0 = 96</code>；组 1：<code>224 − 96 = 128</code>；组 2：<code>384 − 224 = 160</code>。<code>groupListGm.GetValue</code> 是一条标量 GM 读指令，每组一次，8 组共 8 次，开销可忽略。</p>
+<p>把”分组 → 展平 → 轮询”这三步画在一起：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph X[&quot;x [1024, K] 按专家分组, 每组 M 不同&quot;]
+        direction TB
+        G0[&quot;专家 0: 96 行, blockDimM 1 乘 16 = 16 块&quot;]
+        G1[&quot;专家 1: 128 行, 1 乘 16 = 16 块&quot;]
+        G2[&quot;专家 2: 160 行, 2 乘 16 = 32 块&quot;]
+        GR[&quot;专家 3 到 7: 共 96 块&quot;]
+    end
+    subgraph Q[&quot;展平成一条全局基本块队列, 共 160 块&quot;]
+        direction LR
+        Q0[&quot;0 到 15&quot;]
+        Q1[&quot;16 到 31&quot;]
+        Q2[&quot;32 到 63&quot;]
+        Q3[&quot;64 到 159&quot;]
+    end
+    subgraph CORES[&quot;24 个 Cube 核按步长 24 轮询取块&quot;]
+        direction TB
+        C0[&quot;核 0: 组 0 取 1 块, 组 1 取 1 块, 组 2 取 1 块, 以此类推&quot;]
+        C8[&quot;核 8: 组 0 与组 1 不取, 组 2 取 2 块&quot;]
+        C16[&quot;核 16: 组 0 不取, 组 1 取 1 块&quot;]
+    end
+    X --&gt;|&quot;每块 128 行乘 256 列, 由 baseM 与 baseN 决定&quot;| Q
+    Q --&gt;|&quot;curBlock 加 coreNum, count 取 curCount 模 coreNum&quot;| CORES
+</code></pre>
+
+<p>这张图的关键是中间那一层：<strong>分组信息在进入调度之前就被”压平”了</strong>。一旦块号进入全局队列，核不再关心它属于哪个专家——<code>MNBlockIdxCompute</code> 只用 <code>curBlock - count</code> 算出组内的 (mIdx, nIdx)，再由 <code>MMCompute</code> 用 <code>groupIdx</code> 去取对应专家的 weight 和 x 偏移。专家的边界只体现在 <code>count</code> 的相位变化上。</p>
+<p><strong>步骤 ②：把全局块号翻译成 (mIdx, nIdx)</strong>（<code>MNBlockIdxCompute</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.h</span><br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">MNBlockIdxCompute</span><span class="hljs-params">(MNConfig &amp;mnConfig, <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> curBlock,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> count, <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> thresholdM_dimN)</span> </span>&#123;<br>    <span class="hljs-keyword">if</span> (mnConfig.blockDimM &lt;= thresholdDimM || thresholdDimM == <span class="hljs-number">1</span>) &#123;<br>        mnConfig.mIdx = (curBlock - count) / mnConfig.blockDimN;     <span class="hljs-comment">// 行优先：先沿 N 扫完一行再换 M</span><br>        mnConfig.nIdx = (curBlock - count) % mnConfig.blockDimN;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-comment">// ... blockDimM &gt; 5（thresholdDimM）时走&quot;对角线&quot;映射，见 §5.2 ...</span><br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>本文例子所有组的 <code>blockDimM ≤ 2 ≤ thresholdDimM(5)</code>，走的是简单的行优先映射：块号 <code>(curBlock − count)</code> 除以 16 得 M 块号、取余得 N 块号。</p>
+<p><strong>步骤 ③：算一个基本块</strong>（<code>GMMCompute::MMCompute</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.h</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> mmType, <span class="hljs-type">bool</span> sync&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> GMMCompute&lt;mmType, sync&gt;::<span class="hljs-built_in">MMCompute</span>(<span class="hljs-type">uint32_t</span> groupIdx, MNConfig&amp; mnConfig, <span class="hljs-type">uint32_t</span> coreIdx) &#123;<br>    <span class="hljs-keyword">if</span> (subBlockIdx != <span class="hljs-number">0</span>) &#123; <span class="hljs-keyword">return</span>; &#125;<br>    <span class="hljs-type">uint32_t</span> tailN = mnConfig.nIdx * mnConfig.singleN;                                   <span class="hljs-comment">// 本块在 N 轴的起点</span><br>    <span class="hljs-type">uint32_t</span> curSingleN = mnConfig.nIdx &lt; mnConfig.blockDimN - <span class="hljs-number">1</span> ? mnConfig.singleN : mnConfig.n - tailN;<br>    <span class="hljs-type">uint32_t</span> curSingleM = mnConfig.mIdx &lt; mnConfig.blockDimM - <span class="hljs-number">1</span> ? mnConfig.singleM<br>                                                                 : mnConfig.m - mnConfig.mIdx * mnConfig.singleM;  <span class="hljs-comment">// ★ 尾块：真实行数</span><br>    <span class="hljs-type">uint64_t</span> xOffset = mnConfig.mIdx * mnConfig.singleM * mnConfig.k;                    <span class="hljs-comment">// 块内第 mIdx 行块在 x 中的起点</span><br>    <span class="hljs-type">uint64_t</span> outOffset = mnConfig.mIdx * mnConfig.singleM * mnConfig.n + tailN;<br>    <span class="hljs-comment">// init global buffer</span><br>    <span class="hljs-keyword">if</span> (singleX == <span class="hljs-number">0</span>) &#123;<br>        xGm.<span class="hljs-built_in">SetGlobalBuffer</span>(<span class="hljs-built_in">GetTensorAddr</span>&lt;AT&gt;(groupIdx, xTensorPtr));<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        xGm.<span class="hljs-built_in">SetGlobalBuffer</span>(<span class="hljs-built_in">GetTensorAddr</span>&lt;AT&gt;(<span class="hljs-number">0</span>, xTensorPtr) + mnConfig.xBaseOffset);   <span class="hljs-comment">// ★ 加上前面所有组的偏移</span><br>    &#125;<br>    GlobalTensor&lt;BT&gt; weightGmLocal = <span class="hljs-built_in">SetGlobalBufferW</span>(groupIdx, tailN, mnConfig);        <span class="hljs-comment">// 第 groupIdx 个专家的权重 + tailN</span><br>    mm.<span class="hljs-built_in">SetOrgShape</span>(mnConfig.m, mnConfig.n, mnConfig.k);                                  <span class="hljs-comment">// 原始 shape（本组的 m/n/k）</span><br>    mm.<span class="hljs-built_in">SetSingleShape</span>(curSingleM, curSingleN, mnConfig.k);                               <span class="hljs-comment">// 本块真实 shape（尾块会小于 baseM）</span><br>    mm.<span class="hljs-built_in">SetTensorA</span>(xGm[xOffset], transposeX);<br>    mm.<span class="hljs-built_in">SetTensorB</span>(weightGmLocal, transposeW);<br>    <span class="hljs-built_in">SetGlobalBufferBias</span>(groupIdx, tailN, mnConfig);<br>    <span class="hljs-keyword">if</span> (singleY == <span class="hljs-number">0</span>) &#123;<br>        yGm.<span class="hljs-built_in">SetGlobalBuffer</span>(<span class="hljs-built_in">GetTensorAddr</span>&lt;CT&gt;(groupIdx, yTensorPtr));<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        yGm.<span class="hljs-built_in">SetGlobalBuffer</span>(<span class="hljs-built_in">GetTensorAddr</span>&lt;CT&gt;(<span class="hljs-number">0</span>, yTensorPtr) + mnConfig.yBaseOffset);<br>    &#125;<br>    mm.<span class="hljs-keyword">template</span> <span class="hljs-built_in">IterateAll</span>&lt;sync&gt;(yGm[outOffset], <span class="hljs-number">0</span>);                                     <span class="hljs-comment">// 一次调用完成整块的 K 循环 + 搬出</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>尾块的处理就藏在 <code>curSingleM</code> 这一行：块号等于 <code>blockDimM − 1</code> 时，真实行数是 <code>m − mIdx × singleM</code>，比如专家 2 的第二块 <code>curSingleM = 160 − 128 = 32</code>。<code>SetSingleShape(32, 256, 1024)</code> 让 MatMul 高阶 API 只搬 32 行 A、只写 32 行 C，<strong>L0C 里 128×256 的空间只用 32 行</strong>。<code>SetOrgShape</code> 和 <code>SetSingleShape</code> 分开设置是高阶 API 的要求：前者用于 tiling 校验，后者才是真正的搬运 shape。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><p>以<strong>核 8</strong> 为例，按 §4.3 的跟踪表，它在组 0 和组 1 各分到 0 块，在组 2 分到 2 块（块 8 和块 32）。看块 8（组 2，<code>mIdx = 8/16 = 0</code>，<code>nIdx = 8%16 = 8</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>组 2 的起点 <code>xBaseOffset</code></td>
+<td>(96 + 128) × 1024</td>
+<td>229,376 个元素</td>
+</tr>
+<tr>
+<td>本块 <code>xOffset</code></td>
+<td>0 × 128 × 1024 + 229,376</td>
+<td>229,376</td>
+</tr>
+<tr>
+<td>本块 x 搬运量</td>
+<td>128 行 × 1024 × 2 B</td>
+<td><strong>256 KB</strong></td>
+</tr>
+<tr>
+<td>本块 weight 起点</td>
+<td>专家 2 × (1024 × 4096) + 8 × 256 列</td>
+<td>8,388,608 + 2048</td>
+</tr>
+<tr>
+<td>本块 weight 搬运量</td>
+<td>256 列 × 1024 × 2 B</td>
+<td><strong>512 KB</strong></td>
+</tr>
+<tr>
+<td>本块 out 起点</td>
+<td>(224) × 4096 + 8 × 256</td>
+<td>919,552</td>
+</tr>
+<tr>
+<td>本块写出量</td>
+<td>128 × 256 × 2 B</td>
+<td><strong>64 KB</strong></td>
+</tr>
+<tr>
+<td>K 轴循环</td>
+<td>1024 &#x2F; baseK 64</td>
+<td>16 次 L0 累加</td>
+</tr>
+<tr>
+<td>L1 搬运次数</td>
+<td>16 &#x2F; stepK 4</td>
+<td>4 次，每次 A 128×256×2B &#x3D; 64 KB、B 256×256×2B &#x3D; 128 KB</td>
+</tr>
+</tbody></table>
+<p>块 32 是组 2 的第二行块（<code>mIdx = 1</code>，<code>nIdx = 0</code>），<code>curSingleM = 32</code>：x 只搬 32 × 1024 × 2 &#x3D; 64 KB，weight 仍要搬满 512 KB（B 不随 M 变），out 写 32 × 256 × 2 &#x3D; 16 KB。可以看到<strong>尾块的 Cube 时间几乎和整块一样长（K 循环次数相同），只是访存少了一些</strong>——这就是为什么块数而不是行数才是负载的度量单位。</p>
+<p>核 8 全程：2 块 × (256+512+64 KB) ≈ 1.6 MB 搬运；而分到 7 块的核（如核 9–15）是 7 × 832 KB ≈ 5.7 MB。24 个核的平均是 160&#x2F;24 ≈ 6.67 块，最忙与最闲相差 1 块（约 15%），这就是轮询调度能达到的均衡度。</p>
+<h3 id="4-5-内存管理与容量验证"><a href="#4-5-内存管理与容量验证" class="headerlink" title="4.5 内存管理与容量验证"></a>4.5 内存管理与容量验证</h3><table>
+<thead>
+<tr>
+<th>存储层级</th>
+<th>占用项</th>
+<th>算式</th>
+<th>大小</th>
+<th>容量</th>
+<th>是否满足</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L0A</td>
+<td>A 分片 × 双缓冲</td>
+<td>128 × 64 × 2 B × 2</td>
+<td>32 KB</td>
+<td>64 KB</td>
+<td>✓（剩 32 KB）</td>
+</tr>
+<tr>
+<td>L0B</td>
+<td>B 分片 × 双缓冲</td>
+<td>256 × 64 × 2 B × 2</td>
+<td>64 KB</td>
+<td>64 KB</td>
+<td>✓（刚好满，这就是 baseK 的约束来源）</td>
+</tr>
+<tr>
+<td>L0C</td>
+<td>结果 FP32，不开双缓冲（<code>set_dbL0C(1)</code>）</td>
+<td>128 × 256 × 4 B</td>
+<td>128 KB</td>
+<td>128 KB</td>
+<td>✓（刚好满，这就是 baseM 的约束来源）</td>
+</tr>
+<tr>
+<td>L1</td>
+<td>A：depthA1&#x3D;8 × 128 × 64 × 2 B</td>
+<td>131,072 B</td>
+<td>128 KB</td>
+<td>512 KB</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>L1</td>
+<td>B：depthB1&#x3D;8 × 256 × 64 × 2 B</td>
+<td>262,144 B</td>
+<td>256 KB</td>
+<td></td>
+<td>✓</td>
+</tr>
+<tr>
+<td>L1</td>
+<td>bias</td>
+<td>256 × 4 B</td>
+<td>1 KB</td>
+<td></td>
+<td>✓</td>
+</tr>
+<tr>
+<td>L1</td>
+<td><strong>合计</strong></td>
+<td></td>
+<td><strong>385 KB</strong></td>
+<td>512 KB</td>
+<td>✓（剩 127 KB）</td>
+</tr>
+<tr>
+<td>UB</td>
+<td>非量化不用</td>
+<td>0</td>
+<td>0</td>
+<td>192 KB</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>这张表解释了 §3.3 的三个数为什么是 128 &#x2F; 256 &#x2F; 64：<code>baseK=64</code> 让 L0B 双缓冲正好填满，<code>baseM=128</code> 让 L0C 正好填满，而 <code>stepK=4</code> 让 L1 剩余约 25% 空间——这些”刚好填满”不是巧合，而是 <code>CalMMTiling</code> 用除法反推的结果。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><h3 id="5-1-负载均衡：跨组轮询与”块”而非”行”"><a href="#5-1-负载均衡：跨组轮询与”块”而非”行”" class="headerlink" title="5.1 负载均衡：跨组轮询与”块”而非”行”"></a>5.1 负载均衡：跨组轮询与”块”而非”行”</h3><p>§4.3 已经展开了核心机制，这里总结设计意图。GMM 面对的是<strong>变长、动态</strong>的负载：每组的 M 在 Host 侧未知，有的专家甚至一个 token 都没有（<code>m ≤ 0</code> 直接 <code>continue</code>）。如果按”每组固定分几个核”的静态策略，M&#x3D;96 的组和 M&#x3D;160 的组会得到同样的核数，小组成员提前空闲。GMM 的做法是把<strong>所有组的所有基本块展平成一条全局队列</strong>，每个核按 <code>coreNum</code> 为步长轮询取块。这样：</p>
+<ol>
+<li>负载单位是”块”（baseM × baseN），每块耗时近似相等，块数均衡 ≈ 时间均衡；</li>
+<li><code>count = curCount % coreNum</code> 保证跨组时轮询相位连续，避免每组开头都从核 0 起跳；</li>
+<li>不需要 Host 侧预知每组的 M，天然支持 <code>groupList</code> 是 Device 张量。</li>
+</ol>
+<p>代价是尾块：M&#x3D;160 被切成 128 + 32，32 行的尾块和 128 行的整块耗时接近，相当于多花了一个块的时间。当 baseM 相对于 M 偏大时，这个浪费会更明显——这也是 <code>tuningConfigOptional</code> 的第一个元素（”各专家处理 token 数的预期值”）能让 tiling 选更合适 baseM 的原因。</p>
+<h3 id="5-2-对角线分核：错开-L2-访问"><a href="#5-2-对角线分核：错开-L2-访问" class="headerlink" title="5.2 对角线分核：错开 L2 访问"></a>5.2 对角线分核：错开 L2 访问</h3><p><code>MNBlockIdxCompute</code> 的 <code>else</code> 分支处理 <code>blockDimM &gt; thresholdDimM(5)</code> 的大 M 场景。设计文档（<code>docs/GroupedMatmul算子设计介绍.md</code> §3.4）解释了动机：行优先分块时，同一时刻 24 个核可能在读<strong>同一个 A 分片</strong>（同 M 块、不同 N 块），或者读 weight 的相邻列——L2 cache 的局部性反而变差。对角线策略让块号到 (mIdx, nIdx) 的映射沿”对角线”走：相邻核的 M 块号和 N 块号同时递增，使同一时刻各核访问的 A、B 区域彼此错开。<code>thresholdBlockNum = 8</code> 和 <code>thresholdDimM = 5</code> 都是注释里写明的”obtained by tests”的经验值。本文例子的 <code>blockDimM ≤ 2</code>，不会触发这条路径；只有单个专家的 M 超过 5 × 128 &#x3D; 640 行时才会用到。</p>
+<h3 id="5-3-L2-cache-提示与双缓冲"><a href="#5-3-L2-cache-提示与双缓冲" class="headerlink" title="5.3 L2 cache 提示与双缓冲"></a>5.3 L2 cache 提示与双缓冲</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/grouped_matmul.h（SetGlobalBufferW）</span><br><span class="hljs-meta">#<span class="hljs-keyword">if</span> !(defined(ASCENDC_OOM) &amp;&amp; ASCENDC_OOM == 1)</span><br>    <span class="hljs-keyword">if</span> (mnConfig.blockDimM == <span class="hljs-number">1</span>) &#123;<br>        weightGmLocal.<span class="hljs-built_in">SetL2CacheHint</span>(CacheMode::CACHE_MODE_DISABLE);<br>    &#125;<br><span class="hljs-meta">#<span class="hljs-keyword">endif</span></span><br></code></pre></td></tr></table></figure>
+
+<p>当某组只有一个 M 块（<code>blockDimM == 1</code>，本文例子中 6 个组都是），weight 的每一列只会被读<strong>一次</strong>，不会被复用——这时告诉硬件”别占 L2”，把 L2 留给 x 和 out。反过来，<code>blockDimM ≥ 2</code> 时同一列 weight 会被多个 M 块复用，默认的 cache 策略就能命中。这是一条非常”便宜”的优化：一次 <code>SetL2CacheHint</code> 调用，没有额外计算。</p>
+<p>双缓冲（double buffer）在 L0A、L0B 和 L1 三层同时开启（<code>depthA1 = stepKa × 2</code>，<code>DOUBLE_BUFFER_L0A_L0B = 2</code>），让”搬下一片”和”算当前片”重叠；L0C 则显式关闭双缓冲（<code>set_dbL0C(1)</code>），因为 128 KB 的 L0C 只够放一个 baseM × baseN 的 FP32 结果。<code>mm.IterateAll</code> 内部按这些参数自动生成流水，GMM 的 kernel 代码里看不到手写的 <code>CopyIn / Compute / CopyOut</code> 三阶段——这是使用 MatMul 高阶 API 的直接收益。另一个收益是<strong>纯 Cube 带来的核级并行</strong>：非量化路径把 AIV 全部空出来（<code>if ASCEND_IS_AIV &#123; return; &#125;</code>），24 个 AIC 各占一个 AI Core、48 个 AIV 闲置，框架可以把其他算子的 Vector 任务调度到这些空核上；量化路径则相反，Vector 核要承担反量化和 scale 乘法，所以 <code>AIV_AIC_RATIO</code> 至少是 1:1。</p>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><h3 id="6-1-aclnn-两段式接口"><a href="#6-1-aclnn-两段式接口" class="headerlink" title="6.1 aclnn 两段式接口"></a>6.1 aclnn 两段式接口</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul/docs/aclnnGroupedMatmulV5.md</span><br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnGroupedMatmulV5GetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *x, <span class="hljs-type">const</span> aclTensorList *weight, <span class="hljs-type">const</span> aclTensorList *biasOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *scaleOptional, <span class="hljs-type">const</span> aclTensorList *offsetOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *antiquantScaleOptional, <span class="hljs-type">const</span> aclTensorList *antiquantOffsetOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *perTokenScaleOptional, <span class="hljs-type">const</span> aclTensor     *groupListOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *activationInputOptional, <span class="hljs-type">const</span> aclTensorList *activationQuantScaleOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensorList *activationQuantOffsetOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span> splitItem, <span class="hljs-type">int64_t</span> groupType, <span class="hljs-type">int64_t</span> groupListType, <span class="hljs-type">int64_t</span> actType,</span></span><br><span class="hljs-params"><span class="hljs-function">    aclIntArray *tuningConfigOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    aclTensorList *out, aclTensorList *activationFeatureOutOptional, aclTensorList *dynQuantScaleOutOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">uint64_t</span> *workspaceSize, aclOpExecutor **executor)</span></span>;<br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnGroupedMatmulV5</span><span class="hljs-params">(<span class="hljs-type">void</span> *workspace, <span class="hljs-type">uint64_t</span> workspaceSize, aclOpExecutor *executor, aclrtStream stream)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p>21 个参数里，非量化场景只需要填 <code>x / weight / biasOptional / groupListOptional / splitItem / groupType / groupListType / out</code>，其余全部 <code>nullptr</code>。<code>examples/test_aclnn_grouped_matmul.cpp</code> 的核心部分：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// gmm/grouped_matmul/examples/test_aclnn_grouped_matmul.cpp（节选）</span><br>std::vector&lt;std::vector&lt;<span class="hljs-type">int64_t</span>&gt;&gt; xShape = &#123;&#123;<span class="hljs-number">512</span>, <span class="hljs-number">256</span>&#125;&#125;;<br>std::vector&lt;std::vector&lt;<span class="hljs-type">int64_t</span>&gt;&gt; weightShape = &#123;&#123;<span class="hljs-number">2</span>, <span class="hljs-number">256</span>, <span class="hljs-number">256</span>&#125;&#125;;   <span class="hljs-comment">// [g, K, N]</span><br>std::vector&lt;std::vector&lt;<span class="hljs-type">int64_t</span>&gt;&gt; biasShape = &#123;&#123;<span class="hljs-number">2</span>, <span class="hljs-number">256</span>&#125;&#125;;<br>std::vector&lt;std::vector&lt;<span class="hljs-type">int64_t</span>&gt;&gt; yShape = &#123;&#123;<span class="hljs-number">512</span>, <span class="hljs-number">256</span>&#125;&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; groupListShape = &#123;&#123;<span class="hljs-number">2</span>&#125;&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; groupListData = &#123;<span class="hljs-number">256</span>, <span class="hljs-number">512</span>&#125;;                   <span class="hljs-comment">// cumsum：两组各 256 行</span><br><span class="hljs-comment">// ...</span><br><span class="hljs-type">int64_t</span> splitItem = <span class="hljs-number">3</span>;      <span class="hljs-comment">// y 是单 tensor</span><br><span class="hljs-type">int64_t</span> groupType = <span class="hljs-number">0</span>;      <span class="hljs-comment">// M 轴分组</span><br><span class="hljs-type">int64_t</span> groupListType = <span class="hljs-number">0</span>;  <span class="hljs-comment">// cumsum</span><br><span class="hljs-type">int64_t</span> actType = <span class="hljs-number">0</span>;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; tuningConfigData = &#123;<span class="hljs-number">512</span>&#125;;<br><span class="hljs-comment">// ... CreateAclTensorList / CreateAclTensor_New&lt;int64_t&gt;(groupListData, ...) ...</span><br>ret = <span class="hljs-built_in">aclnnGroupedMatmulV5GetWorkspaceSize</span>(x, weight, bias, scale, offset, antiquantScale, antiquantOffset,<br>        perTokenScale, groupedList, activationInput, activationQuantScale, activationQuantOffset,<br>        splitItem, groupType, groupListType, actType, tuningConfig, out, activationFeatureOut,<br>        dynQuantScaleOut, &amp;workspaceSize, &amp;executor);<br>ret = <span class="hljs-built_in">aclrtMalloc</span>(&amp;workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);<br>ret = <span class="hljs-built_in">aclnnGroupedMatmulV5</span>(workspaceAddr, workspaceSize, executor, stream);<br>ret = <span class="hljs-built_in">aclrtSynchronizeStream</span>(stream);<br></code></pre></td></tr></table></figure>
+
+<p>值得注意的是 <code>groupList</code> 用 <code>CreateAclTensor_New&lt;int64_t&gt;</code> 单独创建——它是一个 <code>aclTensor</code>（不是 <code>aclTensorList</code>），dtype 必须是 <code>ACL_INT64</code>。要复现本文的例子，把 shape 改成 <code>x=&#123;&#123;1024,1024&#125;&#125;</code>、<code>weight=&#123;&#123;8,1024,4096&#125;&#125;</code>、<code>groupListData=&#123;96,224,384,512,608,768,896,1024&#125;</code> 即可。</p>
+<h3 id="6-2-UT-的组织方式"><a href="#6-2-UT-的组织方式" class="headerlink" title="6.2 UT 的组织方式"></a>6.2 UT 的组织方式</h3><table>
+<thead>
+<tr>
+<th>目录</th>
+<th>文件</th>
+<th>测什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tests/ut/op_host/</code></td>
+<td><code>test_grouped_matmu_tiling.cpp</code></td>
+<td>用 mock 的平台参数（24 AIC &#x2F; 48 AIV &#x2F; L0A&#x3D;L0B&#x3D;64 KB &#x2F; L0C&#x3D;128 KB &#x2F; L1&#x3D;512 KB &#x2F; UB&#x3D;192 KB）构造 <code>TilingContext</code>，对各种 dtype &#x2F; 转置 &#x2F; groupType 组合断言 tiling key、block dim、baseM&#x2F;baseN&#x2F;baseK、workspace</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/</code></td>
+<td><code>test_grouped_matmul_infershape.cpp</code></td>
+<td>各种单&#x2F;多 tensor 组合下的输出 shape &#x2F; dtype 推导与非法输入报错</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/op_api/</code></td>
+<td><code>test_aclnn_grouped_matmul.cpp</code></td>
+<td>aclnn 接口层参数校验</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_kernel/</code></td>
+<td><code>test_grouped_matmul.cpp</code> + <code>grouped_matmul_tiling_def.h</code></td>
+<td>用预生成的 tiling 二进制驱动 kernel，与 NumPy &#x2F; PyTorch 按 <code>y = x @ w + b</code> 逐组算出的 golden 比对</td>
+</tr>
+</tbody></table>
+<p>Host 侧 UT 的价值在于把 §3.3 的算式固化成了断言：如果有人改了 <code>BEST_BASEN</code> 或 L0 的分配策略，<code>baseM/baseN/baseK</code> 的期望值会立刻失败。Device 侧 UT 则覆盖了尾块、空组（<code>m=0</code>）、cumsum&#x2F;count 两种 groupList 形式。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：GroupedMatMul 和 BatchMatMul 的区别是什么？为什么不能直接用 BatchMatMul？</strong></p>
+<p>A：BatchMatMul 要求每组的 M 相同（shape <code>[b, m, k]</code>），而 MoE 里每个专家分到的 token 数由路由动态决定，各不相同。GMM 用一个 <code>[M_total, K]</code> 的 x 加一个 Device 侧 <code>groupList</code> 来描述”哪几行属于哪个专家”，Host 侧 tiling 时不需要知道每组的 M，分组在 kernel 里完成。</p>
+<p><strong>Q2：Host 侧 tiling 不知道每组的 M，那 baseM 怎么定？多核怎么分？</strong></p>
+<p>A：baseM&#x2F;baseN&#x2F;baseK 只依赖硬件容量和最大的那个维度：baseN 是常量 256，baseK 由 L0B 双缓冲反推（本文 64），baseM 由 L0A 双缓冲和 L0C 容量取小（本文 128）。多核分配不在 Host 做，而是 kernel 里把所有组的基本块展平成全局队列，每个核按 <code>coreNum</code> 步长轮询，<code>count = curCount % coreNum</code> 保证跨组相位连续。这样负载单位是”块”，与每组的 M 无关。</p>
+<p><strong>Q3：有的组 96 行、有的组 160 行，负载不均怎么办？</strong></p>
+<p>A：两层。第一层是上面的轮询调度，块数均衡就等于时间均衡，本文 160 块 &#x2F; 24 核 &#x3D; 6 或 7 块，差距不超过 1 块。第二层是尾块处理：160 行切成 128 + 32，<code>SetSingleShape(32, 256, K)</code> 让尾块少搬 A、少写 C。尾块的 Cube 时间和整块接近（K 循环一样多），所以尾块数是额外的开销；<code>tuningConfigOptional</code> 可以告诉 tiling 预期的每专家 token 数，让它选更贴合的 baseM。</p>
+<p><strong>Q4：为什么 weight 有时设置 <code>CACHE_MODE_DISABLE</code>？</strong></p>
+<p>A：当某组只有一个 M 块时，weight 的每一列只会被读一次，不会被复用，占着 L2 没有收益；关掉它的 L2 缓存，把 L2 让给会被反复访问的 x 和 out。这是 <code>GMMCompute::SetGlobalBufferW</code> 里的一个分支，<code>blockDimM ≥ 2</code> 时则保持默认缓存。</p>
+<p><strong>Q5：非量化 GMM 为什么是纯 Cube？量化版本变了什么？</strong></p>
+<p>A：BF16 × BF16 + bias 在 Cube 里一步完成（bias 在 L0C 累加时加上），Vector 没有活干，所以 kernel 入口让 AIV 直接返回，<code>AIV_AIC_RATIO = CUBE_ONLY</code>。量化版本里 Cube 算出的是 INT32，需要 Vector 做反量化、乘 scale、cast，所以 AIV:AIC 至少 1:1，UB 要分配输入&#x2F;输出&#x2F;临时缓冲，workspace 可能要放中间结果。</p>
+<p><strong>Q6：<code>groupList</code> 的 cumsum 和 count 两种形式，kernel 里怎么处理？</strong></p>
+<p>A：<code>GetSplitValueFromGroupList</code> 一个函数：<code>groupListType == 0</code> 时用本组值减上一个累积值并更新 <code>preOffset</code>，否则直接取值。Host 侧只做合法性检查（cumsum 要求非递减，count 要求非负，总和不超过 x 的行数）。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a></li>
+<li>GMM 算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/docs/aclnnGroupedMatmulV5.md">aclnn V5 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/docs/GroupedMatmul%E7%AE%97%E5%AD%90%E8%AE%BE%E8%AE%A1%E4%BB%8B%E7%BB%8D.md">设计介绍</a></li>
+<li>Host 侧源码：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.h">grouped_matmul_tiling.h</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp">grouped_matmul_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_host/grouped_matmul_host_util.h">grouped_matmul_host_util.h</a></li>
+<li>Device 侧源码：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_kernel/grouped_matmul.cpp">grouped_matmul.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_kernel/grouped_matmul.h">grouped_matmul.h</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_kernel/grouped_matmul_utils.h">grouped_matmul_utils.h</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/op_kernel/grouped_matmul_tiling_key.h">grouped_matmul_tiling_key.h</a></li>
+<li>示例与测试：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/examples/test_aclnn_grouped_matmul.cpp">test_aclnn_grouped_matmul.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/gmm/grouped_matmul/tests/ut/op_host/test_grouped_matmu_tiling.cpp">test_grouped_matmu_tiling.cpp</a></li>
+<li>前后篇：第 04 篇 MoE 路由（<code>moe_init_routing</code> 等，产出本文的 <code>x</code> 与 <code>groupList</code>）· 第 09 篇 GMM 量化版本（A16W8 &#x2F; A8W8 &#x2F; A8W4 路径）</li>
+<li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看 MatMul 高阶 API 与 Tiling 章节）</li>
+</ul>
+<!-- 事实核对记录
+1. BEST_BASEN = 256、MAX_BASEM = 256、L1_PARTA_SIZE = 256*1024、DOUBLE_BUFFER_L0A_L0B = 2、FP32_DATATYPE_SIZE = 4、SYS_WORKSPACE_SIZE = 16MB
+   → gmm/grouped_matmul/op_host/grouped_matmul_host_util.h:34,38,46,79,103,105
+2. CalMMTiling 中 baseK = (l0BSize/2)/(baseN*mmDataTypeSize)，maxBaseM = l0CSize/(baseN*4)，baseM = min((l0ASize/2)/(baseK*size), maxBaseM)
+   → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:1491-1517
+3. SplitMSingleXSingleWeightSingleY: groupNum_ = wShape.GetDim(0)，mList_[0] = -1，kList_[0]/nList_[0] 填入
+   → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:286-300
+4. GMMProcess::Process 的轮询调度：blockDimM = Ceil(m, singleM)，curBlock += coreNum，count = curCount % coreNum
+   → gmm/grouped_matmul/op_kernel/grouped_matmul.h:260-281
+5. GetSplitValueFromGroupList：groupListType==0 时 splitValue = offset - preOffset，否则直接 GetValue
+   → gmm/grouped_matmul/op_kernel/grouped_matmul_utils.h:300-314
+6. GMMCompute::MMCompute：curSingleM 尾块 = m - mIdx*singleM；SetOrgShape(m,n,k) + SetSingleShape(curSingleM, curSingleN, k)；IterateAll(yGm[outOffset], 0)
+   → gmm/grouped_matmul/op_kernel/grouped_matmul.h:518-562
+7. GMM_CUBE_IMP 宏：if ASCEND_IS_AIV return；mm.Init(&mmTilingData_, &tPipe)；GMMCompute → GMMProcess → Process
+   → gmm/grouped_matmul/op_kernel/grouped_matmul.cpp:170-188
+8. 非量化分发：TRANS_A==0 && TRANS_B==0 && AIV_AIC_RATIO==GROUPED_MATMUL_CUBE_ONLY → GMM_CUBE_IMP(GMMProcess,...)
+   → gmm/grouped_matmul/op_kernel/grouped_matmul.cpp:521-527
+9. GROUPED_MATMUL_CUBE_ONLY = 0、GROUPED_MATMUL_AIV_AIC_RATIO_1 = 1、GMM_TPL_BF16 = 27；非量化模板 SET_GMM_NO_QUANT_TPL_ARGS(MIX_AIC_1_0, ..., CUBE_ONLY)
+   → gmm/grouped_matmul/op_kernel/grouped_matmul_tiling_key.h:27,46,47,342-347
+10. GMMSetTplTilingKey 调用 GET_TPL_TILING_KEY(x dtype, w dtype, y dtype, transX, transW, groupListType, isStaticTilingApi, a8w4, a16w8, aivAicRatio, isFixedAxis)
+    → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:1047-1100
+11. CalcStepKaKb：availableL1Size 扣 bias baseN*4；l1ASize/l1BSize 按 baseM>baseN 分配；stepKa/stepKb 对齐为倍数
+    → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:1325-1373
+12. GMMSetMMTiling：depthA1 = stepKa*DOUBLE_BUFFER_STEPKA_STEPKB*stepM，set_dbL0C(1)，stepM=stepN=1
+    → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:1400-1424
+13. DivideUbAndSetWorkspace：workspaces[0] = SYS_WORKSPACE_SIZE；非 INT8/INT4 weight 直接 return
+    → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.cpp:665-671
+14. UT mock 平台参数：aicNum=24, aivNum=48, ubSize=196608, l1Size=524288, l0CSize=131072, l0ASize=65536, l0BSize=65536
+    → gmm/grouped_matmul/tests/ut/op_host/test_grouped_matmu_tiling.cpp:48-55
+15. SetGlobalBufferW：mnConfig.blockDimM == 1 时 SetL2CacheHint(CACHE_MODE_DISABLE)
+    → gmm/grouped_matmul/op_kernel/grouped_matmul.h:508-512
+16. thresholdBlockNum = 8、thresholdDimM = 5（非 200 系列）；MNBlockIdxCompute 的行优先映射 mIdx = idx / blockDimN
+    → gmm/grouped_matmul/op_kernel/grouped_matmul.h:23-31,90-94
+17. 接口文档 groupListType 语义（0 cumsum 非递减 / 1 count / 2 [E,2]）及 M=789/E=9 示例
+    → gmm/grouped_matmul/docs/aclnnGroupedMatmulV5.md:528,738-755
+18. aclnnGroupedMatmulV5GetWorkspaceSize 原型 21 参数；example shape x={512,256}, weight={2,256,256}, groupList={256,512}, splitItem=3, groupType=0, groupListType=0
+    → gmm/grouped_matmul/docs/aclnnGroupedMatmulV5.md:41-63；gmm/grouped_matmul/examples/test_aclnn_grouped_matmul.cpp:126-155
+19. TilingData 结构：GMMBaseParams 字段名（groupNum/coreNum/singleWeight/singleX/singleY/groupType/singleN/groupListType/m/hasBias/workspaceSize）、GMMArray 三个 128 长数组、GMMTilingData = Base + Array + TCubeTiling
+    → gmm/grouped_matmul/op_host/op_tiling/grouped_matmul_tiling.h:26-97
+
+待确认项：
+- 第 04 篇、第 09 篇的文件名与具体内容尚未定稿，本文只按主题（MoE 路由 / GMM 量化）衔接，未加文件链接。
+- A3 真机的 L0A/L0B/L0C/L1 容量本文取自 UT mock 值（24 AIC、64/64/128/512 KB），真机值由 PlatformAscendC 运行时读取，未在真机上验证。
+- 设计文档提到的"量化场景 UB 28 份 × 6 KB = 168 KB"只用于第 09 篇的衔接描述，本文未展开核对量化 kernel 的 UB 分配代码。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/Cube/" class="print-no-link">#Cube</a>
+      
+        <a href="/tags/MoE/" class="print-no-link">#MoE</a>
+      
+        <a href="/tags/GroupedMatMul/" class="print-no-link">#GroupedMatMul</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-05-grouped-matmul/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/" title="ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-04-moe-gating-routing/" title="ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现">
+                        <span class="hidden-mobile">ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

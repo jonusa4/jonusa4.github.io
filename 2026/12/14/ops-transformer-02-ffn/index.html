@@ -1,0 +1,1632 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录；文中数字均按源码算法用 §1.3 的 shape 手算，算式随文给出。  0. 为什么讲这个算子（岗位视角）第 01 篇的 RoPE 是一个”纯 Vector”算子：数据 GM → UB">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-02-ffn/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录；文中数字均按源码算法用 §1.3 的 shape 手算，算式随文给出。  0. 为什么讲这个算子（岗位视角）第 01 篇的 RoPE 是一个”纯 Vector”算子：数据 GM → UB">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T03:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.113Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="Cube">
+<meta property="article:tag" content="FFN">
+<meta property="article:tag" content="MatMul">
+<meta property="article:tag" content="ops-transformer">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 11:00" pubdate>
+          2026年12月14日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          35k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          292 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录；文中数字均按源码算法用 §1.3 的 shape 手算，算式随文给出。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>第 01 篇的 RoPE 是一个”纯 Vector”算子：数据 GM → UB → 向量指令 → GM，tiling 只需回答”每个核处理哪几行”。从本篇开始，我们进入 NPU 上真正吃算力的部分——<strong>矩阵乘（MatMul）</strong>。FFN（Feed-Forward Network，前馈网络）是 Transformer 里除注意力之外最大的计算块，占大模型参数量的大头；它在昇腾上的实现把 <strong>Cube（矩阵乘单元）与 Vector（向量单元）的协同</strong>、<strong>L1&#x2F;L0 分级内存的切分</strong>、<strong>GM workspace 中转</strong>、<strong>核间同步</strong> 这几件事全部串在一个算子里，是理解 <code>matmul_all_reduce</code>、<code>grouped_matmul</code>、<code>flash_attention_score</code> 之前必须迈过的门槛。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>熟悉 Ascend C &#x2F; CANN 算子开发</td>
+<td><code>OpDef</code> 注册、<code>IMPL_OP_OPTILING</code>、<code>GET_TILING_DATA</code> &#x2F; <code>TILING_KEY_IS</code> 分发</td>
+<td>§2、§3.1、§4.1</td>
+</tr>
+<tr>
+<td>理解 AI Core 架构（Cube&#x2F;Vector、L0A&#x2F;L0B&#x2F;L0C&#x2F;L1&#x2F;UB）</td>
+<td><code>baseM/baseN/baseK</code> 如何由 L0 容量反推、L1 的 <code>depthA1/depthB1</code>、UB 的分份</td>
+<td>§3.3、§4.5</td>
+</tr>
+<tr>
+<td>MatMul tiling 与多核切分</td>
+<td><code>MatmulApiTiling</code> + 设备侧 <code>KernelTiling()</code> 把 M×N 切到 20 个核</td>
+<td>§3.3、§4.2</td>
+</tr>
+<tr>
+<td>Cube-Vector 融合算子</td>
+<td>Cube 结果写 workspace → Vector 做激活 → 回 Cube 做第二个 MatMul</td>
+<td>§4.3、§4.4</td>
+</tr>
+<tr>
+<td>MoE &#x2F; 大模型推理场景</td>
+<td><code>expert_tokens</code> 区分 FFN 与 MoeFFN，专家并行分核</td>
+<td>§1.2、§5</td>
+</tr>
+<tr>
+<td>性能优化（双缓冲、流水、同步）</td>
+<td>L0A&#x2F;L0B 双缓冲、MM2 与下一轮 MM1 重叠、<code>SyncAll</code> 时机</td>
+<td>§5</td>
+</tr>
+</tbody></table>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容（来源：<code>ffn/ffn/README.md</code>、<code>op_host/ffn_def.cpp</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>FFN</code>，目录 <code>ffn/ffn/</code>；提供 FFN 与 MoeFFN 两种计算</td>
+</tr>
+<tr>
+<td>芯片支持</td>
+<td>README 产品表：Atlas A3 训练&#x2F;推理系列 √，Kirin X90 &#x2F; 9030 √；Ascend 950PR&#x2F;950DT、A2 训练&#x2F;推理系列、Atlas 200I&#x2F;500 A2 等标 ×（但 <code>ffn_def.cpp:163-164</code> 对 <code>ascend910b</code>&#x2F;<code>ascend910_93</code> 都注册了配置，UT 也跑在 <code>Ascend910B3</code> 上——见文末”待确认”）</td>
+</tr>
+<tr>
+<td>输入 <code>x</code></td>
+<td>必选，FP16 &#x2F; BF16 &#x2F; INT8，ND，2～8 维 <code>[..., K1]</code>，高维会被折叠成 M 轴</td>
+</tr>
+<tr>
+<td>输入 <code>weight1</code> &#x2F; <code>weight2</code></td>
+<td>必选，FP16 &#x2F; BF16 &#x2F; INT8 &#x2F; INT4；无专家时 <code>[K1, N1]</code> &#x2F; <code>[K2, N2]</code>，有专家时 <code>[E, K1, N1]</code> &#x2F; <code>[E, K2, N2]</code></td>
+</tr>
+<tr>
+<td>输入 <code>expert_tokens</code></td>
+<td>可选，INT64，<strong>Device 侧 aclTensor</strong>，长度 ≤ 256；不传 → FFN，传 → MoeFFN</td>
+</tr>
+<tr>
+<td>输入 <code>bias1</code> &#x2F; <code>bias2</code></td>
+<td>可选，FP16 &#x2F; FP32 &#x2F; INT32</td>
+</tr>
+<tr>
+<td>量化参数</td>
+<td><code>scale</code> &#x2F; <code>offset</code> &#x2F; <code>deq_scale1</code> &#x2F; <code>deq_scale2</code>（量化）；<code>antiquant_scale1/2</code> &#x2F; <code>antiquant_offset1/2</code>（伪量化）</td>
+</tr>
+<tr>
+<td>输出 <code>y</code></td>
+<td>shape 与 <code>x</code> 相同（<code>ffn_infershape.cpp:29</code>），FP16 &#x2F; BF16</td>
+</tr>
+<tr>
+<td>属性</td>
+<td><code>activation</code>（必填：<code>fastgelu</code> &#x2F; <code>relu</code> &#x2F; <code>silu</code> &#x2F; <code>gelu</code> &#x2F; <code>geglu</code> &#x2F; <code>swiglu</code> &#x2F; <code>reglu</code>）、<code>inner_precise</code>（0 &#x3D; 高精度，默认；1 &#x3D; 高性能）、<code>output_dtype</code>（仅 INT8 输入时生效）、<code>tokens_index_flag</code></td>
+</tr>
+</tbody></table>
+<p>关键约束（README”约束说明”）：所有场景需满足 $K1 &#x3D; N2$、$K1 &lt; 65536$、$K2 &lt; 65536$；<code>gelu/fastgelu/relu/silu</code> 要求 $N1 &#x3D; K2$；<code>geglu/swiglu/reglu</code> 要求 $N1 &#x3D; 2 \times K2$ 且仅支持无专家的 FP16 高性能场景；M 轴按 32 字节对齐后必须小于 INT32 最大值（<code>ffn_tiling.cpp:413-419</code> 在 <code>GetBs()</code> 里检查）。</p>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p>非量化场景（README 原文公式）：</p>
+<p>$$ y &#x3D; \mathrm{activation}(x \cdot W_1 + b_1) \cdot W_2 + b_2 $$</p>
+<p>记 $x$ 为 $[M, K_1]$，$W_1$ 为 $[K_1, N_1]$，$W_2$ 为 $[K_2, N_2]$，则约束 $N_1 &#x3D; K_2$、$K_1 &#x3D; N_2$ 保证 $y$ 与 $x$ 同 shape。两次矩阵乘的计算量各为 $M \cdot N_1 \cdot K_1$ 和 $M \cdot N_2 \cdot N_1$ 次乘加——因为 $K_1 &#x3D; N_2$，<strong>两次 MatMul 的计算量完全相等</strong>，这一点后面决定了它们可以共用同一个 MatMul 对象（§3.2 的 tiling key 2000）。</p>
+<p><strong>FFN 与 MoeFFN 的区别只有一处</strong>：$W_1$、$W_2$、$b_1$、$b_2$ 是否多出一个专家维 $E$。MoeFFN 把 $M$ 个 token 按专家切成 $E$ 段，第 $e$ 段的 $m_e$ 个 token 只乘第 $e$ 个专家的权重：</p>
+<p>$$ y_e &#x3D; \mathrm{activation}(x_e \cdot W_1[e] + b_1[e]) \cdot W_2[e] + b_2[e], \quad \sum_{e} m_e &#x3D; M $$</p>
+<p><code>ffn_tiling.cpp:761-784</code> 的注释把这两种结构画得很清楚：有专家时 <code>x(M,K1) weight1(E,K1,N1) bias1(E,N1) → MM1(M,N1) → active → MM2(M,N2)</code>，无专家时去掉 E 维即可。</p>
+<p>对工程实现影响最大的一个设计是：<strong>每专家的 token 数不在 Host 侧</strong>。<code>expert_tokens</code> 是 Device 张量，tiling 阶段只知道专家个数 $E$（<code>GetInputShape()</code> 里 <code>expertNum = weight1.dim(0)</code>，<code>ffn_tiling.cpp:551</code>），并不知道每个专家分到多少 token。于是 tiling 只能按最坏情况 <code>maxTokens = bs</code> 规划（<code>UpdateMaxTokens()</code>，<code>ffn_tiling.cpp:424-431</code>），真正的分核推迟到 kernel 里读出 token 数再做（§4.3 的 <code>KernelTiling()</code>）。这就是为什么 FFN 的 tiling 结构体里既有 Host 算好的 <code>TCubeTiling</code>，又有设备侧重算 <code>singleM/singleN</code> 的逻辑。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：FFN 与 MoeFFN 不是两个算子，而是同一个 kernel 的两种输入形态。Host 侧 tiling 对两者几乎一视同仁——都按 <code>maxTokens = bs</code> 规划；真正的差别（按专家分核、专家并行）全部在 kernel 读出 <code>expert_tokens</code> 之后才发生。读 MoE 相关算子时，"哪些决策在 Host、哪些推迟到 Device"是第一个要问的问题。
+</div>
+
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>取 <code>tokens = 1024, hidden = 1024, intermediate = 4096</code>，FP16，无专家，<code>activation = gelu</code>，<code>inner_precise = 1</code>（高性能路径，§3.2 会说明为什么先讲它）。对照 §1.2 的符号：</p>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;">x : [M=1024, K1=1024] · 2 MB</span>
+  <span style="background:#e8f5e9;padding:6px 10px;border-radius:4px;">W1 : [K1=1024, N1=4096] · 8 MB</span>
+  <span style="background:#fff3e0;padding:6px 10px;border-radius:4px;">MM1 结果 : [1024, 4096] · 8 MB（写 workspace）</span>
+</div>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#fff3e0;padding:6px 10px;border-radius:4px;">激活后 : [1024, K2=4096] · 8 MB（写 workspace）</span>
+  <span style="background:#e8f5e9;padding:6px 10px;border-radius:4px;">W2 : [K2=4096, N2=1024] · 8 MB</span>
+  <span style="background:#fce4ec;padding:6px 10px;border-radius:4px;">y : [1024, 1024] · 2 MB</span>
+</div>
+
+<p>字节数按 FP16 每元素 2 字节算：$x &#x3D; 1024 \times 1024 \times 2 &#x3D; 2,\mathrm{MB}$，$W_1 &#x3D; W_2 &#x3D; 1024 \times 4096 \times 2 &#x3D; 8,\mathrm{MB}$。两次 MatMul 的乘加次数均为 $1024 \times 4096 \times 1024 &#x3D; 2^{32} \approx 4.29,\mathrm{G}$，合计约 $17.2,\mathrm{GFLOP}$。</p>
+<p>平台参数取 <code>docs/FFN算子设计介绍.md</code> §3 给出的例子：<strong>20 个 AICore，L0A&#x2F;L0B 各 64 KB，L0C 128 KB</strong>；UB 192 KB、L1 512 KB 为该文档 §3.2 表格注释提到的 UB 大小和 A3 的 L1 容量（实际值由 <code>TilingPrepareForFFN()</code> 在运行时通过 <code>GetCoreMemSize()</code> 读取，<code>ffn_tiling.cpp:2012-2016</code>）。</p>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构"><a href="#2-1-目录结构" class="headerlink" title="2.1 目录结构"></a>2.1 目录结构</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><code class="hljs text">ffn/ffn/<br>├── README.md                          # 产品支持、公式、参数表、约束<br>├── docs/FFN算子设计介绍.md              # 设计文档：场景划分、tiling 思路、UB 分配表、流水并行<br>├── docs/aclnnFFN.md / aclnnFFNV2.md / aclnnFFNV3.md   # 三个版本的 aclnn 接口文档（含 _en）<br>├── op_host/<br>│   ├── ffn_def.cpp                    # OpDef：13 个输入/输出的 dtype 组合、4 个属性、按 SoC 注册<br>│   ├── ffn_infershape.cpp             # 输出 shape = x 的 shape；INT8 输入时按 output_dtype 定 y 的类型<br>│   ├── ffn_tiling.h                   # TilingData 结构体：FFNBaseParams / FFNSingleCoreParams / 两个 TCubeTiling<br>│   ├── ffn_tiling.cpp                 # 2020 行：tiling 主逻辑、MatmulApiTiling、key 选择、workspace 计算<br>│   ├── fallback_ffn.cpp               # 非融合回退实现<br>│   └── op_api/aclnn_ffn.cpp/.h, aclnn_ffn_v2.h, aclnn_ffn_v3.h   # aclnn 三版接口<br>├── op_kernel/<br>│   ├── ffn.cpp                        # kernel 入口，按 tiling key 分发到 7 个模板类<br>│   ├── ffn.h                          # 公共常量、MNConfig、ExpertParallInfo、KernelTiling()、GetUbTokens()<br>│   ├── ffn_base.h                     # FFNBase：Init / MM1Compute / Elewise1 / MM2Compute / ProcessNormal<br>│   ├── ffn_high_performence.h         # FFNHighPerformence（key 0 / 2000）：薄封装，Process 直接调 base<br>│   ├── ffn_high_precision.h           # FFNHighPrecision（key 3 / 7）：同上，多一个 n1==0 的分支条件<br>│   ├── ffn_quant.h                    # FFNQuant（key 1 / 11 / 13 / 14 / 2001 / 2002）<br>│   ├── ffn_antiquant.h / ffn_antiquant_msd.h   # FFNAntiQuant（key 6 / 12 / 15）<br>│   ├── ffn_glu.h / ffn_glu.cpp        # FFNGlu（key 2）<br>│   └── ffn_nonquant_nz.h              # 非 220 架构（310P）的 NZ 格式实现<br>├── examples/test_aclnn_ffn.cpp        # aclnnFFNV3 端到端示例<br>└── tests/<br>    ├── utest/ts_ffn_tiling.cpp        # tiling UT：16 个用例，断言 tiling key<br>    ├── utest/ts_ffn_kernel.cpp        # kernel UT：在 910B3 上跑并与 golden 比对<br>    ├── utest_aclnn/ts_aclnn_ffn.cpp   # aclnn 接口层 UT<br>    └── comm/                          # 三层 UT 共用的 FFNCase / FFNParam / aclnn_ffn_case<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码 examples/test_aclnn_ffn.cpp&quot;] --&gt; B[&quot;aclnnFFNV3GetWorkspaceSize(...)
+op_host/op_api/aclnn_ffn.cpp&quot;]
+    B --&gt; C[&quot;CheckParam: dtype / shape / 量化参数互斥检查&quot;]
+    C --&gt; D[&quot;框架触发 InferShapeFFN
+ffn_infershape.cpp&quot;]
+    D --&gt; E[&quot;TilingPrepareForFFN: 读核数 / UB / L1 / L0 尺寸&quot;]
+    E --&gt; F[&quot;TilingFFN → FFNTiling::RunFusionKernelTiling
+ffn_tiling.cpp&quot;]
+    F --&gt; G[&quot;CalMM1/MM2 baseM baseN baseK
+MatmulApiTiling.GetTiling&quot;]
+    G --&gt; H[&quot;SelectTilingKey → SetTilingKey
+SetBlockDim / workspace 大小&quot;]
+    H --&gt; I[&quot;框架启动 kernel: blockDim 个 AIC + AIV&quot;]
+    I --&gt; J[&quot;op_kernel/ffn.cpp: GET_TILING_DATA
+TILING_KEY_IS 分发&quot;]
+    J --&gt; K[&quot;FFNHighPerformence::Init → Process
+ffn_base.h&quot;]
+    K --&gt; L[&quot;MM1 (Cube) → Elewise (Vector) → MM2 (Cube)&quot;]
+</code></pre>
+
+<p>和 RoPE 相比，链路的前半段（aclnn → op_api → Infershape → Tiling）完全一样，差别集中在两处：tiling 里要为两个 MatMul 各算一份 <code>TCubeTiling</code>，以及 kernel 的任务类型从纯向量核变成了 <strong>Cube + Vector 混合核</strong>。</p>
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><code>ffn_tiling.h:25-60</code> 定义了 FFN 的 TilingData，它由四个结构体拼成：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_tiling.h:25-60（节选）</span><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(FFNBaseParams)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, totalTokens);      <span class="hljs-comment">// 折叠后的 M</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, k1);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, n1);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, n2);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, expertNum);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, maxTokens);         <span class="hljs-comment">// 单专家 token 上限（无专家时 = M）</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, coreNum);           <span class="hljs-comment">// AIC 数</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, activeType);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint64_t</span>, workspace1Size);    <span class="hljs-comment">// MM1 结果 / 激活结果</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint64_t</span>, workspace2Size);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, syncWorkspaceSize); <span class="hljs-comment">// 核间同步用的 flag 空间</span><br><span class="hljs-comment">// ... dataTypeSize / scale1GroupNum / scale2GroupNum / tokensIndexFlag</span><br>END_TILING_DATA_DEF;<br><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(FFNSingleCoreParams)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, baseM1);            <span class="hljs-comment">// Vector 侧一次处理的行数</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, baseN1);            <span class="hljs-comment">// Vector 侧一次处理的列数</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, baseN2);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, ubCalSize);         <span class="hljs-comment">// 每块 UB 的字节数</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, ubRestBytes);       <span class="hljs-comment">// 剩余 UB（给高阶 API 当临时空间）</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">uint32_t</span>, mm1ResUbSize);      <span class="hljs-comment">// MM1 在 UB 中的元素数</span><br>END_TILING_DATA_DEF;<br><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(FFNTilingData)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(FFNSingleCoreParams, ffnSingleCoreParams);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(TCubeTiling, mm1TilingData);   <span class="hljs-comment">// 第一个 MatMul 的完整 tiling</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(TCubeTiling, mm2TilingData);   <span class="hljs-comment">// 第二个 MatMul 的完整 tiling</span><br><span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(FFNBaseParams, ffnBaseParams);<br>END_TILING_DATA_DEF;<br></code></pre></td></tr></table></figure>
+
+<p>两个 <code>TCubeTiling</code> 是 CANN MatMul 高阶 API 的标准 tiling 结构（含 <code>M/N/K</code>、<code>singleCoreM/N</code>、<code>baseM/baseN/baseK</code>、<code>depthA1/depthB1</code>、<code>stepKa/stepKb</code> 等），由 <code>MatmulApiTiling::GetTiling()</code> 生成后，FFN 再用自己算的值覆盖 <code>baseM/baseN/baseK/stepKa/stepKb/depthA1/depthB1</code>（§3.3）。</p>
+<p><strong>Tiling key 的编码规则</strong>（<code>ffn_tiling.cpp:49-61</code>）与 RoPE 的”千位分段”不同，FFN 用的是一张<strong>平铺的枚举表 + 一个”单 MatMul”特征位</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>含义</th>
+<th>入口中的实现类（<code>ffn.cpp</code>）</th>
+<th>任务类型</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>FP16 两次 MatMul，高性能（<code>inner_precise=1</code>）</td>
+<td><code>FFNHighPerformence&lt;half&gt;</code></td>
+<td><code>MIX_AIC_1_1</code></td>
+</tr>
+<tr>
+<td>2000</td>
+<td>同上，但两个 MatMul 的 baseM&#x2F;N&#x2F;K 完全相同，<strong>共用一个 MatMul 对象</strong></td>
+<td><code>FFNHighPerformence&lt;half&gt;</code>（单 mm）</td>
+<td><code>MIX_AIC_1_1</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>FP16 高精度（<code>inner_precise=0</code>，默认）</td>
+<td><code>FFNHighPrecision&lt;half, ..., float, half, half&gt;</code></td>
+<td>默认 <code>MIX_AIC_1_2</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>BF16 高精度</td>
+<td><code>FFNHighPrecision&lt;bfloat16_t, ..., float, bfloat16_t, float&gt;</code></td>
+<td>默认</td>
+</tr>
+<tr>
+<td>1 &#x2F; 2001 &#x2F; 2002</td>
+<td>INT8 量化（per-tensor scale）&#x2F; 单 MatMul &#x2F; 单 MatMul + stepN&#x3D;2</td>
+<td><code>FFNQuant&lt;...&gt;</code></td>
+<td>默认</td>
+</tr>
+<tr>
+<td>11 &#x2F; 13 &#x2F; 14</td>
+<td>量化变体：输出 BF16 &#x2F; deqScale 为 FP32 &#x2F; per-channel scale</td>
+<td><code>FFNQuant&lt;...&gt;</code></td>
+<td>默认</td>
+</tr>
+<tr>
+<td>6 &#x2F; 12 &#x2F; 15</td>
+<td>伪量化 per-channel &#x2F; per-group &#x2F; MSD</td>
+<td><code>FFNAntiQuant</code> &#x2F; <code>FFNAntiQuantMSD</code></td>
+<td>15 用 <code>MIX_AIC_1_1</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>GLU 类激活（geglu&#x2F;swiglu&#x2F;reglu）</td>
+<td><code>FFNGlu&lt;half&gt;</code></td>
+<td>默认</td>
+</tr>
+</tbody></table>
+<p>特征位的加法在 <code>FFNSetTilingKey()</code>（<code>ffn_tiling.cpp:1913-1935</code>）：只有 key 为 0 或 1 时才检查 <code>mm1.baseM == mm2.baseM &amp;&amp; mm1.baseN == mm2.baseN &amp;&amp; mm1.baseK == mm2.baseK</code>，三者全等则 <code>key += ONE_MATMUL (2000)</code>。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（def-cpp-节选）"><a href="#3-1-算子定义（def-cpp-节选）" class="headerlink" title="3.1 算子定义（def.cpp 节选）"></a>3.1 算子定义（def.cpp 节选）</h3><p><code>ffn_def.cpp</code> 用 <code>DataType({...})</code> 列表按<strong>列</strong>声明每种 dtype 组合，所有输入&#x2F;输出的列表长度一致（10 列 &#x3D; 10 种组合）。节选属性与注册部分：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_def.cpp:142-164（节选）</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;activation&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">String</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;inner_precise&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>); <span class="hljs-comment">// 0: high precision, default value; 1: high performance</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;output_dtype&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">-1</span>); <span class="hljs-comment">// -1: fp16; 0: fp16; 1: bf16; only use when the input dtype is int8</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;tokens_index_flag&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">false</span>); <span class="hljs-comment">// false: values in expert tokens are counts, default; true: values therein are indices</span><br><br>OpAICoreConfig aicoreConfig;<br>aicoreConfig.<span class="hljs-built_in">DynamicCompileStaticFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">DynamicFormatFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">DynamicRankSupportFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">DynamicShapeSupportFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">NeedCheckSupportFlag</span>(<span class="hljs-literal">false</span>)<br>    .<span class="hljs-built_in">PrecisionReduceFlag</span>(<span class="hljs-literal">true</span>)<br>    <span class="hljs-comment">// ...</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910b&quot;</span>, aicoreConfig);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910_93&quot;</span>, aicoreConfig);<br></code></pre></td></tr></table></figure>
+
+<p>和 RoPE 不同的是没有 <code>.AutoContiguous()</code>——连续性由 op_api 层的 <code>InputsContiguousAndTransFormat()</code> 处理（<code>aclnn_ffn.cpp:776</code>）。<code>tokens_index_flag</code> 的含义：<code>expert_tokens</code> 里存的是每专家 token <strong>数</strong>（默认）还是累积<strong>索引</strong>；若是索引，kernel 会在 UB 里把它差分成计数（<code>TokensIndicesToValues()</code>，<code>ffn.h:248-256</code>）。</p>
+<h3 id="3-2-Tiling-模板划分表：触发条件-→-tiling-key-→-实现类"><a href="#3-2-Tiling-模板划分表：触发条件-→-tiling-key-→-实现类" class="headerlink" title="3.2 Tiling 模板划分表：触发条件 → tiling key → 实现类"></a>3.2 Tiling 模板划分表：触发条件 → tiling key → 实现类</h3><p>Host 侧选择路径的决策树在 <code>SelectTilingKey()</code>（<code>ffn_tiling.cpp:1883-1911</code>），按下面的优先级判定：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_tiling.cpp:1883-1911</span><br><span class="hljs-function"><span class="hljs-type">uint64_t</span> <span class="hljs-title">FFNTiling::SelectTilingKey</span><span class="hljs-params">()</span> <span class="hljs-type">const</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">if</span> (xDataType == ge::DT_INT8 &amp;&amp; weight1Dtype == ge::DT_INT8) &#123;<br>        <span class="hljs-keyword">return</span> <span class="hljs-built_in">SelectQuantTilingKey</span>();          <span class="hljs-comment">// 1 / 11 / 13 / 14，由 scale 形状与 y 的 dtype 细分</span><br>    &#125;<br>    <span class="hljs-keyword">if</span> (xDataType == ge::DT_BF16 &amp;&amp; (weight1Dtype == ge::DT_BF16 || n1 == <span class="hljs-number">0</span>)) &#123;<br>        <span class="hljs-keyword">return</span> HIGH_PRECISION_BF16_KEY;         <span class="hljs-comment">// 7</span><br>    &#125;<br>    <span class="hljs-keyword">if</span> (n1 == <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-keyword">return</span> HIGH_PERFORMANCE_KEY;            <span class="hljs-comment">// 0：N1=0 的退化场景（只剩 bias2）</span><br>    &#125;<br>    <span class="hljs-keyword">if</span> (isMsdCase) &#123;<br>        <span class="hljs-keyword">return</span> ANTI_QUANT_MSD_KEY;              <span class="hljs-comment">// 15</span><br>    &#125;<br>    <span class="hljs-keyword">if</span> ((xDataType == ge::DT_BF16 || xDataType == ge::DT_FLOAT16) &amp;&amp;<br>        (weight1Dtype == ge::DT_INT8 || weight1Dtype == ge::DT_INT4)) &#123;<br>        <span class="hljs-keyword">if</span> (isPerGroup == <span class="hljs-literal">false</span>) &#123;<br>            <span class="hljs-keyword">return</span> ANTI_QUANT_KEY;              <span class="hljs-comment">// 6</span><br>        &#125;<br>        <span class="hljs-keyword">return</span> ANTI_QUANT_PERGROUP_KEY;         <span class="hljs-comment">// 12</span><br>    &#125;<br>    <span class="hljs-keyword">if</span> (innerPrecise == HIGH_PRECISION) &#123;<br>        <span class="hljs-keyword">return</span> HIGH_PRECISION_KEY;              <span class="hljs-comment">// 3</span><br>    &#125;<br>    <span class="hljs-keyword">return</span> HIGH_PERFORMANCE_KEY;                <span class="hljs-comment">// 0</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>GLU 类激活在更早的 <code>RunFusionKernelTiling()</code> 里就被截走（<code>activeType &gt;= GEGLU</code> 时直接走 <code>FFNGlu()</code> 并 <code>SetTilingKey(2)</code>，<code>ffn_tiling.cpp:677-683</code>）。</p>
+<p><strong>高精度与高性能的差别</strong>（设计文档 §2.1）：高性能路径 MM1 的 C 矩阵、激活的输入输出全是 FP16；高精度路径 MM1 输出 FP32、激活在 FP32 上算、再 <code>Cast</code> 成 FP16 写回 workspace。对 §1.3 的 shape，两条路径的 Cube 侧 baseM&#x2F;N&#x2F;K 完全一样（都由 L0 容量决定），差别只在 UB 分份和 workspace 大小（§3.3、§3.4）。本文以高性能路径为主线。</p>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p>进入 <code>RunFusionKernelTiling()</code> 后，<code>TilingWithDifferentKN()</code> 判断本例走”性能分支”<code>TilingCalcAndSetting()</code>（条件：$k_1 &gt; 128,\mathrm{KB}&#x2F;(128 \times 2) &#x3D; 512$ 且 $n_1 &gt; 256 \times 20 &#x2F; 4 &#x3D; 1280$，本例 1024 与 4096 都满足，<code>ffn_tiling.cpp:620-623</code>）。该分支先算 Cube 的 baseM&#x2F;N&#x2F;K，再算 Vector 的 baseM。</p>
+<p><strong>第一步：Cube 侧 baseN &#x2F; baseK &#x2F; baseM</strong>（<code>CalMM1TilingBaseMNK()</code>，<code>ffn_tiling.cpp:1046-1101</code>）。三个值的推导顺序是 baseN → baseK → baseM，每一步都对应一个 L0 约束：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_tiling.cpp:1051-1073（节选，注释为原文）</span><br><span class="hljs-type">uint32_t</span> baseN = BEST_BASEN;                                          <span class="hljs-comment">// 256</span><br><span class="hljs-comment">// calculate baseK in considering l0B double buffer, so divide 2</span><br>baseK1_ = (platInfo.l0BSize / CONSTANT_TWO) / (baseN * xDataTypeSize);<br>baseK1_ = <span class="hljs-built_in">SixteenAlign</span>(baseK1_);                                      <span class="hljs-comment">// align down</span><br><span class="hljs-comment">// ...</span><br><span class="hljs-type">uint32_t</span> maxBaseM = platInfo.l0CSize / (baseN * FP32_DATATYPE_SIZE);<br><span class="hljs-comment">// calculate baseM in considering l0A double buffer, so divide 2</span><br>baseM1_ = std::<span class="hljs-built_in">min</span>&lt;<span class="hljs-type">uint32_t</span>&gt;((platInfo.l0ASize / CONSTANT_TWO) / (baseK1_ * xDataTypeSize), maxBaseM);<br><span class="hljs-keyword">if</span> (maxTokens &lt;= TINY_TOKEN_BOUND) &#123;       <span class="hljs-comment">// 16</span><br>    baseM1_ = TINY_TOKEN_BOUND;<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (maxTokens &lt;= SMALL_TOKEN_BOUND) &#123; <span class="hljs-comment">// 64</span><br>    baseM1_ = SMALL_TOKEN_BOUND;<br>&#125;<br>baseM1_ = <span class="hljs-built_in">SixteenAlign</span>(baseM1_);<br></code></pre></td></tr></table></figure>
+
+<p>代入本例（FP16，<code>xDataTypeSize = 2</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+<th>约束来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>baseN</td>
+<td>常量 <code>BEST_BASEN</code></td>
+<td><strong>256</strong></td>
+<td><code>ffn_tiling.cpp:116</code></td>
+</tr>
+<tr>
+<td>baseK</td>
+<td>$(64,\mathrm{KB} &#x2F; 2) &#x2F; (256 \times 2) &#x3D; 32768 &#x2F; 512$</td>
+<td><strong>64</strong></td>
+<td>L0B 双缓冲：$256 \times 64 \times 2 &#x3D; 32,\mathrm{KB}$ × 2 &#x3D; 64 KB</td>
+</tr>
+<tr>
+<td>baseM 上限 1</td>
+<td>$(64,\mathrm{KB} &#x2F; 2) &#x2F; (64 \times 2) &#x3D; 32768 &#x2F; 128$</td>
+<td>256</td>
+<td>L0A 双缓冲</td>
+</tr>
+<tr>
+<td>baseM 上限 2</td>
+<td>$128,\mathrm{KB} &#x2F; (256 \times 4) &#x3D; 131072 &#x2F; 1024$</td>
+<td><strong>128</strong></td>
+<td>L0C 存 FP32：$128 \times 256 \times 4 &#x3D; 128,\mathrm{KB}$</td>
+</tr>
+<tr>
+<td>baseM</td>
+<td>$\min(256, 128)$</td>
+<td><strong>128</strong></td>
+<td>取两者较小</td>
+</tr>
+</tbody></table>
+<p>这正好得到设计文档 §3.1 所说的最优组合 <strong>128 &#x2F; 64 &#x2F; 256</strong>（baseM &#x2F; baseK &#x2F; baseN），而且文档给出的理由就是上面三条不等式：$baseM \cdot baseN \cdot 4 &lt; 128,\mathrm{KB}$、$baseM \cdot baseK \cdot 2 &lt; 32,\mathrm{KB}$、$baseK \cdot baseN \cdot 2 &lt; 32,\mathrm{KB}$。MM2 走 <code>CalMM2TilingBaseMNK()</code>（<code>ffn_tiling.cpp:1129-1162</code>），公式完全一样，得到 <strong>baseM&#x3D;128, baseN&#x3D;256, baseK&#x3D;64</strong>。</p>
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：Cube 侧的 baseM/baseN/baseK 不是搜索出来的，而是由三块 L0 的容量<b>反推</b>出来的——先定 baseN=256，L0B 决定 baseK=64，再由 L0A 和 L0C 取小得到 baseM=128。换一块 L0 更大的芯片，这三个数会自动变大；换 INT8（<code>xDataTypeSize=1</code>）baseK 会翻倍到 128。tiling 代码里每一个 <code>/ CONSTANT_TWO</code> 都对应一处双缓冲，每一处 <code>FP32_DATATYPE_SIZE</code> 都对应 L0C 里以 FP32 累加的事实。
+</div>
+
+<p><strong>L1 的切分</strong>在 <code>FFNCalMMStep()</code>（<code>ffn_tiling.cpp:1177-1221</code>）：A 矩阵和 B 矩阵在 L1 里各分一块，每块再开双缓冲（<code>depthA1 = stepKa &lt;&lt; 1</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_tiling.cpp:1190-1203（节选）</span><br><span class="hljs-type">uint32_t</span> mmStepKa = (bestL1Part1 &gt;&gt; <span class="hljs-number">1</span>) / (baseM * baseK * xDataTypeSize);   <span class="hljs-comment">// 160KB/2 ÷ (128×64×2) = 5</span><br><span class="hljs-type">uint32_t</span> mmStepKb = (bestL1Part2 &gt;&gt; <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint32_t</span>&gt;(divTwo)) / (baseN * baseK * xDataTypeSize); <span class="hljs-comment">// 128KB ÷ (256×64×2) = 4</span><br><span class="hljs-keyword">if</span> (mmStepKa &gt; mmStepKb) &#123;<br>    mmStepKa = mmStepKa / mmStepKb * mmStepKb;                               <span class="hljs-comment">// 对齐成 4</span><br>&#125; <span class="hljs-comment">// ...</span><br><span class="hljs-type">uint32_t</span> mmDepthA1 = mmStepKa &lt;&lt; <span class="hljs-number">1</span>;    <span class="hljs-comment">// 8</span><br><span class="hljs-type">uint32_t</span> mmDepthB1 = mmStepKb &lt;&lt; <span class="hljs-number">1</span>;    <span class="hljs-comment">// 8</span><br></code></pre></td></tr></table></figure>
+
+<p>于是 L1 占用 &#x3D; $8 \times (128 \times 64 \times 2) + 8 \times (256 \times 64 \times 2) &#x3D; 128,\mathrm{KB} + 256,\mathrm{KB} &#x3D; 384,\mathrm{KB} \le 512,\mathrm{KB}$。</p>
+<p><strong>第二步：Vector 侧 baseM</strong>。激活函数在 UB 里一次处理 $baseM_1 \times baseN_1$ 个元素，<code>baseN1 = 256</code> 与 Cube 对齐，<code>baseM1</code> 由 UB 分份决定（<code>FFNSetUbDivideBlk()</code> + <code>FFNCalUbSize()</code>，<code>ffn_tiling.cpp:817-878</code>）。高性能 FP16 路径的份数是 <code>UB_PEFORMENCE_BLOCK_NUM_FP16 = 8</code> 份、其中 IO 占 <code>UB_PEFORMENCE_IO_USED_BLOCK_FP16 = 4</code> 份（输入 2 + 输出 2）：</p>
+<ul>
+<li><code>ubSize_</code> &#x3D; 192 KB − 32 B（给 expert_tokens 预留，<code>ffn_tiling.cpp:607</code>）&#x3D; <strong>196576 B</strong></li>
+<li><code>ubCalSize</code> &#x3D; $196576 &#x2F; 8 &#x3D; 24572$，按 4 KB 向下对齐 → <strong>20480 B（20 KB）</strong></li>
+<li><code>ubRestBytes</code> &#x3D; $196576 - 20480 \times 4$ &#x3D; <strong>114656 B（112 KB）</strong>，全部给 <code>ubTemp</code> 当高阶 API 的临时空间</li>
+<li>Vector baseM &#x3D; $20480 &#x2F; 256 &#x3D; 80$，再要求能整除 Cube baseM：$80&#x2F;16 &#x3D; 5$ 与 $128&#x2F;16 &#x3D; 8$ 不互整，向下找到 $64$ → <strong>baseM1 &#x3D; 64</strong></li>
+</ul>
+<p>最后 Cube 侧还要验证一遍：<code>FFNSetMM1Tiling()</code> 调 <code>MatmulApiTiling::GetTiling()</code> 生成标准 tiling 后，用上面算的 <code>baseM1_/baseN1/baseK1_</code> 覆盖，并把 <code>dbL0C</code> 设为 1（关闭 L0C 双缓冲，因为 L0C 已经被一个 128×256 的 FP32 块占满，<code>ffn_tiling.cpp:1254</code>）。</p>
+<p><strong>第三步：多核怎么切 M&#x2F;N</strong>。Host 只给出 baseM&#x2F;baseN，真正的”哪个核算哪一块”由设备侧 <code>KernelTiling()</code>（<code>ffn.h:303-351</code>）在 kernel 里算——因为 M 要用运行时才知道的 token 数。对无专家的本例，<code>MM1Process()</code> 传入 <code>m = 1024, n = 4096, baseM = 128, baseN = 256, coreNum = 20</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn.h:305-318（节选）</span><br><span class="hljs-type">uint32_t</span> maxNLoops = <span class="hljs-built_in">Ceil</span>(mnConfig.n, mnConfig.baseN);                 <span class="hljs-comment">// 4096/256 = 16</span><br><span class="hljs-type">uint32_t</span> maxMLoops = <span class="hljs-built_in">Ceil</span>(mnConfig.m, mnConfig.baseM);                 <span class="hljs-comment">// 1024/128 = 8</span><br><span class="hljs-type">uint32_t</span> curNLoops = <span class="hljs-built_in">Min</span>(maxNLoops, mnConfig.coreNum);                 <span class="hljs-comment">// min(16, 20) = 16</span><br><span class="hljs-type">uint32_t</span> curMLoops = <span class="hljs-built_in">Min</span>(maxMLoops, mnConfig.coreNum / curNLoops);     <span class="hljs-comment">// min(8, 1) = 1</span><br><span class="hljs-type">uint32_t</span> curSingleN = <span class="hljs-built_in">AlignUp</span>(<span class="hljs-built_in">Ceil</span>(mnConfig.n, curNLoops), mnConfig.baseN);  <span class="hljs-comment">// 256</span><br><span class="hljs-type">uint32_t</span> curSingleM = <span class="hljs-built_in">AlignUp</span>&lt;CUBE_BASE_ALIGN_FACTOR&gt;(<span class="hljs-built_in">Ceil</span>(mnConfig.m, curMLoops)); <span class="hljs-comment">// 1024</span><br><span class="hljs-comment">// ... 随后在 while 循环里尝试减少 N 的份数、增加 M 的份数，选&quot;单核计算量最小&quot;的方案</span><br></code></pre></td></tr></table></figure>
+
+<p>循环的取舍标准是 <code>curSingleN * curSingleM</code>（单核一个基础块的面积）最小、且核数乘积不超过 20。手算各轮：</p>
+<table>
+<thead>
+<tr>
+<th>尝试</th>
+<th>N 份数 × M 份数</th>
+<th>singleN × singleM</th>
+<th>单核块面积</th>
+<th>是否采用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>初始</td>
+<td>16 × 1</td>
+<td>256 × 1024</td>
+<td>262144</td>
+<td>作为基准</td>
+</tr>
+<tr>
+<td>第 1 轮</td>
+<td>8 × 2</td>
+<td>512 × 512</td>
+<td>262144</td>
+<td>面积相同但 <code>singleM + singleN</code> 更小 → <strong>采用</strong></td>
+</tr>
+<tr>
+<td>第 2 轮</td>
+<td>6 × 3</td>
+<td>768 × 352</td>
+<td>270336</td>
+<td>更大，放弃</td>
+</tr>
+<tr>
+<td>第 3 轮</td>
+<td>4 × 5</td>
+<td>1024 × 208</td>
+<td>212992</td>
+<td>更小 → <strong>采用</strong></td>
+</tr>
+<tr>
+<td>第 4 轮</td>
+<td>3 × 6</td>
+<td>1536 × 176</td>
+<td>270336</td>
+<td>放弃</td>
+</tr>
+<tr>
+<td>第 5 轮</td>
+<td>2 × 8</td>
+<td>2048 × 128</td>
+<td>262144</td>
+<td>放弃</td>
+</tr>
+<tr>
+<td>第 6 轮</td>
+<td>1 × 8</td>
+<td>4096 × 128</td>
+<td>524288</td>
+<td>核数 ≤ 10，退出循环</td>
+</tr>
+</tbody></table>
+<p>最终 MM1 切成 <strong>5 (M) × 4 (N) &#x3D; 20 块</strong>，每核 <code>singleM = 208, singleN = 1024</code>。同理 MM2（$n_2 &#x3D; 1024$）切成 <strong>5 × 4 &#x3D; 20 块</strong>，每核 <code>singleM = 208, singleN = 256</code>。</p>
+<div style="display:grid;grid-template-columns:repeat(4,72px);gap:4px;margin:10px 0;width:max-content;">
+  <div style="background:#e8f5e9;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核0<br>208×1024</div>
+  <div style="background:#e8f5e9;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核1<br>208×1024</div>
+  <div style="background:#e8f5e9;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核2<br>208×1024</div>
+  <div style="background:#e8f5e9;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核3<br>208×1024</div>
+  <div style="background:#fff3e0;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核4<br>208×1024</div>
+  <div style="background:#fff3e0;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核5<br>208×1024</div>
+  <div style="background:#fff3e0;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核6<br>208×1024</div>
+  <div style="background:#fff3e0;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核7<br>208×1024</div>
+  <div style="background:#e3f2fd;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核8<br>208×1024</div>
+  <div style="background:#e3f2fd;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核9<br>208×1024</div>
+  <div style="background:#e3f2fd;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核10<br>208×1024</div>
+  <div style="background:#e3f2fd;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核11<br>208×1024</div>
+  <div style="background:#fce4ec;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核12<br>208×1024</div>
+  <div style="background:#fce4ec;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核13<br>208×1024</div>
+  <div style="background:#fce4ec;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核14<br>208×1024</div>
+  <div style="background:#fce4ec;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核15<br>208×1024</div>
+  <div style="background:#f3e5f5;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核16<br>176×1024</div>
+  <div style="background:#f3e5f5;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核17<br>176×1024</div>
+  <div style="background:#f3e5f5;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核18<br>176×1024</div>
+  <div style="background:#f3e5f5;padding:14px 6px;text-align:center;border-radius:4px;font-size:12px;">核19<br>176×1024</div>
+</div>
+<div style="font-size:12px;color:#555;margin:-4px 0 8px;">MM1 的 1024 × 4096 输出按 M 分 5 组（4 × 208 + 176）、N 分 4 组（1024），共 20 个核。每核内部再按 Cube 的 128 × 256 基础块循环。</div>
+
+<p>每核 MM1 的基础块数：$\lceil 208 &#x2F; 128 \rceil \times \lceil 1024 &#x2F; 256 \rceil &#x3D; 2 \times 4 &#x3D; 8$ 块（128×256 的块，M 方向最后一块只有 80 行）。20 个核合计 $20 \times 8 &#x3D; 160$ 块，每块计算 $128 \times 256 \times 1024$ 次乘加，K 方向按 baseK&#x3D;64 分成 16 次累加。</p>
+<p>把结果汇总成表：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>MM1</th>
+<th>MM2</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数学形状（M × N × K）</td>
+<td>1024 × 4096 × 1024</td>
+<td>1024 × 1024 × 4096</td>
+</tr>
+<tr>
+<td>Cube baseM &#x2F; baseN &#x2F; baseK</td>
+<td>128 &#x2F; 256 &#x2F; 64</td>
+<td>128 &#x2F; 256 &#x2F; 64</td>
+</tr>
+<tr>
+<td>L0A &#x2F; L0B &#x2F; L0C 占用</td>
+<td>32 KB &#x2F; 64 KB &#x2F; 128 KB</td>
+<td>同左</td>
+</tr>
+<tr>
+<td>L1 depthA1 &#x2F; depthB1 &#x2F; 合计</td>
+<td>8 &#x2F; 8 &#x2F; 384 KB</td>
+<td>同左</td>
+</tr>
+<tr>
+<td>核切分（M × N）</td>
+<td>5 × 4 &#x3D; 20 核</td>
+<td>5 × 4 &#x3D; 20 核</td>
+</tr>
+<tr>
+<td>每核 singleM × singleN</td>
+<td>208 × 1024</td>
+<td>208 × 256</td>
+</tr>
+<tr>
+<td>每核基础块数（128×256）</td>
+<td>8</td>
+<td>2</td>
+</tr>
+<tr>
+<td>每核读入</td>
+<td>x 208×1024×2 &#x3D; 416 KB，W1 1024×1024×2 &#x3D; 2 MB</td>
+<td>激活结果 208×4096×2 &#x3D; 1.6 MB，W2 4096×256×2 &#x3D; 2 MB</td>
+</tr>
+<tr>
+<td>每核写出</td>
+<td>208×1024×2 &#x3D; 416 KB → workspace1</td>
+<td>208×256×2 &#x3D; 104 KB → y</td>
+</tr>
+<tr>
+<td>Vector baseM1 × baseN1</td>
+<td>64 × 256</td>
+<td>—</td>
+</tr>
+<tr>
+<td>每核激活 tile 数</td>
+<td>⌈208&#x2F;64⌉ × ⌈1024&#x2F;256⌉ &#x3D; 4 × 4 &#x3D; 16</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p>FFN 必须在 GM 上开 workspace，因为 Cube 的结果要先给 Vector 做激活、再喂给第二个 Cube（§4.2）。<code>FFNSetTilingData()</code>（<code>ffn_tiling.cpp:1937-1988</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_host/ffn_tiling.cpp:1950-1970（节选）</span><br><span class="hljs-type">uint64_t</span> workspace1Tokens = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(maxTokens);<br><span class="hljs-type">uint64_t</span> workspace1Size = <span class="hljs-number">0</span>;<br><span class="hljs-keyword">if</span> (is310P) &#123;<br>    workspace1Size = <span class="hljs-number">0</span>;<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (key == HIGH_PRECISION_KEY || key == HIGH_PRECISION_BF16_KEY || isQuantBf16 || <span class="hljs-comment">/* bf16 伪量化 */</span>) &#123;<br>    workspace1Size = <span class="hljs-built_in">uint64_t</span>(workspace1Tokens) * n1 * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>);      <span class="hljs-comment">// MM1 输出 FP32</span><br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    workspace1Size = <span class="hljs-built_in">uint64_t</span>(workspace1Tokens) * n1 * HALF_DATA_SIZE;     <span class="hljs-comment">// MM1 输出 FP16</span><br>&#125;<br><span class="hljs-type">uint64_t</span> workspace2Size = <span class="hljs-built_in">uint64_t</span>(workspace1Tokens) * n1 * xDataTypeSize; <span class="hljs-comment">// 激活结果，与 x 同类型</span><br><span class="hljs-comment">// ...</span><br><span class="hljs-keyword">auto</span> syncWorkspaceSize = (aicNum &lt;&lt; <span class="hljs-number">1</span>) * <span class="hljs-number">32</span>;<br><span class="hljs-comment">// ...</span><br>workspaces[<span class="hljs-number">0</span>] = workspace1Size + workspace2Size + syncWorkspaceSize + SYS_WORKSPACE_SIZE;<br></code></pre></td></tr></table></figure>
+
+<p>对本例（高性能路径，key &#x3D; 2000）：</p>
+<table>
+<thead>
+<tr>
+<th>组成</th>
+<th>算式</th>
+<th>大小</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>workspace1（MM1 结果，FP16）</td>
+<td>$1024 \times 4096 \times 2$</td>
+<td>8 MB</td>
+</tr>
+<tr>
+<td>workspace2（激活结果，FP16）</td>
+<td>$1024 \times 4096 \times 2$</td>
+<td>8 MB</td>
+</tr>
+<tr>
+<td>syncWorkspace（核间同步 flag）</td>
+<td>$(20 \times 2) \times 32$</td>
+<td>1280 B</td>
+</tr>
+<tr>
+<td>系统预留 <code>SYS_WORKSPACE_SIZE</code></td>
+<td>常量 $16 \times 1024 \times 1024$</td>
+<td>16 MB</td>
+</tr>
+<tr>
+<td><strong>合计 <code>workspaces[0]</code></strong></td>
+<td></td>
+<td><strong>33,555,712 B ≈ 32 MB</strong></td>
+</tr>
+</tbody></table>
+<p>注意 workspace 按 <strong>maxTokens</strong> 而不是实际 token 数分配——有专家时 <code>maxTokens = bs</code>，所以 workspace 能容纳”所有 token 都落在同一个专家”的极端情况。若走默认的高精度路径（key &#x3D; 3），workspace1 变成 FP32 的 $1024 \times 4096 \times 4 &#x3D; 16,\mathrm{MB}$，合计 40 MB。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn.cpp:91-128（节选）</span><br><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">ffn</span><span class="hljs-params">(__gm__ <span class="hljs-type">uint8_t</span> *x, __gm__ <span class="hljs-type">uint8_t</span> *weight1, __gm__ <span class="hljs-type">uint8_t</span> *weight2,</span></span><br><span class="hljs-params"><span class="hljs-function">    __gm__ <span class="hljs-type">uint8_t</span> *expertTokens, __gm__ <span class="hljs-type">uint8_t</span> *bias1, __gm__ <span class="hljs-type">uint8_t</span> *bias2,</span></span><br><span class="hljs-params"><span class="hljs-function">    __gm__ <span class="hljs-type">uint8_t</span> *scale, __gm__ <span class="hljs-type">uint8_t</span> *offset, __gm__ <span class="hljs-type">uint8_t</span> *deqScale1, __gm__ <span class="hljs-type">uint8_t</span> *deqScale2,</span></span><br><span class="hljs-params"><span class="hljs-function">    __gm__ <span class="hljs-type">uint8_t</span> *antiquant_scale1, __gm__ <span class="hljs-type">uint8_t</span> *antiquant_scale2, __gm__ <span class="hljs-type">uint8_t</span> *antiquant_offset1,</span></span><br><span class="hljs-params"><span class="hljs-function">    __gm__ <span class="hljs-type">uint8_t</span> *antiquant_offset2, __gm__ <span class="hljs-type">uint8_t</span> *y, __gm__ <span class="hljs-type">uint8_t</span> *workSpace, __gm__ <span class="hljs-type">uint8_t</span> *tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    TPipe tPipe;<br>    <span class="hljs-built_in">GET_TILING_DATA</span>(tiling_data, tiling);<br>    <span class="hljs-type">const</span> FFNTilingData *__restrict ffn_tiling_data = &amp;tiling_data;<br>    <span class="hljs-type">const</span> TCubeTiling *__restrict mm1Tiling = &amp;(ffn_tiling_data-&gt;mm1TilingData);<br>    <span class="hljs-type">const</span> TCubeTiling *__restrict mm2Tiling = &amp;(ffn_tiling_data-&gt;mm2TilingData);<br>    __gm__ <span class="hljs-type">uint8_t</span> *user1 = <span class="hljs-built_in">GetUserWorkspace</span>(workSpace);<br>    <span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIC_1_2);     <span class="hljs-comment">// 默认：1 个 Cube 配 2 个 Vector 子块</span><br><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">2000</span>)) &#123; <span class="hljs-comment">// One matmul, float16</span><br>        <span class="hljs-built_in">KERNEL_TASK_TYPE</span>(<span class="hljs-number">2000</span>, KERNEL_TYPE_MIX_AIC_1_1);  <span class="hljs-comment">// FP16 路径改为 1 Cube 配 1 Vector</span><br>        <span class="hljs-keyword">using</span> mt = mmType&lt;half, CubeFormat::ND, CubeFormat::ND&gt;;<br>        mt::MT mm;                                        <span class="hljs-comment">// 只构造一个 MatMul 对象</span><br>        <span class="hljs-type">const</span> TCubeTiling *__restrict mmTiling = mm1Tiling-&gt;isBias ? mm1Tiling : mm2Tiling;<br>        <span class="hljs-built_in">REGIST_MATMUL_OBJ</span>(&amp;tPipe, <span class="hljs-built_in">GetSysWorkSpacePtr</span>(), mm, mmTiling);<br>        <span class="hljs-function">FFNHighPerformence&lt;half, mt&gt; <span class="hljs-title">op</span><span class="hljs-params">(mm, mm)</span></span>;          <span class="hljs-comment">// 两次 MatMul 共用它</span><br>        op.<span class="hljs-built_in">Init</span>(x, weight1, weight2, expertTokens, bias1, bias2, y, user1, ffn_tiling_data, &amp;tPipe);<br>        op.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">0</span>)) &#123; <span class="hljs-comment">// Two matmul, float16</span><br>        <span class="hljs-comment">// ... 构造 mm1、mm2 两个对象，其余相同</span><br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">3</span>)) &#123; <span class="hljs-comment">// high precision</span><br>        <span class="hljs-keyword">using</span> mt1 = mmWNDType&lt;half, <span class="hljs-type">float</span>&gt;;               <span class="hljs-comment">// MM1 的 C 为 FP32</span><br>        <span class="hljs-comment">// ...</span><br>        <span class="hljs-function">FFNHighPrecision&lt;half, mt1, mt2, <span class="hljs-type">float</span>, half, half&gt; <span class="hljs-title">op</span><span class="hljs-params">(mm1, mm2)</span></span>;<br>        <span class="hljs-comment">// ...</span><br>    &#125; <span class="hljs-comment">// ... key 1 / 2001 / 2002 / 2 / 6 / 12 / 7 / 11 / 15 / 13 / 14</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>三个与 RoPE 入口不同的地方：① <code>KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2)</code> 声明这是混合核，每个 block 含 1 个 Cube 和 2 个 Vector 子块，FP16 路径再用 <code>KERNEL_TASK_TYPE(2000, MIX_AIC_1_1)</code> 改成 1:1；② <code>REGIST_MATMUL_OBJ</code> 把 MatMul 对象注册到 <code>TPipe</code>，这是使用 MatMul 高阶 API 的固定写法；③ 本例的 key 恰好是 2000——因为 MM1 和 MM2 的 baseM&#x2F;N&#x2F;K 都是 128&#x2F;256&#x2F;64，Host 判定两者可以共用一个 MatMul 对象，省一份 L1&#x2F;L0 的描述开销。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><pre><code class=" mermaid">flowchart LR
+    subgraph GM[&quot;GM 全局内存&quot;]
+        X[&quot;x [1024,1024]&quot;]
+        W1[&quot;weight1 [1024,4096]&quot;]
+        WS1[&quot;workspace1 [1024,4096]&quot;]
+        WS2[&quot;workspace2 [1024,4096]&quot;]
+        W2[&quot;weight2 [4096,1024]&quot;]
+        Y[&quot;y [1024,1024]&quot;]
+    end
+    subgraph C1[&quot;Cube 侧 MM1&quot;]
+        L1A[&quot;L1: A 128KB + B 256KB&quot;]
+        L0[&quot;L0A 32KB / L0B 64KB / L0C 128KB&quot;]
+    end
+    subgraph V[&quot;Vector 侧 激活&quot;]
+        UB[&quot;UB: in 40KB + out 40KB + temp 112KB&quot;]
+    end
+    subgraph C2[&quot;Cube 侧 MM2&quot;]
+        L1B[&quot;L1 / L0 同 MM1&quot;]
+    end
+    X --&gt;|&quot;MTE2 搬入&quot;| L1A
+    W1 --&gt;|&quot;MTE2 搬入&quot;| L1A
+    L1A --&gt; L0
+    L0 --&gt;|&quot;MTE3 写出&quot;| WS1
+    WS1 --&gt;|&quot;DataCopyPad 到 UB&quot;| UB
+    UB --&gt;|&quot;Gelu / Relu / Silu / FasterGelu&quot;| UB
+    UB --&gt;|&quot;DataCopyPad 写回&quot;| WS2
+    WS2 --&gt;|&quot;MTE2 搬入&quot;| L1B
+    W2 --&gt;|&quot;MTE2 搬入&quot;| L1B
+    L1B --&gt; Y
+</code></pre>
+
+<p>和 RoPE 的”GM → UB → Vector → GM”相比，多出来的部分是 <strong>Cube 这一侧的 L1 → L0 → L0C 三级流水</strong>，以及 <strong>Cube 与 Vector 之间必须经过 GM workspace</strong>——Cube 的输出 L0C 不能直接被 Vector 读，Vector 的输出 UB 也不能直接被 Cube 读，两者只能在 GM 上交接。这就是 FFN 需要 32 MB workspace 的根本原因。</p>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：这条数据流意味着同一个数据块要<b>两次</b>穿越 GM——MM1 结果从 L0C 写到 workspace1（MTE3），Vector 再从 workspace1 读到 UB（MTE2），激活后写回 workspace2（MTE3），MM2 再从 workspace2 读进 L1（MTE2）。对本例每核 208×1024 的块，这是 416 KB × 4 = 1.6 MB 的额外搬运。设计文档 §4 指出瓶颈在 Cube 侧 MTE2（DDR → CubeCore），所以 tiling 的首要目标是让每字节 GM 数据在 L0 里被复用尽可能多次（§5）。
+</div>
+
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><p><strong>步骤 0：读入专家 token 数</strong>（<code>GetUbTokens()</code>，<code>ffn.h:258-278</code>）。无专家时直接写 <code>maxTokens</code>；有专家时把 <code>expert_tokens</code> 从 GM <code>DataCopy</code> 到一段 32 字节对齐的 UB：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn.h:261-276（节选）</span><br><span class="hljs-type">uint32_t</span> expertNum = tilingData-&gt;ffnBaseParams.expertNum;<br>TBuf&lt;QuePosition::VECCALC&gt; eTokens64Buf;<br>pipe-&gt;<span class="hljs-built_in">InitBuffer</span>(eTokens64Buf, <span class="hljs-built_in">AlignUp</span>&lt;UB_BLOCK_UNIT_SIZE&gt;(expertNum * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int64_t</span>))); <span class="hljs-comment">// 32-byte alignment</span><br>LocalTensor&lt;<span class="hljs-type">int64_t</span>&gt; ubTokens = eTokens64Buf.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">int64_t</span>&gt;();<br><span class="hljs-keyword">if</span> (<span class="hljs-built_in">likely</span>(expertTokens != <span class="hljs-literal">nullptr</span>)) &#123;<br>    expertTokensGm.<span class="hljs-built_in">SetGlobalBuffer</span>((__gm__ <span class="hljs-type">int64_t</span> *)expertTokens);<br>    <span class="hljs-built_in">DataCopy</span>(ubTokens, expertTokensGm, <span class="hljs-built_in">AlignUp</span>&lt;EXPERT_NUM_ALIGN&gt;(expertNum)); <span class="hljs-comment">// 32-byte alignment</span><br>    <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE2_S&gt;(EVENT_ID0);<br>    <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE2_S&gt;(EVENT_ID0);<br>    <span class="hljs-keyword">if</span> (tilingData-&gt;ffnBaseParams.tokensIndexFlag) &#123;<br>        <span class="hljs-built_in">TokensIndicesToValues</span>(ubTokens, expertNum);<br>    &#125;<br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    ubTokens.<span class="hljs-built_in">SetValue</span>(<span class="hljs-number">0</span>, <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(tilingData-&gt;ffnBaseParams.maxTokens));<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>步骤 1：ProcessNormal 的五步循环</strong>（<code>ffn_base.h:595-654</code>）。这是整个 kernel 的骨架，每个专家迭代一次：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn_base.h:618-653（节选）</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> <span class="hljs-built_in">expertI</span>(<span class="hljs-number">0</span>); expertI &lt; expertNum || mm1ExpertParallInfo.size &gt; <span class="hljs-number">0</span> || mm2ExpertParallInfo.size &gt; <span class="hljs-number">0</span>;<br>     ++expertI) &#123;<br>    tokensOffset += tokensThisLoop;<br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">likely</span>(expertI &lt; expertNum)) &#123;<br>        tokensThisLoop = ubTokens.<span class="hljs-built_in">GetValue</span>(expertI);      <span class="hljs-comment">// 本专家的 token 数</span><br>        <span class="hljs-keyword">if</span> (tokensThisLoop == <span class="hljs-number">0</span>) &#123; <span class="hljs-keyword">continue</span>; &#125;<br>        tokens = tokensThisLoop;<br>    &#125;<br>    <span class="hljs-comment">// Step0: detemine expert parallalism and core number for each expert.</span><br>    <span class="hljs-built_in">ComputeExpertParallNum</span>(expertI, tilingData-&gt;mm1TilingData.baseM, mm1ExpertParallInfo);<br>    <span class="hljs-built_in">ComputeExpertParallNum</span>(expertI, tilingData-&gt;mm1TilingData.baseM, mm2ExpertParallInfo);<br><br>    <span class="hljs-comment">// Step1: mm1</span><br>    <span class="hljs-keyword">if</span> (mm1ExpertParallInfo.expertParallelism &gt; <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-built_in">MM1Process</span>(mm1ExpertParallInfo, waitIterateAll, mnConfig, mm2WaitStatus, firstMM1);<br>        <span class="hljs-comment">// Step2: sync</span><br>        <span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE3_S&gt;(EVENT_ID7);<br>        <span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE3_S&gt;(EVENT_ID7);<br>        <span class="hljs-built_in">SyncAll</span>&lt;<span class="hljs-literal">true</span>&gt;();<br>    &#125;<br>    <span class="hljs-comment">// Step3: mm2</span><br>    <span class="hljs-keyword">if</span> (mm2ExpertParallInfo.expertParallelism &gt; <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-built_in">MM2Process</span>(mm2ExpertParallInfo, waitIterateAll, mnConfig, mm2WaitStatus);<br>    &#125;<br>    <span class="hljs-comment">// Step4: post-process ...</span><br>    mm1ExpertParallInfo.<span class="hljs-built_in">Clear</span>(mm1ExpertParallInfo.start);<br>    mm2ExpertParallInfo.<span class="hljs-built_in">Clear</span>(mm2ExpertParallInfo.start);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>Step0 的 <code>ComputeExpertParallelNum()</code>（<code>ffn.h:280-298</code>）是 MoE 场景的关键：若某个专家的 <code>tokens &lt;= baseM</code>（M 方向切不开，一个核就能吃完），就先把它缓存起来，攒够 <code>maxExpertParallelism</code> 个再让这些专家<strong>并行</strong>分占核；若 <code>tokens &gt; baseM</code>，则这个专家独占全部核、单独计算。对本例（无专家，<code>tokens = 1024 &gt; 128</code>）走后者，<code>expertParallelism = 1</code>。</p>
+<p>Step2 的 <code>SyncAll&lt;true&gt;()</code> 是 Cube-Vector 协同的必要同步：MM1 的 20 个核各自只算出输出的一小块，而 MM2 的每个核需要读<strong>整行</strong>激活结果（它的 A 矩阵是 $208 \times 4096$，横向跨 4 个核的输出），所以必须等所有核都完成 MM1 + 激活后才能开始 MM2。设计文档 §1 第 4 条说的正是这件事。是否需要在 MM1 与 MM2 之间同步由 <code>CheckSyncBeforeMM1()</code> 预先判断（本例 <code>waitIterateAll = true</code>，因为 MM2 最少只用 4 个核而 MM1 要用 20 个）。</p>
+<p><strong>步骤 2：MM1Compute——Cube 做第一个 MatMul</strong>（<code>ffn_base.h:170-208</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn_base.h:173-198（节选）</span><br><span class="hljs-type">uint32_t</span> mIdx = baseBlockIdx / mnConfig.blockDimN;              <span class="hljs-comment">// 本核在 M 方向的编号</span><br><span class="hljs-type">uint32_t</span> nIdx = baseBlockIdx % mnConfig.blockDimN;              <span class="hljs-comment">// 本核在 N 方向的编号</span><br><span class="hljs-type">uint32_t</span> tailN = nIdx * mnConfig.singleN;<br><span class="hljs-type">uint32_t</span> curSingleN = (nIdx == mnConfig.blockDimN - <span class="hljs-number">1</span>) ? (mnConfig.n - tailN) : mnConfig.singleN;<br><span class="hljs-type">uint32_t</span> curSingleM =<br>    (mIdx == mnConfig.blockDimM - <span class="hljs-number">1</span>) ? (mnConfig.m - mIdx * mnConfig.singleM) : mnConfig.singleM;<br><span class="hljs-type">uint64_t</span> outOffset = <span class="hljs-built_in">uint64_t</span>(outRowOffset + mIdx * mnConfig.singleM) * n1 + tailN;<br><span class="hljs-type">uint64_t</span> xCoreOffset = <span class="hljs-built_in">uint64_t</span>(tokensOffset + mIdx * mnConfig.singleM) * k1;<br><span class="hljs-type">uint64_t</span> w1CoreOffset = expertIdx * (<span class="hljs-type">uint64_t</span>)k1 * n1;<br>w1CoreOffset += tailN;                                          <span class="hljs-comment">// ND 格式：按列偏移</span><br><br>mm1.<span class="hljs-built_in">SetOrgShape</span>(mnConfig.m, n1, k1);<br>mm1.<span class="hljs-built_in">SetSingleShape</span>(curSingleM, curSingleN, k1);<br>mm1.<span class="hljs-built_in">SetTensorA</span>(xGm[xCoreOffset]);<br>mm1.<span class="hljs-built_in">SetTensorB</span>(weight1Gm[w1CoreOffset]);<br><span class="hljs-keyword">if</span> (hasBias1) &#123; mm1.<span class="hljs-built_in">SetBias</span>(bias1Gm[expertIdx * n1 + tailN]); &#125; <span class="hljs-keyword">else</span> &#123; mm1.<span class="hljs-built_in">ClearBias</span>(); &#125;<br>mm1.<span class="hljs-keyword">template</span> <span class="hljs-built_in">IterateAll</span>&lt;<span class="hljs-literal">true</span>&gt;(mm1WorkspaceGm[outOffset], <span class="hljs-literal">false</span>);   <span class="hljs-comment">// 同步：算完才返回</span><br>mm1.<span class="hljs-built_in">End</span>();<br></code></pre></td></tr></table></figure>
+
+<p><code>baseBlockIdx = coreIdx % coreNumEachExpert</code> 就是 §3.3 那张 5×4 网格里的编号；<code>mIdx / nIdx</code> 把一维核号还原成二维坐标，<code>curSingleM / curSingleN</code> 处理最后一行&#x2F;列的尾巴。<code>IterateAll&lt;true&gt;</code> 的模板参数 <code>sync = true</code> 表示阻塞到 MatMul 完成并把 L0C 写到 <code>mm1WorkspaceGm</code>，这样后面的 Vector 才能安全地读它。</p>
+<p><strong>步骤 3：Elewise1——Vector 做激活</strong>（<code>ffn_base.h:243-282</code> + <code>324-341</code>）。MM1 结果在 workspace1，激活结果写到 workspace2，用两层循环按 $64 \times 256$ 的 tile 搬运：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn_base.h:253-281（节选）</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> offsetM = <span class="hljs-number">0</span>; offsetM &lt; curSingleM; offsetM += ubBaseM) &#123;       <span class="hljs-comment">// ubBaseM = 64</span><br>    <span class="hljs-type">uint32_t</span> curBaseM = ubBaseM;<br>    <span class="hljs-keyword">if</span> (offsetM + ubBaseM &gt;= curSingleM) &#123; curBaseM = curSingleM - offsetM; &#125;<br>    <span class="hljs-type">uint32_t</span> curBaseN1 = ubBaseN;                                            <span class="hljs-comment">// ubBaseN = 256</span><br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> offsetN = <span class="hljs-number">0</span>; offsetN &lt; curSingleN; offsetN += ubBaseN) &#123;<br>        <span class="hljs-keyword">if</span> (offsetN + ubBaseN &gt;= curSingleN) &#123; curBaseN1 = curSingleN - offsetN; &#125;<br>        computeBaseN1 = AlignUp&lt;GetNumInUbBlock&lt;c1T&gt;&gt;(curBaseN1);<br>        computeSize = curBaseM * computeBaseN1;<br>        LocalTensor&lt;c1T&gt; inLocal = vecInQueue.<span class="hljs-built_in">AllocTensor</span>&lt;c1T&gt;();<br>        intriParams1.blockLen = curBaseN1 * <span class="hljs-keyword">sizeof</span>(c1T);       <span class="hljs-comment">// 每行真实字节数</span><br>        intriParams1.blockCount = curBaseM;                    <span class="hljs-comment">// 行数</span><br>        intriParams1.srcStride = (n1 - curBaseN1) * <span class="hljs-keyword">sizeof</span>(c1T); <span class="hljs-comment">// GM 里跳过其他核负责的列</span><br>        intriParams1.dstStride = <span class="hljs-number">0</span>;<br>        <span class="hljs-type">uint64_t</span> offset = (<span class="hljs-type">uint64_t</span>)(offsetM)*n1 + offsetN;<br>        <span class="hljs-built_in">DataCopyPad</span>(inLocal, mm1WorkspaceGm[mm1OutOffset + offset], intriParams1, padParams);<br>        vecInQueue.<span class="hljs-built_in">EnQue</span>(inLocal);<br>        <span class="hljs-built_in">Elewise1Compute</span>(computeSize);<br>        LocalTensor&lt;T&gt; activeResUb = vecOutQueue.<span class="hljs-built_in">DeQue</span>&lt;T&gt;();<br>        intriParams2.dstStride = (n1 - curBaseN1) * <span class="hljs-keyword">sizeof</span>(T);  <span class="hljs-comment">// 写回时同样跳过</span><br>        <span class="hljs-built_in">DataCopyPad</span>(mm2WorkspaceGm[activeOffset + offset], activeResUb, intriParams2);<br>        vecOutQueue.<span class="hljs-built_in">FreeTensor</span>(activeResUb);<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>srcStride / dstStride = (n1 - curBaseN1) * sizeof(T)</code> 是关键：workspace 里一行有 $N_1 &#x3D; 4096$ 列，本核只负责其中 <code>singleN = 1024</code> 列，所以搬进 UB 时跳过其他核的列、搬回去时也跳过。激活本身只是一次分发：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn_base.h:329-340（节选）</span><br>ActiveType active = <span class="hljs-built_in">ActiveType</span>(activeType);<br><span class="hljs-keyword">if</span> (active == ActiveType::FASTGELU) &#123;<br>    <span class="hljs-built_in">FasterGelu</span>(activeResUb, mm1ResUb, ubTemp, computeSize);<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (active == ActiveType::RELU) &#123;<br>    <span class="hljs-built_in">Relu</span>(activeResUb, mm1ResUb, computeSize);<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (active == ActiveType::SILU) &#123;<br>    <span class="hljs-built_in">Silu</span>(activeResUb, mm1ResUb, computeSize);<br>&#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (active == ActiveType::GELU) &#123;<br>    <span class="hljs-built_in">Gelu</span>(activeResUb, mm1ResUb, ubTemp, computeSize);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>Gelu</code> &#x2F; <code>FasterGelu</code> 是 CANN 的高阶 API，需要一块 <code>ubTemp</code> 临时空间——§3.3 算出的 112 KB <code>ubRestBytes</code> 就是给它们的（<code>Init()</code> 里 <code>pipe-&gt;InitBuffer(tmpBuff, ubRestBytes)</code>，<code>ffn_base.h:116-120</code>）。高精度路径的 <code>Elewise1ComputeHighPrecision()</code> 多一步 <code>Cast(activeResUb, activeResUbFp32, RoundMode::CAST_ROUND, computeSize)</code>，并且因为输入是 FP32，每 tile 行数减半（<code>curBaseM = ubBaseM / 2</code>，<code>ffn_base.h:287</code>）。</p>
+<p><strong>步骤 4：MM2Compute——Cube 做第二个 MatMul</strong>（<code>ffn_base.h:394-436</code>）。结构 MM1Compute 与完全对称，只有三处不同：A 矩阵换成 <code>mm2WorkspaceGm[xCoreOffset]</code>（激活结果）、输出直接写 <code>yGm</code>、以及 <code>IterateAll&lt;sync = false&gt;</code> <strong>异步</strong>发射：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/op_kernel/ffn_base.h:423-435（节选）</span><br>mm2.<span class="hljs-built_in">SetOrgShape</span>(mnConfig.m, n2, k2);<br>mm2.<span class="hljs-built_in">SetSingleShape</span>(curSingleM, curSingleN, k2);<br>mm2.<span class="hljs-built_in">SetTensorA</span>(mm2WorkspaceGm[xCoreOffset]);<br>mm2.<span class="hljs-built_in">SetTensorB</span>(weight2Gm[w2CoreOffset]);<br><span class="hljs-keyword">if</span> (hasBias2) &#123; mm2.<span class="hljs-built_in">SetBias</span>(bias2Gm[expertIdx * n2 + tailN]); &#125; <span class="hljs-keyword">else</span> &#123; mm2.<span class="hljs-built_in">ClearBias</span>(); &#125;<br>mm2.<span class="hljs-keyword">template</span> <span class="hljs-built_in">IterateAll</span>&lt;sync&gt;(yGm[outOffset], <span class="hljs-number">0</span>, <span class="hljs-literal">false</span>, !sync &amp;&amp; waitIterateAll);<br><span class="hljs-keyword">if</span> (sync || (!sync &amp;&amp; !waitIterateAll)) &#123;<br>    mm2.<span class="hljs-built_in">End</span>();<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>MM2 之后没有 Vector 步骤，所以不需要等它算完；<code>mm2WaitStatus = waitIterateAll</code> 记录”还有一次 MM2 没等”，由下一轮的 <code>SyncBeforeMM1()</code> 或循环结束时的 <code>MM2Process()</code> 来 <code>WaitIterateAll()</code>。这样 MM2 的尾段可以和下一个专家的 MM1 前段重叠（§5）。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><p>以核 0（<code>mIdx = 0, nIdx = 0</code>，负责 MM1 输出的 $[0:208, 0:1024]$ 块）为例，按时间顺序列出它做的事：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>动作</th>
+<th>数据量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Init</td>
+<td>绑定 GM 地址；<code>InitBuffer(vecInQueue, 1, 20480 × 2)</code>、<code>InitBuffer(vecOutQueue, 1, 20480 × 2)</code>、<code>InitBuffer(tmpBuff, 114656)</code></td>
+<td>UB 共 196576 B</td>
+</tr>
+<tr>
+<td>读 expert_tokens</td>
+<td>无专家，<code>ubTokens[0] = 1024</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>KernelTiling</td>
+<td><code>m=1024, n=4096 → singleM=208, singleN=1024, blockDim 5×4</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>MM1</td>
+<td>读 x 的 208 行（<code>xCoreOffset = 0</code>）、W1 的 1024 列；K 方向 1024&#x2F;64 &#x3D; 16 次累加；结果写 workspace1 <code>[0:208, 0:1024]</code></td>
+<td>读 416 KB + 2 MB，写 416 KB</td>
+</tr>
+<tr>
+<td>SyncAll</td>
+<td>等所有 20 个核完成 MM1 + 激活</td>
+<td>—</td>
+</tr>
+<tr>
+<td>激活</td>
+<td>16 个 tile（M 方向 64&#x2F;64&#x2F;64&#x2F;16，N 方向 256×4），每个 tile：GM→UB 32 KB、<code>Gelu</code>、UB→GM 32 KB</td>
+<td>读 416 KB，写 416 KB</td>
+</tr>
+<tr>
+<td>SyncAll（Step2）</td>
+<td>保证 workspace2 完整</td>
+<td>—</td>
+</tr>
+<tr>
+<td>KernelTiling（MM2）</td>
+<td><code>m=1024, n=1024 → singleM=208, singleN=256</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>MM2</td>
+<td>读 workspace2 的 208 行 × 4096 列、W2 的 256 列；K 方向 4096&#x2F;64 &#x3D; 64 次累加；写 y <code>[0:208, 0:256]</code></td>
+<td>读 1.6 MB + 2 MB，写 104 KB</td>
+</tr>
+</tbody></table>
+<p>Cube 侧每核 MM1 做 $208 \times 1024 \times 1024 \approx 2.18 \times 10^8$ 次乘加，MM2 做 $208 \times 256 \times 4096 \approx 2.18 \times 10^8$ 次乘加——两者相等，再次印证 §1.2 的观察。Vector 侧每核处理 $208 \times 1024 \approx 2.1 \times 10^5$ 个元素，相对 Cube 的 $10^8$ 量级少了三个数量级，这正是设计文档 §4 说”激活函数时间占比小于 5%”的原因。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p>把 §3.3、§4.4 的数字按 <code>Init()</code>（<code>ffn_base.h:113-120</code>）的分配方式汇总：</p>
+<table>
+<thead>
+<tr>
+<th>存储单元</th>
+<th>缓冲区</th>
+<th>算式</th>
+<th>占用</th>
+<th>容量</th>
+<th>验证</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>UB</td>
+<td><code>vecInQueue</code>（MM1 结果，FP16）</td>
+<td><code>ubCalSize × sizeof(c1T)</code> &#x3D; 20480 × 2</td>
+<td>40 KB</td>
+<td>192 KB</td>
+<td></td>
+</tr>
+<tr>
+<td>UB</td>
+<td><code>vecOutQueue</code>（激活结果，FP16）</td>
+<td><code>ubCalSize × sizeof(T)</code> &#x3D; 20480 × 2</td>
+<td>40 KB</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>UB</td>
+<td><code>ubTemp</code>（Gelu 临时空间）</td>
+<td><code>ubRestBytes</code></td>
+<td>112 KB</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>UB</td>
+<td>expert_tokens</td>
+<td>32 B 对齐</td>
+<td>32 B</td>
+<td></td>
+<td>合计 196608 B &#x3D; <strong>192 KB ≤ 192 KB</strong> ✓</td>
+</tr>
+<tr>
+<td>L0A</td>
+<td>A 矩阵双缓冲</td>
+<td>2 × (128 × 64 × 2)</td>
+<td>32 KB</td>
+<td>64 KB</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>L0B</td>
+<td>B 矩阵双缓冲</td>
+<td>2 × (256 × 64 × 2)</td>
+<td>64 KB</td>
+<td>64 KB</td>
+<td>✓（恰好占满）</td>
+</tr>
+<tr>
+<td>L0C</td>
+<td>C 矩阵，单缓冲</td>
+<td>128 × 256 × 4</td>
+<td>128 KB</td>
+<td>128 KB</td>
+<td>✓（恰好占满，故 <code>dbL0C = 1</code>）</td>
+</tr>
+<tr>
+<td>L1</td>
+<td>A 区 + B 区</td>
+<td>8 × 16 KB + 8 × 32 KB</td>
+<td>384 KB</td>
+<td>512 KB</td>
+<td>✓</td>
+</tr>
+</tbody></table>
+<p>这张表解释了为什么 baseM&#x2F;baseN&#x2F;baseK 是 128&#x2F;256&#x2F;64 而不能更大：L0B 和 L0C 已经<strong>恰好占满</strong>，任何一个量翻倍都会溢出。设计文档 §3.2 的 UB 分配表也给了同样的结论：高性能 FP16 场景 8 份（IO 4 份 + API 临时 4 份），<code>64 × 256 × 2 B = 32 KB</code> 一块，总计 128 KB；本例因为 <code>ubRestBytes</code> 吸收了全部剩余空间，实际 IO 块取 20 KB、临时块取 112 KB。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>Cube 侧：用满 L0、减少搬运。</strong> 设计文档 §3.1 给出的目标是”计算&#x2F;搬运比” $baseM \cdot baseN \cdot baseK &#x2F; (baseM \cdot baseK + baseN \cdot baseK) &#x3D; 1 &#x2F; (1&#x2F;baseM + 1&#x2F;baseN)$，它随 baseM、baseN 增大而增大；而 L0C 的 $baseM \cdot baseN \cdot 4 &lt; 128,\mathrm{KB}$ 又限制了两者乘积。128&#x2F;256 就是在这条约束下让比值最大的 16 对齐解。L1 的 <code>depthA1 = depthB1 = 8</code> 双缓冲让 MTE2 搬下一块 A&#x2F;B 时 Cube 可以继续算当前块。</p>
+<p><strong>多核：M&#x2F;N 两轴切分的取舍。</strong> <code>KernelTiling()</code> 的 while 循环（§3.3 的表）在”少切 N 多切 M”和”少切 M 多切 N”之间选单核块面积最小的方案。设计文档 §3.1 还说明了为什么不在 K 轴分核：K 轴切分需要额外累加或 atomic add，早期尝试性能不达预期，因此当前实现只在 M&#x2F;N 和专家维上分核。</p>
+<p><strong>MoE：专家并行。</strong> 当每个专家的 token 数都很少（$m_e \le baseM$）时，单个专家的 MatMul 填不满 20 个核，<code>ComputeExpertParallelNum()</code> 会把最多 <code>MAX_EXPERT_PARALLELISM = 10</code> 个专家缓存在一起（<code>ffn.h:76</code>），让它们各分一部分核同时计算。设计文档 §3.1 的例子：8 个专家各 16 个 token，MM1 的 $N_1 &#x3D; 2560$ 只够切 10 份，于是让两个专家各占 10 个核并行。混合并行的策略是”m 相近的专家放一起”，避免 <code>SyncAll</code> 时一半核空等。</p>
+<p><strong>流水：MM2 与下一轮 MM1 重叠。</strong> MM2 用 <code>IterateAll&lt;false&gt;</code> 异步发射（§4.3 步骤 4），下一个专家的 MM1 可以在 <code>SyncBeforeMM1()</code> 里先 <code>WaitIterateAll()</code> 再 <code>SyncAll()</code>，把等待推迟到必须同步的那一刻。无专家时只有一轮，这个优化体现不出来；但在 MoE 的 8～256 个专家循环里，它是 Cube 利用率的重要来源。</p>
+<p><strong>伪量化场景的 CV 流水。</strong> 设计文档 §4.2 描述了伪量化路径（key 6&#x2F;12）如何让 Vector 上的 <code>CastWeight</code>（把 INT8&#x2F;INT4 权重反量化成 FP16）与 Cube 上的 MatMul 并行：<code>CastWeight2</code> 与 MM1 同时跑，<code>CastWeight1</code> 与上一轮 MM2 同时跑。非量化场景没有做这类专门优化，因为激活函数的占比不到 5%。</p>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><h3 id="6-1-aclnn-两段式接口"><a href="#6-1-aclnn-两段式接口" class="headerlink" title="6.1 aclnn 两段式接口"></a>6.1 aclnn 两段式接口</h3><p>FFN 有三个版本的接口（<code>aclnnFFN</code> &#x2F; <code>aclnnFFNV2</code> &#x2F; <code>aclnnFFNV3</code>），示例用的是 V3（<code>op_host/op_api/aclnn_ffn_v3.h:79-85</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnFFNV3GetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *x, <span class="hljs-type">const</span> aclTensor *weight1, <span class="hljs-type">const</span> aclTensor *weight2, <span class="hljs-type">const</span> aclTensor *expertTokensOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *bias1Optional, <span class="hljs-type">const</span> aclTensor *bias2Optional, <span class="hljs-type">const</span> aclTensor *scaleOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *offsetOptional, <span class="hljs-type">const</span> aclTensor *deqScale1Optional, <span class="hljs-type">const</span> aclTensor *deqScale2Optional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *antiquantScale1Optional, <span class="hljs-type">const</span> aclTensor *antiquantScale2Optional,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *antiquantOffset1Optional, <span class="hljs-type">const</span> aclTensor *antiquantOffset2Optional, <span class="hljs-type">const</span> <span class="hljs-type">char</span> *activation,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">int64_t</span> innerPrecise, <span class="hljs-type">bool</span> tokensIndexFlag, <span class="hljs-type">const</span> aclTensor *y, <span class="hljs-type">uint64_t</span> *workspaceSize, aclOpExecutor **executor)</span></span>;<br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnFFNV3</span><span class="hljs-params">(<span class="hljs-type">void</span> *workspace, <span class="hljs-type">uint64_t</span> workspaceSize, aclOpExecutor *executor, aclrtStream stream)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p>14 个张量 + <code>activation</code> + <code>inner_precise</code> + <code>tokens_index_flag</code> 三个属性。<code>examples/test_aclnn_ffn.cpp</code> 的核心调用（一个 4×2 的小例子）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// ffn/ffn/examples/test_aclnn_ffn.cpp:81-84, 118-127（节选）</span><br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; selfShape = &#123;<span class="hljs-number">4</span>, <span class="hljs-number">2</span>&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; weight1Shape = &#123;<span class="hljs-number">2</span>, <span class="hljs-number">2</span>&#125;;     <span class="hljs-comment">// K1=2, N1=2</span><br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; weight2Shape = &#123;<span class="hljs-number">2</span>, <span class="hljs-number">2</span>&#125;;     <span class="hljs-comment">// K2=2, N2=2</span><br><span class="hljs-comment">// ... 创建 aclTensor（ACL_FLOAT16）</span><br>ret = <span class="hljs-built_in">aclnnFFNV3GetWorkspaceSize</span>(self, weight1, weight2, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-string">&quot;relu&quot;</span>, <span class="hljs-number">1</span>, <span class="hljs-literal">false</span>, out, &amp;workspaceSize, &amp;executor);<br>ret = <span class="hljs-built_in">aclnnFFNV3</span>(workspaceAddr, workspaceSize, executor, stream);<br></code></pre></td></tr></table></figure>
+
+<p>把 shape 换成 §1.3 的例子，只需 <code>selfShape = {1024, 1024}</code>、<code>weight1Shape = {1024, 4096}</code>、<code>weight2Shape = {4096, 1024}</code>，<code>activation</code> 传 <code>&quot;gelu&quot;</code>，其余可选参数全传 <code>NULL</code>，返回的 <code>workspaceSize</code> 应为 §3.4 算出的 33,555,712 字节。</p>
+<h3 id="6-2-UT-的组织方式"><a href="#6-2-UT-的组织方式" class="headerlink" title="6.2 UT 的组织方式"></a>6.2 UT 的组织方式</h3><p>和 RoPE 一样分三层，但多了一个 <code>tests/comm/</code> 目录放共用代码：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>测什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tests/utest/ts_ffn_tiling.cpp</code></td>
+<td>16 个 <code>FFNCase</code>，每个声明张量、<code>expertTokens</code> 取值、激活函数、<code>inner_precise</code>，断言 <code>ExpectTilingKey</code> 与 <code>blockDim</code>；在 <code>Ts_FFN_WithParam_Ascend910B3</code> 和 <code>Ascend310P3</code> 两个套件上实例化</td>
+</tr>
+<tr>
+<td><code>tests/utest/ts_ffn_kernel.cpp</code></td>
+<td>同样的 <code>FFNCase</code> 结构，在真实 910B3 上跑 kernel 并与 golden 比对（用例名与 tiling UT 一一对应，便于对照 tiling key 与实际执行结果）</td>
+</tr>
+<tr>
+<td><code>tests/utest_aclnn/ts_aclnn_ffn.cpp</code></td>
+<td>aclnn 接口层</td>
+</tr>
+<tr>
+<td><code>tests/comm/src/ffn_case.cpp</code>、<code>ffn_param.cpp</code>、<code>aclnn_ffn_case.cpp</code></td>
+<td>三层共用的用例执行、参数构造、golden 生成</td>
+</tr>
+</tbody></table>
+<p><code>ts_ffn_tiling.cpp:42-56</code> 的 <code>FFN_Moe_Case0</code> 是一个很好的对照：$x &#x3D; [1024, 5120]$、16 个专家各 64 个 token、<code>W_1 = [16, 5120, 20480]$、</code>inner_precise &#x3D; 1<code>，期望 tiling key 为 **2000**——与我们 §3.2 对&quot;两个 MatMul 同 baseM/N/K 时加 2000&quot;的分析一致；</code>Case8<code>把</code>inner_precise&#96; 改成 0，期望 key 变为 <strong>3</strong>。这两个用例可以作为验证本文 §3.2 的现成实验。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：FFN 算子为什么需要 workspace？能不能不要？</strong></p>
+<p>不能。两个 MatMul 之间夹着一个 Vector 侧的激活，而 Cube 的输出在 L0C、Vector 的输出在 UB，两者互不可见，只能在 GM 交接。所以 workspace1 放 MM1 结果、workspace2 放激活结果（§3.4）。本例各 8 MB，走高精度路径时 workspace1 翻倍到 16 MB。此外还有 1280 字节的同步 flag 和 16 MB 系统预留。</p>
+<p><strong>Q2：Cube 的 baseM&#x2F;baseN&#x2F;baseK 是怎么定出来的？</strong></p>
+<p>三个 L0 容量约束联立：L0B 双缓冲 $2 \cdot baseN \cdot baseK \cdot 2,\mathrm{B} \le 64,\mathrm{KB}$、L0A 双缓冲 $2 \cdot baseM \cdot baseK \cdot 2,\mathrm{B} \le 64,\mathrm{KB}$、L0C 单缓冲 $baseM \cdot baseN \cdot 4,\mathrm{B} \le 128,\mathrm{KB}$。代码先固定 <code>baseN = BEST_BASEN = 256</code>，由 L0B 反推 baseK &#x3D; 64，再由 L0A 和 L0C 取小得到 baseM &#x3D; 128（§3.3）。这套推导和设计文档 §3.1 的”128&#x2F;64&#x2F;256 最优组合”完全对应。</p>
+<p><strong>Q3：Host 侧 tiling 算了 singleCoreM&#x2F;N，为什么 kernel 里还要再算一次 <code>KernelTiling()</code>？</strong></p>
+<p>因为 MoE 场景下每个专家的 token 数只在 Device 上（<code>expert_tokens</code> 是 aclTensor），Host 只能按 <code>maxTokens = bs</code> 做最坏情况规划，并据此分配 workspace；真正的 M&#x2F;N 分核要到 kernel 读出 <code>tokens</code> 后才能算（§1.2、§4.3）。同时 <code>KernelTiling()</code> 还要在运行时决定是否让多个小专家并行分核。</p>
+<p><strong>Q4：MatMul 和激活之间的 <code>SyncAll</code> 为什么不能省？</strong></p>
+<p>MM1 按 M、N 两轴切到 20 个核，每个核只产出 $208 \times 1024$ 的一块；而 MM2 的每个核要读激活结果的<strong>整行</strong>（$208 \times 4096$，横跨 4 个核的 MM1 输出）。不等所有核写完 workspace2 就开始 MM2，会读到未激活的数据。代码在 Step2 用 <code>SetFlag/WaitFlag&lt;HardEvent::MTE3_S&gt;</code> 保证 MTE3 写回完成，再 <code>SyncAll&lt;true&gt;()</code>（§4.3）。</p>
+<p><strong>Q5：tiling key 2000 的”单 MatMul”是什么意思？为什么本例会命中？</strong></p>
+<p>当 MM1 和 MM2 的 baseM&#x2F;baseN&#x2F;baseK 完全相同时，两者的 L1&#x2F;L0 布局也一样，Host 给 key 加 2000，kernel 只构造一个 <code>Matmul</code> 对象、注册一份 tiling，MM1 和 MM2 共用它（§4.1）。本例 $K_1 &#x3D; N_2$、$N_1 &#x3D; K_2$ 使两个 MatMul 的形状互为转置，Cube 侧推导出的 128&#x2F;256&#x2F;64 自然相同。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/develop/aicore_develop_guide.md">算子开发指南</a></li>
+<li>FFN 算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/docs/FFN%E7%AE%97%E5%AD%90%E8%AE%BE%E8%AE%A1%E4%BB%8B%E7%BB%8D.md">FFN 融合算子设计介绍</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/docs/aclnnFFNV3.md">aclnnFFNV3 接口文档</a></li>
+<li>源码：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/op_host/ffn_tiling.cpp">ffn_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/op_kernel/ffn.cpp">ffn.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/op_kernel/ffn_base.h">ffn_base.h</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/ffn/ffn/op_kernel/ffn.h">ffn.h</a></li>
+<li>论文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>（FFN 的原始定义，公式 2）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2002.05202">GLU Variants Improve Transformer</a>（GEGLU &#x2F; SwiGLU 的来源）</li>
+<li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看”MatMul 高阶 API”和”Cube&#x2F;Vector 协同”相关章节）</li>
+<li>本系列上一篇：<a href="./01-rotary-position-embedding.md">01 RoPE——纯 Vector 算子的工程结构</a></li>
+</ul>
+<!-- 事实核对记录
+以下断言均已在 /home/z00802863/ops-transformer（分支 9.0.0，commit a138580d）中用 grep 回查：
+1. tiling key 常量：grep "ONE_MATMUL = 2 \* 1000\|HIGH_PERFORMANCE_KEY = 0\|HIGH_PRECISION_KEY = 3" ffn/ffn/op_host/ffn_tiling.cpp → 第 49-52 行命中；"ONE_MATMUL" 在 FFNSetTilingKey 第 1924 行用于 featureKey += ONE_MATMUL。
+2. Cube tiling 常量：grep "BEST_BASEN = 256\|MAX_BASEM = 256\|BEST_L1_PART1 = 160 \* 1024\|BEST_L1_PART2 = 128 \* 1024" ffn/ffn/op_host/ffn_tiling.cpp → 第 113-116 行命中；baseK 公式 "(platInfo.l0BSize / CONSTANT_TWO) / (baseN * xDataTypeSize)" 在第 1059、1142 行命中。
+3. UB 分份常量：grep "UB_PEFORMENCE_BLOCK_NUM_FP16 = 8\|UB_PEFORMENCE_IO_USED_BLOCK_FP16 = 4\|UB_PRECISION_BLOCK_NUM_FP16 = 18\|UB_PER_BLOCK_ALIGN = 4 \* 1024" ffn/ffn/op_host/ffn_tiling.cpp → 第 125、131、133-134 行命中。
+4. kernel 任务类型与 key 2000 分发：grep "KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2)\|KERNEL_TASK_TYPE(2000, KERNEL_TYPE_MIX_AIC_1_1)\|TILING_KEY_IS(2000)" ffn/ffn/op_kernel/ffn.cpp → 第 108、111-112 行命中。
+5. shape 约束 K1=N2 与 M 轴 INT32 检查：grep "K1=N2, K1<65536" ffn/ffn/README.md → 第 162 行；grep "32Byte-aligned M dim cannot be greater than INT32_MAX" ffn/ffn/op_host/ffn_tiling.cpp → 第 418 行。
+6. 设备侧分核函数：grep "__aicore__ inline void KernelTiling" ffn/ffn/op_kernel/ffn.h → 第 303 行；"ComputeExpertParallelNum" 定义在第 280 行、调用在 ffn_base.h 第 629-630 行。
+7. Cube→Vector→Cube 的交接 API：grep "IterateAll<true>(mm1WorkspaceGm" ffn/ffn/op_kernel/ffn_base.h → 第 197 行；"IterateAll<sync>(yGm" → 第 432 行；"SyncAll<true>()" → 第 638 行。
+8. workspace 公式：grep "SYS_WORKSPACE_SIZE = 16 \* 1024 \* 1024" ffn/ffn/op_host/ffn_tiling.cpp → 第 96 行；"workspaces\[0\] = workspace1Size + workspace2Size + syncWorkspaceSize + SYS_WORKSPACE_SIZE" → 第 1970 行。
+9. UT 对 key 2000/3 的断言：grep -n "ExpectInfo(true, 2000\|ExpectInfo(true, 3," ffn/ffn/tests/utest/ts_ffn_tiling.cpp → 第 46、116、161、175 行命中。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/FFN/" class="print-no-link">#FFN</a>
+      
+        <a href="/tags/MatMul/" class="print-no-link">#MatMul</a>
+      
+        <a href="/tags/Cube/" class="print-no-link">#Cube</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-02-ffn/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-03-flash-attention-score/" title="ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-01-rotary-position-embedding/" title="ops-transformer 算子学习笔记（一）：从 RotaryPositionEmbedding 看 Ascend C 算子的工程结构">
+                        <span class="hidden-mobile">ops-transformer 算子学习笔记（一）：从 RotaryPositionEmbedding 看 Ascend C 算子的工程结构</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

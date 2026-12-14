@@ -1,0 +1,1590 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文件路径相对于仓库根目录。本篇是”一对多”结构：精读 attention&#x2F;mla_preprocess（约 16k 行，只讲主路径），概述 attention&#x2F;lightning_indexer、attention">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-07-mla-sparse-attention/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文件路径相对于仓库根目录。本篇是”一对多”结构：精读 attention&#x2F;mla_preprocess（约 16k 行，只讲主路径），概述 attention&#x2F;lightning_indexer、attention">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T05:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="DeepSeek">
+<meta property="article:tag" content="MLA">
+<meta property="article:tag" content="Sparse Attention">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="推理">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 13:30" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          33k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          272 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文件路径相对于仓库根目录。本篇是”一对多”结构：精读 <code>attention/mla_preprocess</code>（约 16k 行，只讲主路径），概述 <code>attention/lightning_indexer</code>、<code>attention/sparse_flash_attention</code> 与 <code>attention/mla_prolog_v2</code>。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>第 01 篇讲 RoPE 时说过，ops-transformer 的算子是”一个算子 &#x3D; 一段模型结构的融合”。<code>mla_preprocess</code> 把这句话推到了极致：<strong>它把 DeepSeek 系列模型一层注意力里、除了 attention 本身以外的全部前处理，融合成了一个 kernel</strong>——RMSNorm、INT8 量化、三次矩阵乘（下投影、上投影、吸收矩阵）、两次 RoPE、两次写 KV Cache，全在一个 kernel 里完成，而且 Cube 和 Vector 两种核协同流水。</p>
+<p>“熟悉 DeepSeek &#x2F; MLA”是 NPU 算子岗 JD 里的高频关键词，但 MLA 不是一个算子，而是一组算子。把 JD 里的关键词拆开，对应关系如下：</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>对应的技术点</th>
+<th>本文章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>熟悉 MLA &#x2F; DeepSeek 推理</td>
+<td>低秩 KV 压缩的数学：q_lora_rank、kv_lora_rank、nope&#x2F;rope 分离、W^UK 吸收</td>
+<td>§1.2</td>
+</tr>
+<tr>
+<td>KV Cache 优化</td>
+<td>每 token 缓存 576 个元素 vs MHA 的 40960 个；PagedAttention 的 block&#x2F;slot 写入</td>
+<td>§1.3、§4.3</td>
+</tr>
+<tr>
+<td>量化与 W8A8 矩阵乘</td>
+<td>RmsNormQuant（per-tensor 非对称 INT8）、INT8×INT8→INT32 累加→反量化，descale 为 INT64</td>
+<td>§3.1、§4.3</td>
+</tr>
+<tr>
+<td>Cube &#x2F; Vector 协同</td>
+<td><code>ProcessCube()</code> 与 <code>ProcessVector()</code> 两种核通过 <code>FftsCrossCoreSync</code> 事件同步</td>
+<td>§4.2</td>
+</tr>
+<tr>
+<td>稀疏注意力（DSA）</td>
+<td><code>lightning_indexer</code> 选 top-k 位置 → <code>sparse_flash_attention</code> 只算被选中的 KV</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>算子变体演进</td>
+<td><code>mla_preprocess</code> → <code>mla_prolog_v2</code>（权重拆分）→ <code>_v3</code></td>
+<td>§6.3</td>
+</tr>
+</tbody></table>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>MlaPreprocess</code>（aclnn 接口 <code>aclnnMlaPreprocess</code>）</td>
+</tr>
+<tr>
+<td>类别</td>
+<td>推理场景，Multi-Head Latent Attention 前处理</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>Atlas A2（<code>ascend910b</code>）、A3（<code>ascend910_93</code>）</td>
+</tr>
+<tr>
+<td>输入 dtype</td>
+<td><code>input</code>&#x2F;<code>gamma_*</code>&#x2F;<code>beta_*</code>&#x2F;<code>cos</code>&#x2F;<code>sin</code>&#x2F;<code>wuk</code>：FP16 或 BF16；<code>wdqkv</code>&#x2F;<code>wuq</code>：INT8 或 BF16；<code>descale_*</code>：INT64（FP16 输入）或 FLOAT（BF16 输入）；<code>bias_*</code>：INT32</td>
+</tr>
+<tr>
+<td>输入 shape</td>
+<td><code>input [tokenNum, hiddenSize]</code>，<code>wdqkv [2112, hiddenSize]</code>，<code>wuq [headNum×192, 1536]</code>，<code>wuk [headNum, 128, 512]</code>，<code>cos/sin [tokenNum, 64]</code></td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>q_out [tokenNum, headNum, 512]</code>、<code>q_rope_out [tokenNum, headNum, 64]</code>、<code>kv_cache_out</code>、<code>kr_cache_out</code>（后两个与输入 cache 同 shape，原地写入）</td>
+</tr>
+<tr>
+<td>关键属性</td>
+<td><code>cache_mode</code>（0<del>3）、<code>quant_mode</code>（0</del>3，仅 0 已实现）、<code>epsilon</code>、<code>do_rms_norm</code></td>
+</tr>
+<tr>
+<td>约束</td>
+<td><code>tokenNum ∈ [0, 256]</code>；<code>hiddenSize ∈ [2048, 10240]</code> 且为 256 的倍数；<code>headNum ∈ {16, 32, 64, 128}</code>；<code>blockNum = 192</code>，<code>blockSize = 128</code></td>
+</tr>
+</tbody></table>
+<h3 id="1-2-数学定义：MLA-在压缩什么"><a href="#1-2-数学定义：MLA-在压缩什么" class="headerlink" title="1.2 数学定义：MLA 在压缩什么"></a>1.2 数学定义：MLA 在压缩什么</h3><p>先把论文记号和算子常量对齐。MLA 引入五个维度：<code>q_lora_rank</code>（Q 的低秩维度）、<code>kv_lora_rank</code>（KV 的低秩维度）、<code>qk_nope_head_dim</code>（Q&#x2F;K 中不加位置编码的部分）、<code>qk_rope_head_dim</code>（加 RoPE 的部分）、<code>v_head_dim</code>。DeepSeek-V2&#x2F;V3 公开配置中这五个值分别是 1536、512、128、64、128，<code>hiddenSize = 7168</code>（与 UT 的 <code>hiddenNum = 7168</code> 一致）。这些数字在算子里不是属性，而是<strong>硬编码的常量</strong>（<code>attention/mla_preprocess/op_host/mla_preprocess_tiling.cpp:36-41</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint64_t</span> CONCAT_SIZE = <span class="hljs-number">512</span>;          <span class="hljs-comment">// kv_lora_rank</span><br><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint64_t</span> HIDDEN_STRATE_ROPE = <span class="hljs-number">192</span>;   <span class="hljs-comment">// qk_nope_head_dim + qk_rope_head_dim = 128 + 64</span><br><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint64_t</span> HIDDEN_STRATE_MM = <span class="hljs-number">2112</span>;    <span class="hljs-comment">// q_lora_rank + kv_lora_rank + qk_rope_head_dim = 1536 + 512 + 64</span><br><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint64_t</span> HIDDEN_STRATE_RMS = <span class="hljs-number">1536</span>;   <span class="hljs-comment">// q_lora_rank</span><br><span class="hljs-keyword">constexpr</span> <span class="hljs-type">uint64_t</span> HEADDIM = <span class="hljs-number">64</span>;               <span class="hljs-comment">// qk_rope_head_dim</span><br></code></pre></td></tr></table></figure>
+
+<p>对第 $t$ 个 token 的隐状态 $h_t \in \mathbb{R}^{7168}$，MLA 的前处理分两路。<strong>KV 路</strong>只缓存一个低秩向量加一小段 RoPE 向量：</p>
+<p>$$ c^{KV}_t &#x3D; W^{DKV} h_t, \quad k^C_t &#x3D; \mathrm{RmsNorm}(c^{KV}_t; \gamma_2), \quad k^R_t &#x3D; \mathrm{RoPE}(W^{KR} h_t) $$</p>
+<p>$$ \text{KV Cache 每 token} &#x3D; \underbrace{k^C_t}<em>{\text{kv_lora_rank} &#x3D; 512} ,|, \underbrace{k^R_t}</em>{\text{qk_rope_head_dim} &#x3D; 64} \in \mathbb{R}^{576} $$</p>
+<p><strong>Q 路</strong>先下投影到 <code>q_lora_rank</code>，再按 head 上投影；nope 部分还要再乘一次 $W^{UK}$：</p>
+<p>$$ q^C_t &#x3D; \mathrm{RmsNorm}(W^{DQ} h_t; \gamma_1), \quad q^N_{t,i} &#x3D; W^{UK}_i , (W^{UQ}<em>i q^C_t), \quad q^R</em>{t,i} &#x3D; \mathrm{RoPE}(W^{QR}_i q^C_t), \quad i &#x3D; 1, \dots, \text{headNum} $$</p>
+<p>这里 $W^{UQ}_i q^C_t \in \mathbb{R}^{128}$ 是第 $i$ 个头的 nope 部分，$W^{UK}_i \in \mathbb{R}^{512 \times 128}$ 把它”吸收”到 KV 的低秩空间；$W^{QR}<em>i q^C_t \in \mathbb{R}^{64}$ 是 RoPE 部分。<strong>nope 和 rope 为什么必须分开？</strong> 因为 RoPE 是逐位置的旋转，$q^R</em>{t,i}{}^\top k^R_s$ 只依赖相对位置；如果把旋转加到 $c^{KV}$ 上，再乘 $W^{UK}$ 就会破坏这个性质。所以 64 维的 rope 部分必须单独缓存、单独计算。</p>
+<p>吸收的好处写在注意力打分里：对 query 位置 $t$ 和 key 位置 $s$，</p>
+<p>$$ \langle q_{t,i}, k_s \rangle &#x3D; {q^N_{t,i}}^\top c^{KV}<em>s + {q^R</em>{t,i}}^\top k^R_s &#x3D; \big(W^{UK}<em>i q^{UQ}</em>{t,i}\big)^{\top} c^{KV}<em>s + {q^R</em>{t,i}}^\top k^R_s &#x3D; {q^{UQ}_{t,i}}^\top \big((W^{UK}_i)^{\top} c^{KV}<em>s\big) + {q^R</em>{t,i}}^\top k^R_s $$</p>
+<p>无论从哪边看，都不需要把 $c^{KV}_s$ 展开成 128 个头的 K，这正是 KV Cache 能压缩的根本原因。算子 README 用更直白的写法给出了同一件事（<code>attention/mla_preprocess/README.md:38-54</code>）：$q^N &#x3D; \mathrm{RmsNormQuant}(x) \cdot W^{DQKV} \cdot W^{UK}$，$q^R &#x3D; \mathrm{ROPE}(x^Q)$，$k^N &#x3D; \mathrm{Cache}(\mathrm{RmsNorm}(x))$，$k^R &#x3D; \mathrm{Cache}(\mathrm{ROPE}(x))$。</p>
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>本篇的例子分两层。<strong>模型层</strong>取 B&#x3D;1、上下文 <code>seq_kv = 1024</code>、<code>headNum = 128</code>，用来算 KV Cache 的账；<strong>算子层</strong>受 <code>tokenNum ≤ 256</code> 的约束，取 <code>tokenNum = 256</code>（1024 个 token 的 prefill 分 4 次调用），<code>hiddenSize = 7168</code>，<code>headNum = 128</code>，<code>cacheMode = 1</code>，<code>quantMode = 0</code>，FP16 输入，<code>wdqkv</code>&#x2F;<code>wuq</code> 为 INT8 NZ 格式、<code>wuk</code> 为 FP16 ND 格式。UT 和 example 用的是 <code>tokenNum = 8</code>、<code>headNum = 32</code>（<code>tests/ut/op_host/test_mla_preprocess_tiling.cpp:38-40</code>），本文把 token 数放大到上限以便看清 Tiling 的切分。</p>
+<p>先看 W^DQKV 这一刀切在哪。<code>wdqkv</code> 的 shape 是 <code>[2112, 7168]</code>，输出 2112 列被拆成三段：</p>
+<div style="display:flex;gap:4px;align-items:stretch;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:6px 10px;border-radius:4px;flex:576;">W^DKV + W^KR：576 行<br><b>c_kv 512</b>（kv_lora_rank）+ <b>k_rope 64</b>（qk_rope_head_dim）</span>
+  <span style="background:#e8f5e9;padding:6px 10px;border-radius:4px;flex:1536;">W^DQ：1536 行<br><b>q_c 1536</b>（q_lora_rank）</span>
+</div>
+
+<div style="display:flex;gap:4px;align-items:stretch;margin:8px 0;">
+  <span style="background:#fff3e0;padding:6px 10px;border-radius:4px;flex:128;">wuq 输出每头<br><b>128</b> nope（qk_nope_head_dim）</span>
+  <span style="background:#fce4ec;padding:6px 10px;border-radius:4px;flex:64;">wuq 输出每头<br><b>64</b> rope（qk_rope_head_dim）</span>
+  <span style="background:#f3e5f5;padding:6px 10px;border-radius:4px;flex:512;">wuk：[128, 512] 每头<br>nope 128 → 吸收到 <b>512</b></span>
+</div>
+
+<p><strong>KV Cache 压缩前后对比</strong>（FP16，每 token；MHA 按”128 头、K 维 192 &#x3D; 128+64、V 维 128”的同等配置计算）：</p>
+<table style="border-collapse:collapse;margin:8px 0;">
+<tr style="background:#eeeeee;"><th style="padding:6px 10px;border:1px solid #ccc;">方案</th><th style="padding:6px 10px;border:1px solid #ccc;">每 token 缓存元素</th><th style="padding:6px 10px;border:1px solid #ccc;">每 token 字节</th><th style="padding:6px 10px;border:1px solid #ccc;">seq = 1024 总字节</th></tr>
+<tr><td style="padding:6px 10px;border:1px solid #ccc;">MHA（128 头）</td><td style="padding:6px 10px;border:1px solid #ccc;background:#ffebee;">128 × (192 + 128) = 40,960</td><td style="padding:6px 10px;border:1px solid #ccc;background:#ffebee;">81,920 B = 80 KiB</td><td style="padding:6px 10px;border:1px solid #ccc;background:#ffebee;">80 MiB</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #ccc;">MLA（本算子 cacheMode 1）</td><td style="padding:6px 10px;border:1px solid #ccc;background:#e8f5e9;">512 + 64 = 576</td><td style="padding:6px 10px;border:1px solid #ccc;background:#e8f5e9;">1,152 B = 1.125 KiB</td><td style="padding:6px 10px;border:1px solid #ccc;background:#e8f5e9;">1.125 MiB</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #ccc;"><b>压缩比</b></td><td colspan="3" style="padding:6px 10px;border:1px solid #ccc;"><b>40,960 / 576 = 71.1×</b>，节省 98.6%</td></tr>
+</table>
+
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：MLA 把 KV Cache 从"每头一份 K 和 V"变成"所有头共享一份 512 维 c_kv + 一份 64 维 k_rope"，代价是每次注意力要多乘一次 W^UK（吸收）。上面 71× 的比例是同等维度配置下的算术结果，不含量化。
+</div>
+
+<p><strong>算子层各输入输出的字节数</strong>（tokenNum &#x3D; 256，FP16 &#x3D; 2 B，INT8 &#x3D; 1 B）：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>字节</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>input</code></td>
+<td>[256, 7168] FP16</td>
+<td>3.5 MiB</td>
+<td>每行一个 token</td>
+</tr>
+<tr>
+<td><code>wdqkv</code></td>
+<td>[2112, 7168] INT8</td>
+<td>14.44 MiB</td>
+<td>下投影权重</td>
+</tr>
+<tr>
+<td><code>wuq</code></td>
+<td>[24576, 1536] INT8</td>
+<td>36 MiB</td>
+<td>24576 &#x3D; 128 × 192</td>
+</tr>
+<tr>
+<td><code>wuk</code></td>
+<td>[128, 128, 512] FP16</td>
+<td>16 MiB</td>
+<td>吸收矩阵，每头一个</td>
+</tr>
+<tr>
+<td><code>descale_0</code> &#x2F; <code>bias_0</code></td>
+<td>[2112] INT64 &#x2F; INT32</td>
+<td>16.5 KiB &#x2F; 8.25 KiB</td>
+<td>反量化参数</td>
+</tr>
+<tr>
+<td><code>descale_1</code> &#x2F; <code>bias_1</code></td>
+<td>[24576] INT64 &#x2F; INT32</td>
+<td>192 KiB &#x2F; 96 KiB</td>
+<td>反量化参数</td>
+</tr>
+<tr>
+<td><code>gamma_0</code>&#x2F;<code>beta_0</code></td>
+<td>[7168] FP16</td>
+<td>14 KiB 各</td>
+<td>第一次 RMSNorm</td>
+</tr>
+<tr>
+<td><code>gamma_1</code>&#x2F;<code>beta_1</code></td>
+<td>[1536] FP16</td>
+<td>3 KiB 各</td>
+<td>第二次 RMSNorm</td>
+</tr>
+<tr>
+<td><code>gamma_2</code></td>
+<td>[512] FP16</td>
+<td>1 KiB</td>
+<td>c_kv 的 RMSNorm，无 beta</td>
+</tr>
+<tr>
+<td><code>cos</code> &#x2F; <code>sin</code></td>
+<td>[256, 64] FP16</td>
+<td>32 KiB 各</td>
+<td>RoPE 表</td>
+</tr>
+<tr>
+<td><code>kv_cache</code></td>
+<td>[192, 128, 1, 576] FP16</td>
+<td>27 MiB</td>
+<td>192 块 × 128 slot；本次只写 256 个 slot &#x3D; 256 KiB</td>
+</tr>
+<tr>
+<td><code>kv_cache_rope</code></td>
+<td>[192, 128, 1, 64] FP16</td>
+<td>3 MiB</td>
+<td>本次写 256 × 64 × 2 &#x3D; 32 KiB</td>
+</tr>
+<tr>
+<td><code>slot_mapping</code></td>
+<td>[256] INT32</td>
+<td>1 KiB</td>
+<td>每个 token 写到哪个 slot</td>
+</tr>
+<tr>
+<td><code>q_out</code></td>
+<td>[256, 128, 512] FP16</td>
+<td>32 MiB</td>
+<td>吸收后的 Q nope</td>
+</tr>
+<tr>
+<td><code>q_rope_out</code></td>
+<td>[256, 128, 64] FP16</td>
+<td>4 MiB</td>
+<td>Q rope</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>注：README 写 cacheMode 1 时 <code>kvCache</code> 为 <code>[blockNum, blockSize, 1, 512]</code>，而 UT&#x2F;example&#x2F;kernel UT 传入的是 <code>[192, 128, 1, 576]</code>；kernel 侧只按 <code>slot × 512</code> 和 <code>slot × 64</code> 计算偏移（§4.3），本文按 UT 的 shape 记，这一点标记为<strong>待确认</strong>。</p>
+</blockquote>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构"><a href="#2-1-目录结构" class="headerlink" title="2.1 目录结构"></a>2.1 目录结构</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs text">attention/mla_preprocess/<br>├── op_host/<br>│   ├── mla_preprocess_def.cpp            # 算子定义：24 个输入、4 个输出、13 个属性，按 SoC 注册<br>│   ├── mla_preprocess_infershape.cpp     # 输出 shape 随 cacheMode 推导<br>│   ├── mla_preprocess_tiling.h/.cpp      # Tiling 入口：三个 matmul 的切分 + RMSNorm/RoPE/EinSum 的切分<br>│   └── mla_preprocess_tilingdata.h       # MlaTilingData：Host 与 Device 的契约（含 mm1/mm2/mm3 子结构）<br>├── op_kernel/<br>│   ├── mla_preprocess.cpp                # kernel 入口：按 tiling key 分发到 MLAOperation&lt;cacheMode, F1, F2, F3&gt;<br>│   ├── mla_preprocess_fp16.h             # FP16 主路径（2656 行）：MLAOperation、PpMatmulW8a8、RopeFp16、RmsNormQuant…<br>│   ├── mla_preprocess_bf16.h             # BF16 路径（3093 行）<br>│   ├── mla_preprocess_no_quant.h         # BF16 权重不量化的路径<br>│   ├── gm_to_l1_iterator.h / l1_to_l0_iterator.h / l0c_to_gm_iterator.h …  # Cube 侧 GM→L1→L0A/B→L0C→GM 的搬运迭代器<br>│   └── mla_mma.h / mla_simd.h / mla_mem.h / mla_kernel_utils.h            # Mmad 封装、向量工具、内存布局<br>├── examples/test_aclnn_mla_preprocess.cpp<br>├── tests/ut/op_host/test_mla_preprocess_&#123;tiling,infershape&#125;.cpp<br>└── tests/ut/op_kernel/test_mla_preprocess.cpp   # ICPU_SET_TILING_KEY(56) 跑 kernel<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码 examples/test_aclnn_mla_preprocess.cpp&quot;] --&gt; B[&quot;aclnnMlaPreprocessGetWorkspaceSize(...)&quot;]
+    B --&gt; C[&quot;op_host: InferShapeMlaPreprocess 按 cacheMode 推 q_out / q_rope_out&quot;]
+    C --&gt; D[&quot;op_host: TilingMLAPreprocess&quot;]
+    D --&gt; D1[&quot;RmsNormQuantTiling: 按向量核均分 token 行&quot;]
+    D --&gt; D2[&quot;RopeConcatTiling: 按 head 行均分到 2 倍 Cube 核数&quot;]
+    D --&gt; D3[&quot;PpMatmulTilingApi x3: mm1 / mm2 / mm3 的 m0 n0 k0 与 swizzle&quot;]
+    D --&gt; D4[&quot;SetMlapoWorkSpace: 三段 workspace 取最大值 x3&quot;]
+    D --&gt; D5[&quot;SetTilingKey: dtype cacheMode 格式 quantMode 位编码&quot;]
+    D5 --&gt; E[&quot;框架: SetBlockDim(aicNum) 启动 24 个 block&quot;]
+    E --&gt; F[&quot;op_kernel: mla_preprocess 入口 GET_TILING_DATA&quot;]
+    F --&gt; G&#123;&quot;TILING_KEY_IS(56)&quot;&#125;
+    G --&gt; H[&quot;MLAOperation 模板: cacheMode 1, wdqkv NZ, wuq NZ, wuk ND&quot;]
+    H --&gt; I[&quot;op.Init(...): 绑定 GM 地址、初始化三个 matmul 与四个向量阶段&quot;]
+    I --&gt; J[&quot;op.ProcessCube(): Cube 核跑 mm1 mm2 mm3&quot;]
+    I --&gt; K[&quot;op.ProcessVector(): Vector 核跑 RMSNorm RoPE 写 cache&quot;]
+</code></pre>
+
+<p>和 RoPE 不同的是最后两步：<strong>同一个 kernel 入口被两种核执行</strong>。<code>ProcessCube()</code> 的代码包在 <code>#ifdef __DAV_C220_CUBE__</code> 里，<code>ProcessVector()</code> 包在 <code>#ifdef __DAV_C220_VEC__</code> 里，各自只在自己那种核上编译执行。</p>
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><code>MlaTilingData</code>（<code>op_host/mla_preprocess_tilingdata.h</code>）可以按语义分成六组：</p>
+<table>
+<thead>
+<tr>
+<th>分组</th>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>全局</td>
+<td><code>numCore</code>、<code>n</code>（tokenNum）、<code>hiddtenState</code>、<code>epsilon</code>、<code>doRmsNorm</code>、<code>qDownOutFlag</code></td>
+<td>问题规模</td>
+</tr>
+<tr>
+<td>三个 matmul</td>
+<td><code>mm1</code> &#x2F; <code>mm2</code> &#x2F; <code>mm3</code>，每个是 <code>MlaPpMatmulTilingData</code>：<code>numBatch, m, k, n, m0, k0, n0, mLoop, kLoop, nLoop, coreLoop, swizzleCount, swizzleDirect, enShuffleK, blockDim, enLoadAllAmat, b0matPingPongBufferLen</code></td>
+<td>Cube 侧切分</td>
+</tr>
+<tr>
+<td>RMSNorm ×2</td>
+<td><code>rmsNumCore1/2</code>、<code>rmsNumCol1/2</code>、<code>rmsNumRow1/2</code>、<code>rmsQuantMin1/2</code></td>
+<td>Vector 侧按行均分</td>
+</tr>
+<tr>
+<td>RoPE + Cache</td>
+<td><code>hiddenSizeQ</code>、<code>headNumQ</code>、<code>headDim</code>、<code>concatSize</code>、<code>rotaryCoeff</code>、<code>ntokens</code>、<code>realCore</code>、<code>nlCoreRun</code>、<code>lCoreRun</code>、<code>maxNPerLoopForUb</code>、<code>preCoreLoopTime</code>、<code>preCoreLoopNLast</code>、<code>lastCoreLoopTime</code>、<code>lastCoreLoopNLast</code></td>
+<td>按 head 行均分</td>
+</tr>
+<tr>
+<td>EinSumQuant</td>
+<td><code>esqFrontCore</code> … <code>esqColTail</code>（11 个）</td>
+<td>仅 cacheMode 2 的 per-head INT8 量化</td>
+</tr>
+<tr>
+<td>workspace</td>
+<td><code>maxWorkspaceSize</code></td>
+<td>Device 侧据此切出 s1&#x2F;s2&#x2F;s3</td>
+</tr>
+</tbody></table>
+<p>三个 matmul 共用同一个子结构体，Host 用 <code>set_xxx()</code> 写、Device 用 <code>get_xxx()</code> 读：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_host/mla_preprocess_tilingdata.h:25-44</span><br><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(MlaPpMatmulTilingData)<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, numBatch);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, m);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, k);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, n);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, m0);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, k0);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, n0);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, mLoop);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, kLoop);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, nLoop);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, coreLoop);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, swizzleCount);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, swizzleDirect);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, enShuffleK);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, blockDim);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, enLoadAllAmat);<br><span class="hljs-built_in">TILING_DATA_FIELD_DEF</span>(<span class="hljs-type">int64_t</span>, b0matPingPongBufferLen);<br>END_TILING_DATA_DEF;<br></code></pre></td></tr></table></figure>
+
+<p><code>MlaTilingData</code> 里再以 <code>TILING_DATA_FIELD_DEF_STRUCT(MlaPpMatmulTilingData, mm1)</code> 的方式嵌入三份（<code>mm1</code>&#x2F;<code>mm2</code>&#x2F;<code>mm3</code>），所以 §3.3 表里每个数字都能在 Device 侧通过 <code>mlaParams.mm1.get_m0()</code> 这样的访问器拿到。</p>
+<p><strong>Tiling key 的编码规则</strong>（<code>mla_preprocess_tiling.cpp:459-468</code>）是一个 8 位的位域，再加一个”不量化”的偏移：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">uint64_t</span> tilingKey = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(inDtype == ge::DT_BF16);          <span class="hljs-comment">// bit7: BF16</span><br>tilingKey = (tilingKey &lt;&lt; <span class="hljs-number">2</span>) + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(param.cacheMode);      <span class="hljs-comment">// bit6-5: cacheMode</span><br>tilingKey = (tilingKey &lt;&lt; <span class="hljs-number">1</span>) + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(formatWeight1 == ge::FORMAT_FRACTAL_NZ); <span class="hljs-comment">// bit4: wdqkv NZ</span><br>tilingKey = (tilingKey &lt;&lt; <span class="hljs-number">1</span>) + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(formatWeight2 == ge::FORMAT_FRACTAL_NZ); <span class="hljs-comment">// bit3: wuq NZ</span><br>tilingKey = (tilingKey &lt;&lt; <span class="hljs-number">1</span>) + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(formatWeight3 == ge::FORMAT_FRACTAL_NZ); <span class="hljs-comment">// bit2: wuk NZ</span><br>tilingKey = (tilingKey &lt;&lt; <span class="hljs-number">2</span>) + <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(param.quantMode);      <span class="hljs-comment">// bit1-0: quantMode</span><br><span class="hljs-keyword">if</span> (!doRmsQuant) &#123; tilingKey += <span class="hljs-number">1000</span>; &#125;  <span class="hljs-comment">// 1000 : 代表匹配量化输入分支</span><br></code></pre></td></tr></table></figure>
+
+<p>于是本文例子 <code>FP16 / cacheMode 1 / wdqkv NZ / wuq NZ / wuk ND / quantMode 0</code> 的 key 是 $0 \times 2^7 + 1 \times 2^5 + 1 \times 2^4 + 1 \times 2^3 + 0 \times 2^2 + 0 &#x3D; 32 + 16 + 8 &#x3D; 56$，与 UT 断言的 <code>expectTilingKey = 56UL</code> 一致。kernel 入口文件里的注释直接写出了这个含义：<code>TILING_KEY_IS(56)</code> 对应 <code>fp16_cm1_nz_nz_nd_qm0</code>。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（mla-preprocess-def-cpp-节选）"><a href="#3-1-算子定义（mla-preprocess-def-cpp-节选）" class="headerlink" title="3.1 算子定义（mla_preprocess_def.cpp 节选）"></a>3.1 算子定义（<code>mla_preprocess_def.cpp</code> 节选）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;input&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(qDtype).<span class="hljs-built_in">Format</span>(qFormat).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;quant_offset_0&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(int8_Dtype).<span class="hljs-built_in">Format</span>(qFormat).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;wdqkv&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(int8_fp16_Dtype).<span class="hljs-built_in">Format</span>(nzFormat).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;descale_0&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(int64_fp32_Dtype).<span class="hljs-built_in">Format</span>(qFormat).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;wuk&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(qDtype).<span class="hljs-built_in">Format</span>(nd_nd_nz_Format).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Input</span>(<span class="hljs-string">&quot;kv_cache&quot;</span>).<span class="hljs-built_in">ParamType</span>(REQUIRED).<span class="hljs-built_in">DataType</span>(fp16_int8_Dtype).<span class="hljs-built_in">Format</span>(nd_nz_Format).<span class="hljs-built_in">AutoContiguous</span>();<br><span class="hljs-comment">// ... 共 24 个输入、4 个输出 ...</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;wdq_dim&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(HUNDRED_TWENTY_EIGHT);   <span class="hljs-comment">// 默认 128</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;q_rope_dim&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(SIXTY_FOUR);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;k_rope_dim&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(SIXTY_FOUR);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;epsilon&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Float</span>(<span class="hljs-number">1e-05f</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;cache_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;quant_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-comment">// ...</span><br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910b&quot;</span>, aicore_config);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910_93&quot;</span>, aicore_config);<br></code></pre></td></tr></table></figure>
+
+<p>三处值得注意：<strong>dtype 用向量枚举</strong>——<code>qDtype</code> 是 24 个元素的列表，每个位置对应一个输入的允许类型，<code>int8_fp16_Dtype</code> 前 12 项是 INT8、后 12 项是 FP16&#x2F;BF16，意思是”同一个输入 slot 允许 INT8 或浮点”；<strong><code>descale_*</code> 的 dtype 跟着 <code>input</code> 走</strong>——FP16 输入用 INT64 descale，BF16 输入用 FLOAT（<code>int64_fp32_Dtype</code>），对应两种不同的反量化实现；<strong><code>wdq_dim</code> 的默认值是 128</strong>，而 README 写”目前只支持 1536”，两者不一致，以 README 为准并标记<strong>待确认</strong>。</p>
+<h3 id="3-2-Tiling-划分表：什么输入走哪条路径"><a href="#3-2-Tiling-划分表：什么输入走哪条路径" class="headerlink" title="3.2 Tiling 划分表：什么输入走哪条路径"></a>3.2 Tiling 划分表：什么输入走哪条路径</h3><p>这个算子没有用第 01 篇的 <code>REGISTER_OPS_TILING_TEMPLATE</code> 注册表，而是<strong>一个 tiling 函数 + 位编码 key</strong>。所有路径都在同一份 host 代码里，由 key 在 device 侧分发：</p>
+<table>
+<thead>
+<tr>
+<th>cacheMode</th>
+<th>含义（<code>mla_preprocess_fp16.h:59-62</code>）</th>
+<th>kv_cache_out（README）</th>
+<th>q_out</th>
+<th>key（FP16，wdqkv&#x2F;wuq 为 NZ、wuk 为 ND）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><code>CACHE_MODE_KVCACHE</code>：单入单出，k 与 rope 拼接</td>
+<td>[blockNum, blockSize, 1, 576]</td>
+<td>[tokenNum, headNum, 576]（nope 512 + rope 64 拼在一起）</td>
+<td>24</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>CACHE_MODE_KROPE_CTKV</code>：双入双出</td>
+<td>[blockNum, blockSize, 1, 512] + kr [., ., 1, 64]</td>
+<td>[tokenNum, headNum, 512] + q_rope_out [., ., 64]</td>
+<td>56</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>CACHE_MODE_INT8_NZCACHE</code>：高性能 cache，NZ 存储，ctkv 为 INT8</td>
+<td>[blockNum, headNum×512&#x2F;32, blockSize, 32] INT8</td>
+<td>[tokenNum, headNum, 512] INT8</td>
+<td>88</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>CACHE_MODE_NZCACHE</code>：NZ 存储，不做 INT8</td>
+<td>[blockNum, headNum×512&#x2F;16, blockSize, 16]</td>
+<td>[tokenNum, headNum, 512]</td>
+<td>120</td>
+</tr>
+</tbody></table>
+<p>三个权重全是 NZ 时 key 分别再加 28（28 &#x2F; 60 &#x2F; 92 &#x2F; 124）；三个全是 ND 时为 0 &#x2F; 32 &#x2F; 64 &#x2F; 96（kernel 入口里 <code>TILING_KEY_IS(64)</code> 对应 <code>CACHE_MODE_INT8_NZCACHE, ND, ND, ND</code>，可以对照）。key 的低两位再区分 <code>quantMode</code>（+1 是 per-token 对称量化，走 <code>MLAOperation&lt;half, 1, …, QuantMode::PER_TOKEN_SYMM_QUANT&gt;</code> 这另一套模板），+1000 是 BF16 权重不量化（走 <code>mla_preprocess_no_quant.h</code>）。整个入口文件 1206 行，几乎全是这样一棵 if 树，共 100 多个 key。</p>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p>host 侧 <code>Init()</code>（<code>mla_preprocess_tiling.cpp:647-661</code>）依次调用四个切分函数。平台取 Atlas A2 的 24 个 Cube 核（<code>aicNum</code>）、48 个向量核（<code>aivNum</code>）。</p>
+<p><strong>(a) 三个 matmul 的切分。</strong> 三个 <code>PpMatmulTilingApi</code> 的构造参数是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// numBatch, m, k, n, transA, transB, enDequant</span><br><span class="hljs-function">PpMatmulTilingApi <span class="hljs-title">mm1TilingApi</span><span class="hljs-params">(<span class="hljs-number">1</span>, param.N, hiddtenState, HIDDEN_STRATE_MM, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>, enDequant, deqOnTheFly, aicNum, ...)</span></span>;   <span class="hljs-comment">// x_q · W^DQKV</span><br><span class="hljs-function">PpMatmulTilingApi <span class="hljs-title">mm2TilingApi</span><span class="hljs-params">(<span class="hljs-number">1</span>, param.N, HIDDEN_STRATE_RMS, param.headNum * HIDDEN_STRATE_ROPE, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>, enDequant, ...)</span></span>; <span class="hljs-comment">// q_c · W^UQ</span><br><span class="hljs-function">PpMatmulTilingApi <span class="hljs-title">mm3TilingApi</span><span class="hljs-params">(param.headNum, param.N, CONST_128, CONCAT_SIZE, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, deqOnTheFly, aicNum, ...)</span></span>;  <span class="hljs-comment">// q_nope · W^UK，按 head 分 batch</span><br></code></pre></td></tr></table></figure>
+
+<p><code>GetTileSize()</code> 的逻辑是：在 16×16 到 512×512 的 (m0, n0) 候选里，剔除 L0C 放不下的（<code>m0 × n0 × 4 B &gt; 128 KiB</code>）和反量化路径下 <code>n0 &gt; 256</code> 的，用代价函数 $1&#x2F;n_0 + 1&#x2F;m_0$（A、B 都在 L2 里时系数为 1）挑最小者；随后 <code>UpdateTileSize()</code> 对”M 一轮就能算完、B 需要转置”的情况做一次特判，把 n0 改成”让每个核至少分到一块”的宽度；最后 <code>Swizzle()</code> 在 1~blockDim 里找一个 swizzle 宽度，让相邻核读的 B 块尽量重叠。按源码逐步算：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>mm1：x_q · W^DQKV</th>
+<th>mm2：q_c · W^UQ</th>
+<th>mm3：q_nope · W^UK</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>batch × M × K × N</td>
+<td>1 × 256 × 7168 × 2112</td>
+<td>1 × 256 × 1536 × 24576</td>
+<td>128 × 256 × 128 × 512</td>
+</tr>
+<tr>
+<td>代价函数选中</td>
+<td>m0 &#x3D; 256, n0 &#x3D; 128</td>
+<td>m0 &#x3D; 256, n0 &#x3D; 128</td>
+<td>m0 &#x3D; 128, n0 &#x3D; 256</td>
+</tr>
+<tr>
+<td><code>UpdateTileSize</code> 特判</td>
+<td>n0 &#x3D; 96（2112 &#x2F; 24 核 ≈ 88，向上取 16 的倍数）</td>
+<td>保持 128</td>
+<td>不触发（transB &#x3D; false）</td>
+</tr>
+<tr>
+<td>最终 m0 × n0</td>
+<td>256 × 96 → L0C 96 KiB</td>
+<td>256 × 128 → L0C 128 KiB（满）</td>
+<td>128 × 256 → L0C 128 KiB（满）</td>
+</tr>
+<tr>
+<td>mLoop &#x2F; nLoop &#x2F; kLoop</td>
+<td>1 &#x2F; 22 &#x2F; 14</td>
+<td>1 &#x2F; 192 &#x2F; 3</td>
+<td>2 &#x2F; 2 &#x2F; 1</td>
+</tr>
+<tr>
+<td>coreLoop → blockDim</td>
+<td>22 → 22 核</td>
+<td>192 → 24 核（每核 8 块）</td>
+<td>512 → 24 核（每核约 21 块）</td>
+</tr>
+<tr>
+<td>k0</td>
+<td>512</td>
+<td>512</td>
+<td>256（K 只有 128，一轮算完）</td>
+</tr>
+<tr>
+<td>swizzle</td>
+<td>count &#x3D; 8, direct &#x3D; 1 (Nz)</td>
+<td>count &#x3D; 8, direct &#x3D; 1</td>
+<td>count &#x3D; 3, direct &#x3D; 1</td>
+</tr>
+</tbody></table>
+<p>k0 的来历：反量化路径下 L1 可用 $524288 - 2048 - 4096 &#x3D; 518144$ B，减半做 ping-pong 后每个 k 步放 A 和 B 各一份：$k_0 &#x3D; \lfloor (518144 &#x2F; 2) &#x2F; ((256 + 96) \times 1,\text{B}) \rfloor &#x3D; 736$，再向下取 512 的倍数得 512。于是 mm1 每个 k 步搬 A &#x3D; 256 × 512 &#x3D; 128 KiB、B &#x3D; 96 × 512 &#x3D; 48 KiB，共 176 KiB，14 步覆盖 K &#x3D; 7168。</p>
+<p><strong>(b) RMSNorm 的切分</strong>（<code>RmsNormQuantTiling</code>）：按向量核均分 token 行，<code>row_work = ⌈256 / 48⌉ = 6</code>，实际需要 $\lceil 256&#x2F;6 \rceil &#x3D; 43$ 个向量核：42 个核各 6 行，最后 1 个核 4 行。</p>
+<p><strong>(c) RoPE 的切分</strong>（<code>RopeConcatTiling</code>）：把”token × head”看成行，<code>allHeadNum = 256 × 128 = 32768</code> 行，<code>maxCore = 24 × 2 = 48</code>，每核 $\lceil 32768 &#x2F; 48 \rceil &#x3D; 683$ 行。UB 每行要放 q（FP16 + FP32）、反向 q（FP32）、sin&#x2F;cos（FP16 + FP32）和拼接缓冲，<code>allSize = 64 × (3 × 6 + 2 × 4) + 512 × 2 = 2688</code> B，<code>maxNPerLoopForUb = ⌊196352 / 2688⌋ = 73</code> 行，所以每核循环 $\lceil 683 &#x2F; 73 \rceil &#x3D; 10$ 次。</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph SG1[&quot;mm1: M=256 K=7168 N=2112&quot;]
+        A1[&quot;m0=256 行: 全部 token 一块&quot;] --&gt; A2[&quot;n0=96 列 x 22 块&quot;]
+        A2 --&gt; A3[&quot;22 个 Cube 核各 1 块&quot;]
+        A3 --&gt; A4[&quot;每块沿 K 走 14 步, 每步 512&quot;]
+    end
+    subgraph SG2[&quot;mm2: M=256 K=1536 N=24576&quot;]
+        B1[&quot;m0=256 行&quot;] --&gt; B2[&quot;n0=128 列 x 192 块&quot;]
+        B2 --&gt; B3[&quot;24 个 Cube 核各 8 块&quot;]
+        B3 --&gt; B4[&quot;每块沿 K 走 3 步&quot;]
+    end
+    subgraph SG3[&quot;RMSNorm: 256 行按 48 向量核均分&quot;]
+        C1[&quot;row_work = 6 行/核&quot;] --&gt; C2[&quot;43 核有活: 42 核 x 6 行 + 1 核 x 4 行&quot;]
+    end
+    subgraph SG4[&quot;RoPE: 256 x 128 = 32768 个 head 行&quot;]
+        D1[&quot;48 核各 683 行&quot;] --&gt; D2[&quot;UB 每次 73 行, 循环 10 次&quot;]
+    end
+</code></pre>
+
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p><code>SetMlapoWorkSpace()</code> 把中间结果放在用户 workspace 里，分四项取最大（<code>mla_preprocess_tiling.cpp:477-493</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>公式</th>
+<th>本文例子</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>S1</td>
+<td><code>n × hiddenSize × 1 B</code>（cacheMode 2 时取与 <code>headNum × 512 × 2 B</code> 的较大者）</td>
+<td>256 × 7168 &#x3D; 1.75 MiB</td>
+<td>量化后的 $x_q$，INT8</td>
+</tr>
+<tr>
+<td>S2</td>
+<td><code>n × headNum × 192 × 2 B</code></td>
+<td>256 × 24576 × 2 &#x3D; 12 MiB</td>
+<td>mm2 输出，每头 192 列</td>
+</tr>
+<tr>
+<td>S3</td>
+<td><code>n × 2112 × 2 B</code></td>
+<td>256 × 2112 × 2 &#x3D; 1.03 MiB</td>
+<td>mm1 输出</td>
+</tr>
+<tr>
+<td>S4</td>
+<td><code>n × max(headNum × 192, 2112) × 8 B</code></td>
+<td>256 × 24576 × 8 &#x3D; 48 MiB</td>
+<td>INT64 中间量</td>
+</tr>
+</tbody></table>
+<p><code>maxWorkspaceSize = 48 MiB</code>；FP16 路径申请 <code>3 × 48 MiB = 144 MiB</code> 加系统 workspace（BF16 或 per-token 量化路径是 <code>4 ×</code> 再加 <code>n × 8 B</code>）。Device 侧按 <code>maxWorkspaceSize</code> 把它切成 <code>s1Gm / s2Gm / s3Gm</code> 三段。注意实际只用到了 S1~S3 的量级，S4 这一项在 FP16 路径下是按 INT64 预留的，这一点是读代码得到的事实，其设计意图标记<strong>待确认</strong>。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess.cpp:26-53</span><br><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span></span><br><span class="hljs-function"><span class="hljs-title">mla_preprocess</span><span class="hljs-params">(GM_ADDR hiddenStateGm, GM_ADDR gamma1Gm, <span class="hljs-comment">/* ...24 个输入... */</span> GM_ADDR qGm,</span></span><br><span class="hljs-params"><span class="hljs-function">               GM_ADDR keycacheOutGm, GM_ADDR qGm2, GM_ADDR keycacheOutGm2, GM_ADDR workspace, GM_ADDR tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">SetAtomicnone</span>();<br>    <span class="hljs-built_in">SetMasknorm</span>();<br>    <span class="hljs-built_in">GET_TILING_DATA</span>(tilingData, tiling);<br>    <span class="hljs-keyword">auto</span> s1Gm = AscendC::<span class="hljs-built_in">GetUserWorkspace</span>(workspace);<br>    <span class="hljs-keyword">auto</span> s2Gm = s1Gm + tilingData.maxWorkspaceSize;<br>    <span class="hljs-keyword">auto</span> s3Gm = s2Gm + tilingData.maxWorkspaceSize;<br><span class="hljs-meta">#<span class="hljs-keyword">if</span> ORIG_DTYPE_INPUT == DT_FLOAT16</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">0</span>)) &#123;<br>        <span class="hljs-function">MLAOperation&lt;CACHE_MODE_KVCACHE, DataFormat::ND, DataFormat::ND, DataFormat::ND&gt; <span class="hljs-title">op</span><span class="hljs-params">(tilingData)</span></span>;<br>        op.<span class="hljs-built_in">Init</span>(hiddenStateGm, <span class="hljs-comment">/* ... */</span> s1Gm, s2Gm, s3Gm, <span class="hljs-literal">nullptr</span>);<br>        op.<span class="hljs-built_in">ProcessCube</span>();<br>        op.<span class="hljs-built_in">ProcessVector</span>();<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">4</span>)) &#123; <span class="hljs-comment">/* ... */</span><br>    <span class="hljs-comment">// ...</span><br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">56</span>)) &#123;<br>        MLAOperation&lt;CACHE_MODE_KROPE_CTKV, DataFormat::NZ, DataFormat::NZ, DataFormat::ND&gt; <span class="hljs-built_in">op</span>(tilingData);<br>        op.<span class="hljs-built_in">Init</span>(hiddenStateGm, <span class="hljs-comment">/* ... */</span> s1Gm, s2Gm, s3Gm, <span class="hljs-literal">nullptr</span>);<br>        op.<span class="hljs-built_in">ProcessCube</span>();<br>        op.<span class="hljs-built_in">ProcessVector</span>();<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>三个细节：<strong><code>ORIG_DTYPE_INPUT</code> 是编译期宏</strong>，FP16 和 BF16 分别包含不同的头文件、各自编译；<strong>模板参数是 <code>cacheMode + 三个权重的格式</code></strong>，正是 tiling key 的全部信息，所以 key 和模板实例一一对应；<strong>每个 block 都调用了 <code>ProcessCube()</code> 和 <code>ProcessVector()</code></strong>，由宏把各自不相关的半边裁掉，这就是 Cube&#x2F;Vector 协同的入口形态。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><p><code>Init()</code> 把所有 GM 地址绑到 <code>GlobalTensor</code> 上，并顺手把三个 matmul 和四个向量阶段”接线”（<code>mla_preprocess_fp16.h:2177-2254</code>）。把它的参数对照着读，整条流水线就出来了：</p>
+<pre><code class=" mermaid">flowchart LR
+    H[&quot;GM hiddenState [256,7168] FP16&quot;] --&gt; V1
+    subgraph VEC[&quot;Vector 核 (48 个)&quot;]
+        V1[&quot;rmsNormQuant1: RMSNorm gamma_0 + INT8 量化&quot;]
+        V2[&quot;rmsNormQuant2: 对 s3 的 576..2112 列做 RMSNorm gamma_1 + 量化&quot;]
+        V3[&quot;RmsNormAndRopeConvergence1: s3 前 576 列 RMSNorm gamma_2 + RoPE + 按 slot 写 cache&quot;]
+        V4[&quot;ropeFp16: s2 每头 128..192 列 RoPE 写 q_rope_out&quot;]
+    end
+    subgraph CUBE[&quot;Cube 核 (22-24 个)&quot;]
+        M1[&quot;mm_w8a8_1: s1 x wdqkv&quot;]
+        M2[&quot;mm_w8a8_2: s1 x wuq&quot;]
+        M3[&quot;mm_ein_sum: s2 x wuk&quot;]
+    end
+    S1[&quot;workspace s1: INT8 [256,7168] 后复用为 [256,1536]&quot;]
+    S3[&quot;workspace s3: FP16 [256,2112]&quot;]
+    S1Q[&quot;workspace s1 第二次: INT8 [256,1536]&quot;]
+    S2[&quot;workspace s2: FP16 [256,24576]&quot;]
+    Q[&quot;q_out [256,128,512]&quot;] 
+    QR[&quot;q_rope_out [256,128,64]&quot;]
+    KC[&quot;kv_cache_out 按 slot 写 512&quot;] 
+    KR[&quot;kr_cache_out 按 slot 写 64&quot;]
+    V1 --&gt; S1 --&gt; M1 --&gt; S3
+    S3 --&gt; V2 --&gt; S1Q --&gt; M2 --&gt; S2
+    S2 --&gt; M3 --&gt; Q
+    S2 --&gt; V4 --&gt; QR
+    S3 --&gt; V3 --&gt; KC
+    V3 --&gt; KR
+</code></pre>
+
+<p>注意 <strong>s1 被用了两次</strong>：第一次是 <code>rmsNormQuant1</code> 的输出（INT8 的 $x_q$，7168 列），第二次是 <code>rmsNormQuant2</code> 的输出（INT8 的 $q_c$，1536 列）。两次之间隔着 mm1 读 s1，所以 host 只需按最大的 7168 列申请。s3 的 2112 列在 Vector 侧被两段代码分别消费：<code>RmsNormAndRopeConvergence1</code> 从行首拷 576 列，<code>rmsNormQuant2</code> 跳过前 576 列（<code>SPLIT_SIZE_ONE</code> 作为输入列偏移传入）处理后面 1536 列。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><p><strong>① INT8 反量化矩阵乘的接线。</strong> <code>PpMatmulW8a8</code> 的模板参数是 <code>transA, transB, withBias, swizzleDir, formatA, formatB</code>，内部类型固定为 INT8 输入、INT32 累加、INT32 bias、INT64 descale、FP16 输出：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h:1483-1497</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-type">bool</span> transA, <span class="hljs-type">bool</span> transB, <span class="hljs-type">bool</span> withBias, <span class="hljs-type">uint32_t</span> swizzleDir, DataFormat formatA = DataFormat::ND,<br>          DataFormat formatB = DataFormat::NZ&gt;<br><span class="hljs-keyword">class</span> PpMatmulW8a8 &#123;<br>    <span class="hljs-keyword">using</span> InDtype = <span class="hljs-type">int8_t</span>;<br>    <span class="hljs-keyword">using</span> OutDtype = half;<br>    <span class="hljs-keyword">using</span> AccumDtype = <span class="hljs-type">int32_t</span>;<br>    <span class="hljs-keyword">using</span> BiasDtype = <span class="hljs-type">int32_t</span>;<br>    <span class="hljs-keyword">using</span> ScaleDtype = <span class="hljs-type">uint64_t</span>;<br>    <span class="hljs-keyword">using</span> CopyGmToCbuf = gm_to_l1&lt;ArchType::ASCEND_V220, InDtype, srcFormat, dstFormat&gt;;<br>    <span class="hljs-keyword">using</span> LoadCbufToCa = l1_to_l0_a&lt;ArchType::ASCEND_V220, InDtype, transA, DataFormat::ZN, DataFormat::ZZ&gt;;<br>    <span class="hljs-keyword">using</span> LoadCbufToCb = l1_to_l0_b&lt;ArchType::ASCEND_V220, InDtype, transB, DataFormat::ZN, DataFormat::NZ&gt;;<br>    <span class="hljs-keyword">using</span> Mmad = mmad&lt;ArchType::ASCEND_V220, InDtype, InDtype, AccumDtype, <span class="hljs-literal">false</span>&gt;;<br>    <span class="hljs-keyword">using</span> CopyCcToGm = l0c_to_gm&lt;ArchType::ASCEND_V220, DataFormat::ND, OutDtype, AccumDtype&gt;;<br></code></pre></td></tr></table></figure>
+
+<p><code>Init()</code> 里三次调用的顺序是 mm1 → mm2 → mm3，A&#x2F;B&#x2F;C 的绑定如下：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h:2177-2216（节选）</span><br>mm_w8a8_1.<span class="hljs-built_in">Init</span>(s1GmTensor, wdqkvGmTensor, bias1gmTensor, descale1gmTensor, s3GmTensor, mlaParams, <span class="hljs-number">0</span>);<br>mm_w8a8_1.<span class="hljs-built_in">PreloadDoubleWeight</span>();<br><span class="hljs-comment">// ...</span><br>mm_w8a8_2.<span class="hljs-built_in">Init</span>(s1GmTensor, wuqGmTensor, bias2gmTensor, descale2gmTensor, s2GmTensor, mlaParams, <span class="hljs-number">1</span>);<br><span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(cacheMode == CACHE_MODE_INT8_NZCACHE)</span> </span>&#123;<br>    mm_ein_sum.<span class="hljs-built_in">Init</span>(s2Gm, wukGm, s1Gm, mlaParams);   <span class="hljs-comment">// cacheMode 2 先写回 s1 再做 per-head 量化</span><br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    mm_ein_sum.<span class="hljs-built_in">Init</span>(s2Gm, wukGm, qGm, mlaParams);    <span class="hljs-comment">// 其他模式直接写 q_out</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>② K 通路：RMSNorm + RoPE + 写 cache。</strong> <code>RmsNormAndRopeConvergence1</code> 是 MLA”ReshapeAndCache”的真实样子。它逐 token 读 <code>slot_mapping</code>，-1 就跳过；从 s3 行首拷 576 个 FP16，前 512 做 RMSNorm（注意只有 gamma，没有 beta），后 64 做 RoPE，再按 slot 算偏移写入两块 cache：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h:2291-2331（节选）</span><br><span class="hljs-keyword">for</span> (<span class="hljs-type">uint64_t</span> loop = <span class="hljs-number">0</span>; loop &lt; sN; ++loop) &#123;<br>    <span class="hljs-type">uint64_t</span> offset = vectorBlockIdx * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(row_work) * num_col_2 + loop * MM1_OUT_SIZE;<br>    <span class="hljs-type">int64_t</span> slotValue = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(slotMappingTensor.<span class="hljs-built_in">GetValue</span>(loop));<br>    <span class="hljs-keyword">if</span> (slotValue == <span class="hljs-number">-1</span>) &#123; <span class="hljs-keyword">continue</span>; &#125;<br>    AscendC::<span class="hljs-built_in">DataCopy</span>(srcTensor, s3GmTensor[offset], SPLIT_SIZE_ONE);          <span class="hljs-comment">// 576 = 512 + 64</span><br>    AscendC::<span class="hljs-built_in">DataCopy</span>(sinTensor, sin1GmTensor[(row_work * vectorBlockIdx + loop) * SPLIT_RMSNRORM_SIZE_TWO], SPLIT_RMSNRORM_SIZE_TWO);<br>    AscendC::<span class="hljs-built_in">DataCopy</span>(cosTensor, cos1GmTensor[(row_work * vectorBlockIdx + loop) * SPLIT_RMSNRORM_SIZE_TWO], SPLIT_RMSNRORM_SIZE_TWO);<br>    <span class="hljs-type">uint64_t</span> cacheStart1 = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(slotValue) * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(SPLIT_RMSNRORM_SIZE_ONE);  <span class="hljs-comment">// slot * 512</span><br>    <span class="hljs-type">uint64_t</span> cacheStart2 = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(slotValue) * <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(SPLIT_RMSNRORM_SIZE_TWO);  <span class="hljs-comment">// slot * 64</span><br>    <span class="hljs-comment">/* RmsNorm start */</span><br>    <span class="hljs-built_in">Cast</span>(rmsNormTensor, srcTensor, AscendC::RoundMode::CAST_NONE, SPLIT_RMSNRORM_SIZE_ONE);<br>    <span class="hljs-built_in">Mul</span>(calTensor, rmsNormTensor, rmsNormTensor, SPLIT_RMSNRORM_SIZE_ONE);<br>    <span class="hljs-built_in">ReduceSumCustom</span>(calTensor[SPLIT_RMSNRORM_SIZE_ONE], calTensor, calTensor[SPLIT_RMSNRORM_SIZE_ONE * <span class="hljs-number">2</span>], SPLIT_RMSNRORM_SIZE_ONE);<br>    <span class="hljs-type">float</span> rms = <span class="hljs-built_in">sqrt</span>(calTensor.<span class="hljs-built_in">GetValue</span>(SPLIT_RMSNRORM_SIZE_ONE) / SPLIT_RMSNRORM_SIZE_ONE + epsilon_);<br>    <span class="hljs-built_in">Duplicate</span>(calTensor, rms, SPLIT_RMSNRORM_SIZE_ONE);<br>    <span class="hljs-built_in">Div</span>(calTensor, rmsNormTensor, calTensor, SPLIT_RMSNRORM_SIZE_ONE);<br>    <span class="hljs-built_in">Mul</span>(rmsNormTensor, gammaFp32, calTensor, SPLIT_RMSNRORM_SIZE_ONE);         <span class="hljs-comment">// 只乘 gamma_2</span><br>    <span class="hljs-comment">/* RmsNorm end */</span><br></code></pre></td></tr></table></figure>
+
+<p>RoPE 部分紧接着用 <code>revertOffset = 64 / 2 = 32</code> 做前后半交换、<code>Duplicate(-1 / +1)</code> 做符号翻转，再乘 cos&#x2F;sin 相加——和第 01 篇的 half 模式是同一套变换，只是作用在 64 维而不是 128 维上。写回时 <code>cacheMode 1</code> 走最后那个 <code>else</code> 分支：<code>DataCopy(keycacheGmTensor1[cacheStart1], outTmpTensor, 512)</code> 和 <code>DataCopy(keycacheGmTensor2[cacheStart2], outTmpTensor[512], 64)</code>。</p>
+<p><strong>③ Q 通路：每头 192 列里的后 64 列做 RoPE。</strong> <code>RopeFp16::Process()</code> 的 <code>qOffset = startHead * 192 + 128</code> 说明 mm2 的输出每头是 192 列：前 128 列是 nope（留给 mm3 去乘 wuk），后 64 列是 rope。它用 <code>ExpandNeg</code> 预先构造一个 $[-1, \dots, -1, +1, \dots, +1]$ 掩码，把”交换 + 取负”合并成一次 <code>Mul</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h:356-379（节选）</span><br><span class="hljs-type">uint32_t</span> repeatTime = <span class="hljs-keyword">this</span>-&gt;headDim * loopN;<br>AscendC::<span class="hljs-built_in">Mul</span>(inputQCastFP32, inputCosCastFP32, inputQCastFP32, repeatTime);   <span class="hljs-comment">// q * cos</span><br>AscendC::<span class="hljs-built_in">Mul</span>(reverseQ, negLocal, reverseQ, repeatTime);                       <span class="hljs-comment">// swap(q) * [-1, +1]</span><br>AscendC::<span class="hljs-built_in">Mul</span>(reverseQ, inputSinCastFP32, reverseQ, repeatTime);               <span class="hljs-comment">// ... * sin</span><br>AscendC::<span class="hljs-built_in">Add</span>(inputQCastFP32, reverseQ, inputQCastFP32, repeatTime);           <span class="hljs-comment">// + q * cos</span><br>AscendC::<span class="hljs-built_in">Cast</span>(inputQ, inputQCastFP32, AscendC::RoundMode::CAST_RINT, loopN * <span class="hljs-keyword">this</span>-&gt;headDim);<br><span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(CacheMode == CACHE_MODE_KVCACHE)</span> </span>&#123;<br>    AscendC::<span class="hljs-built_in">DataCopy</span>(<span class="hljs-keyword">this</span>-&gt;outRopeConcatGm_[outQOffset], inputQ, &#123;loopN, headBlockLen, <span class="hljs-number">0</span>, concatBlockLen&#125;);<br>&#125; <span class="hljs-keyword">else</span> &#123;<br>    AscendC::<span class="hljs-built_in">DataCopy</span>(<span class="hljs-keyword">this</span>-&gt;outRopeConcatGm2_[outQOffset2], inputQ, loopN * <span class="hljs-keyword">this</span>-&gt;headDim);  <span class="hljs-comment">// cacheMode 1: 单独写 q_rope_out</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>④ Cube 侧的主循环与跨核同步。</strong> <code>ProcessCube()</code> 只有十几行，但把三个 matmul 和四个同步点串成了一条流水线；每个 <code>FftsCrossCoreSync</code> &#x2F; <code>WaitFlagDev</code> 的事件 ID 就是 §4.2 图里的那条边：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h:2508-2528</span><br><span class="hljs-keyword">template</span> &lt;<span class="hljs-type">int8_t</span> cacheMode, DataFormat weightFormat1, DataFormat weightFormat2, DataFormat weightFormat3&gt;<br>__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> MLAOperation&lt;cacheMode, weightFormat1, weightFormat2, weightFormat3&gt;::<span class="hljs-built_in">ProcessCube</span>()<br>&#123;<br><span class="hljs-meta">#<span class="hljs-keyword">ifdef</span> __DAV_C220_CUBE__</span><br>    mm_w8a8_1.<span class="hljs-built_in">Process</span>();<br>    <span class="hljs-built_in">FftsCrossCoreSync</span>&lt;PIPE_FIX, <span class="hljs-number">0</span>&gt;(RMSNORMQUANT2);<br>    <span class="hljs-built_in">WaitFlagDev</span>(RMSNORMQUANT2);<br>    AscendC::<span class="hljs-built_in">CrossCoreSetFlag</span>&lt;<span class="hljs-number">0x2</span>, PIPE_FIX&gt;(MM1QUANT);<br><br>    mm_w8a8_2.<span class="hljs-built_in">PreloadDoubleWeight</span>();<br>    mm_w8a8_2.<span class="hljs-built_in">Process</span>();<br>    <span class="hljs-built_in">FftsCrossCoreSync</span>&lt;PIPE_FIX, <span class="hljs-number">0</span>&gt;(MM2OUT);<br>    mm_ein_sum.<span class="hljs-built_in">PreloadB</span>();<br>    mm_ein_sum.<span class="hljs-built_in">Process</span>();<br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(cacheMode == CACHE_MODE_INT8_NZCACHE)</span> </span>&#123;<br>        <span class="hljs-built_in">FftsCrossCoreSync</span>&lt;PIPE_FIX, <span class="hljs-number">0</span>&gt;(EINSUMOUT);<br>        <span class="hljs-built_in">WaitFlagDev</span>(EINSUMOUT);<br>        <span class="hljs-built_in">FftsCrossCoreSync</span>&lt;PIPE_FIX, <span class="hljs-number">0x2</span>&gt;(EINSUMQUANT);<br>    &#125;<br><span class="hljs-meta">#<span class="hljs-keyword">endif</span></span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>读法：Cube 跑完 mm1 后先”发后等”——<code>CrossCoreSetFlag(MM1QUANT)</code> 通知 Vector 可以读 s3，<code>WaitFlagDev(RMSNORMQUANT2)</code> 等 Vector 把 s1 覆盖成量化后的 $q_c$；然后才能启动 mm2。mm2 结束发 <code>MM2OUT</code>，紧接 mm3，不需要再等 Vector。cacheMode 2 多两步：mm3 先写回 s1，等 Vector 做完 per-head 量化（<code>EINSUMQUANT</code>）再结束。<code>PreloadDoubleWeight()</code> 对应 tiling 里的 <code>b0matPingPongBufferLen</code>，在 mm1 计算期间就把 mm2 的 B 矩阵预取到 L1 的 ping-pong 缓冲，让两次 matmul 之间的 L1 搬运空隙尽量短。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><p>以 block 0 为例，它同时拥有一个 Cube 核和一个向量核（<code>vectorBlockIdx = (blockIdx / 2) * 2 + GetSubBlockidx()</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>执行者</th>
+<th>本核的数据量</th>
+<th>同步点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>rmsNormQuant1</td>
+<td>Vector</td>
+<td>6 行 × 7168 列：读 6 × 14336 B &#x3D; 84 KiB FP16，写 6 × 7168 &#x3D; 42 KiB INT8</td>
+<td>完成后 <code>FftsCrossCoreSync(RMSNORMQUANT1)</code> + <code>CrossCoreSetFlag&lt;0x2&gt;(MM1)</code></td>
+</tr>
+<tr>
+<td>mm1</td>
+<td>Cube（前 22 个 block）</td>
+<td>1 块 256 × 96：沿 K 走 14 步，每步读 A 128 KiB + B 48 KiB；写 256 × 96 × 2 &#x3D; 48 KiB FP16 到 s3</td>
+<td>等 <code>WaitFlagDev(MM1QUANT)</code> 后 Cube 继续</td>
+</tr>
+<tr>
+<td>rmsNormQuant2</td>
+<td>Vector</td>
+<td>6 行 × 1536 列：读 18 KiB FP16，写 9 KiB INT8 到 s1</td>
+<td><code>CrossCoreSetFlag&lt;0x2&gt;(MM2QUANT)</code></td>
+</tr>
+<tr>
+<td>mm2</td>
+<td>Cube</td>
+<td>8 块 256 × 128：每块 K 走 3 步，写 8 × 64 KiB &#x3D; 512 KiB 到 s2</td>
+<td><code>FftsCrossCoreSync(MM2OUT)</code></td>
+</tr>
+<tr>
+<td>K 通路 RMSNorm + RoPE</td>
+<td>Vector</td>
+<td>6 个 token：各读 1152 B + cos&#x2F;sin 256 B，写 1024 B + 128 B</td>
+<td>与 mm3 用 <code>BMM3SPLIT</code> 同步</td>
+</tr>
+<tr>
+<td>Q 通路 RoPE</td>
+<td>Vector</td>
+<td>683 个 head 行分 10 次循环，每次 73 行 × 64 列</td>
+<td>等 <code>WaitFlagDev(BMM3SPLIT)</code></td>
+</tr>
+<tr>
+<td>mm3</td>
+<td>Cube</td>
+<td>约 21 块 128 × 256，K &#x3D; 128 一轮算完；写 21 × 64 KiB 到 q_out</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>一个 block 全程向 GM 写出的有效数据约 48 KiB（s3）+ 512 KiB（s2）+ 1.3 MiB（q_out 的 21 块）+ 约 90 KiB（q_rope_out 683 行 × 128 B）+ 约 7 KiB（cache）。</p>
+<h3 id="4-5-内存管理：L0C-L1-UB-容量验证"><a href="#4-5-内存管理：L0C-L1-UB-容量验证" class="headerlink" title="4.5 内存管理：L0C &#x2F; L1 &#x2F; UB 容量验证"></a>4.5 内存管理：L0C &#x2F; L1 &#x2F; UB 容量验证</h3><table>
+<thead>
+<tr>
+<th>缓冲</th>
+<th>容量</th>
+<th>本文例子的占用</th>
+<th>算式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L0C（每个 Cube 核）</td>
+<td>128 KiB</td>
+<td>mm1 96 KiB；mm2&#x2F;mm3 128 KiB</td>
+<td>$m_0 \times n_0 \times 4$ B</td>
+</tr>
+<tr>
+<td>L1（每个 Cube 核）</td>
+<td>512 KiB，反量化路径扣除 bias 2 KiB + scale 4 KiB</td>
+<td>mm1 每 k 步 176 KiB；mm2 192 KiB；mm3 192 KiB</td>
+<td>$(m_0 + n_0) \times k_0 \times 1$ B，ping-pong 后 $\times 2$ 仍在 512 KiB 内</td>
+</tr>
+<tr>
+<td>UB（每个向量核）</td>
+<td>192 KiB（<code>UB_SIZE = 196352</code> B）</td>
+<td>RoPE 阶段每行 2688 B × 73 行 &#x3D; 196,224 B ≈ 191.6 KiB，占 99.9%</td>
+<td><code>allSize × maxNPerLoopForUb</code></td>
+</tr>
+<tr>
+<td>workspace（全局）</td>
+<td>144 MiB + 系统预留</td>
+<td>实际 s1 1.75 MiB、s2 12 MiB、s3 1.03 MiB</td>
+<td>$3 \times \max(S1..S4)$</td>
+</tr>
+</tbody></table>
+<p>mm2 和 mm3 的 L0C 正好占满 128 KiB，这是 <code>GetTileSize()</code> 剔除条件的边界，说明这两个 matmul 是”L0C 受限”的切法；mm1 只有 96 KiB，是 <code>UpdateTileSize()</code> 为了让 22 个核都有活而主动把 n0 从 128 降到 96 的结果。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>Cube &#x2F; Vector 流水。</strong> 三个 matmul 和四个向量阶段不是串行的，而是通过事件 ID 交错：Vector 做完 rmsNormQuant1 后 Cube 才能跑 mm1；Cube 跑完 mm1 发 <code>MM1QUANT</code>，Vector 才能读 s3 做 rmsNormQuant2 和 K 通路；Vector 做完 rmsNormQuant2 发 <code>MM2QUANT</code>，Cube 才能跑 mm2。<code>FftsCrossCoreSync</code> 负责同一 block 内 Cube 与 Vector 之间的同步，<code>CrossCoreSetFlag&lt;0x2&gt;</code> 把事件广播给另一侧。</p>
+<p><strong>INT8 权重 + 在线反量化。</strong> <code>wdqkv</code> 和 <code>wuq</code> 以 INT8 存放， activations 也量化成 INT8，Cube 做的是 INT8 × INT8 → INT32 的 Mmad，累加结果加 INT32 bias、乘 INT64 descale 后转 FP16 写出。好处是 L1 和 L2 的带宽减半、Mmad 吞吐翻倍；代价是每个 token 的第一次 RMSNorm 后必须量化，所以 <code>rmsNormQuant1</code> 的输出直接是 INT8。</p>
+<p><strong>Swizzle。</strong> <code>Swizzle()</code> 在 1 到 blockDim 之间找一个宽度 $i$，让相邻的 $i$ 个核读同一批 A 块、不同的 B 块（或反过来），减少 L2 到 L1 的重复搬运。本文例子三个 matmul 都选了 <code>swizzleDirect = 1</code>（Nz 方向），mm1&#x2F;mm2 的 <code>swizzleCount = 8</code>。</p>
+<p><strong>RoPE 的掩码复用。</strong> <code>ExpandNeg</code> 构造的 $[-1, +1]$ 掩码每次循环复用，cos&#x2F;sin 按 token 广播给 128 个 head——和第 01 篇”把代价从循环内移到循环外”是同一个思路。</p>
+<h2 id="6-概述：稀疏注意力流程中的-indexer-与-sparse-attention"><a href="#6-概述：稀疏注意力流程中的-indexer-与-sparse-attention" class="headerlink" title="6. 概述：稀疏注意力流程中的 indexer 与 sparse attention"></a>6. 概述：稀疏注意力流程中的 indexer 与 sparse attention</h2><p>MLA 解决的是”KV Cache 太大”，稀疏注意力解决的是”注意力计算量随上下文线性增长”。DeepSeek 的 DSA（DeepSeek Sparse Attention）用一个小型的 indexer 给每个 query 挑出最相关的若干 key 位置，再让注意力只算这些位置。ops-transformer 里对应两个算子，加上 <code>mla_prolog_v2</code> 的演进，一起放在下面这张图里：</p>
+<pre><code class=" mermaid">flowchart LR
+    X[&quot;hidden_state [tokenNum, 7168]&quot;] --&gt; P[&quot;mla_preprocess (本篇精读)&quot;]
+    P --&gt; QC[&quot;q_out [T,128,512] + q_rope_out [T,128,64]&quot;]
+    P --&gt; KC[&quot;kv_cache [192,128,1,576] + kr_cache [192,128,1,64]&quot;]
+    KC --&gt; LI[&quot;lightning_indexer: 对每个 query 算 ReLU(q_idx k_idx^T) 加权求和后取 Top-k&quot;]
+    LI --&gt; IDX[&quot;sparse_indices [B, S1, 1, sparse_count] INT32&quot;]
+    QC --&gt; SFA[&quot;sparse_flash_attention: attention_mode=2 (MLA-absorb)&quot;]
+    KC --&gt; SFA
+    IDX --&gt; SFA
+    SFA --&gt; OUT[&quot;attention_out [B, S1, 128, 512]&quot;]
+</code></pre>
+
+<h3 id="6-1-lightning-indexer：选-top-k-位置"><a href="#6-1-lightning-indexer：选-top-k-位置" class="headerlink" title="6.1 lightning_indexer：选 top-k 位置"></a>6.1 <code>lightning_indexer</code>：选 top-k 位置</h3><p><code>attention/lightning_indexer/README.md</code> 给出的公式是 $\mathrm{Indices} &#x3D; \text{Top-}k{ [1]<em>{1 \times g} @ [ (W @ [1]</em>{1 \times S_k}) \odot \mathrm{ReLU}(Q_{index} @ K_{index}^T) ] }$，其中 $Q_{index} \in \mathbb{R}^{g \times d}$、$K_{index} \in \mathbb{R}^{S_k \times d}$、$W \in \mathbb{R}^{g \times 1}$，$g$ 是 GQA 的 group size，$d &#x3D; 128$。通俗地说：把一个 query group 里 $g$ 个头的 index query 与 $S_k$ 个 index key 做点积、过 ReLU、按 $W$ 加权求和，得到每个 key 位置的重要性分数，取前 <code>sparse_count</code> 个（默认 2048，支持 1<del>2048 及 3072</del>8192 几档）。输入 <code>query [B, S1, N1, 128]</code>、<code>key [block_count, block_size, 1, 128]</code>（PageAttention 布局）、<code>weights [B, S1, N1]</code>，输出 <code>sparse_indices [B, S1, 1, sparse_count]</code> INT32。它是一个独立的小注意力，用 FP16&#x2F;BF16 计算，和 MLA 的主注意力共享同一份 PagedAttention 的 key 存储。</p>
+<h3 id="6-2-sparse-flash-attention：只算被选中的-KV-块"><a href="#6-2-sparse-flash-attention：只算被选中的-KV-块" class="headerlink" title="6.2 sparse_flash_attention：只算被选中的 KV 块"></a>6.2 <code>sparse_flash_attention</code>：只算被选中的 KV 块</h3><p><code>attention/sparse_flash_attention/README.md</code> 的公式是 $\mathrm{softmax}(Q @ \tilde{K}^T &#x2F; \sqrt{d_k}) @ \tilde{V}$，其中 $\tilde{K}, \tilde{V}$ 是”基于某种选择算法（如 <code>lightning_indexer</code>）得到的重要性较高的 Key 和 Value”。关键参数：<code>sparse_indices [B, Q_S, KV_N, sparse_size]</code> INT32，就是 indexer 的输出；<code>sparse_block_size</code> 取 1 时是 token 级稀疏，取 2~128 时是块级稀疏；<code>attention_mode = 2</code> 表示 <strong>MLA-absorb 模式</strong>——“将 query 和 key 的 nope 部分分别和 query_rope 和 key_rope 的 rope 部分沿头维度（D）拼接，合并形成最终的 query 和 key 用于后续计算，且 key 和 value 共享同一份底层张量数据”。这正对应 §1.2 的吸收公式：<code>query [B, S1, 128, 512]</code> 是 $W^{UK}_i q^{UQ}$，<code>query_rope [B, S1, 128, 64]</code> 是 $q^R$，<code>key/value [B, S2, 1, 512]</code> 是 $c^{KV}$（K、V 同一份），<code>key_rope [B, S2, 1, 64]</code> 是 $k^R$。README 示例的 <code>scale_value = 0.041666… = 1/24 = 1/\sqrt{576}</code>，576 &#x3D; 512 + 64，是拼接后的 Q&#x2F;K 维度。</p>
+<h3 id="6-3-mla-prolog-v2：同一数学的另一种切法"><a href="#6-3-mla-prolog-v2：同一数学的另一种切法" class="headerlink" title="6.3 mla_prolog_v2：同一数学的另一种切法"></a>6.3 <code>mla_prolog_v2</code>：同一数学的另一种切法</h3><p><code>attention/mla_prolog_v2/README.md</code> 描述的是同一套 MLA 前处理，但权重拆成四块：<code>weight_dq</code>（$W^{DQ}$）、<code>weight_uq_qr</code>（$W^{UQ}$ 与 $W^{QR}$）、<code>weight_uk</code>（$W^{UK}$）、<code>weight_dkv_kr</code>（$W^{DKV}$ 与 $W^{KR}$），不再是融合的 <code>wdqkv</code>；Q 路的 RoPE 权重 $W^{QR}$ 显式出现，K 路的 $W^{KR}$ 直接作用于 $x$ 而不是经过 RMSNorm。它复用了 <code>MlaTilingData</code>（<code>mla_preprocess_tilingdata.h:100</code> 的 <code>REGISTER_TILING_DATA_CLASS(MlaPreprocessV2, MlaTilingData)</code>）。本文不展开其 kernel。</p>
+<p>四个算子在 MLA 推理流程中的位置一览：</p>
+<table>
+<thead>
+<tr>
+<th>算子</th>
+<th>阶段</th>
+<th>主要输入</th>
+<th>主要输出</th>
+<th>一句话</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>mla_preprocess</code></td>
+<td>每层注意力的前处理（prefill&#x2F;decode 都跑）</td>
+<td><code>hidden_state [tokenNum, 7168]</code>、<code>wdqkv</code>&#x2F;<code>wuq</code>&#x2F;<code>wuk</code></td>
+<td><code>q_out [T, 128, 512]</code>、<code>q_rope_out [T, 128, 64]</code>、写 cache</td>
+<td>本篇精读；Cube + Vector 协同</td>
+</tr>
+<tr>
+<td><code>mla_prolog_v2</code></td>
+<td>同上，权重拆分版</td>
+<td><code>hidden_state</code>、<code>weight_dq</code>&#x2F;<code>weight_uq_qr</code>&#x2F;<code>weight_uk</code>&#x2F;<code>weight_dkv_kr</code></td>
+<td>同上</td>
+<td>同一数学，不同切法；复用同一 TilingData</td>
+</tr>
+<tr>
+<td><code>lightning_indexer</code></td>
+<td>注意力之前，为每个 query 选位置</td>
+<td><code>query [B, S1, N1, 128]</code>、<code>key [block_count, block_size, 1, 128]</code>、<code>weights</code></td>
+<td><code>sparse_indices [B, S1, 1, sparse_count]</code> INT32</td>
+<td>轻量 index 注意力 + Top-k</td>
+</tr>
+<tr>
+<td><code>sparse_flash_attention</code></td>
+<td>注意力本体（MLA-absorb）</td>
+<td><code>query [B, S1, 128, 512]</code>、<code>query_rope</code>、<code>key/value [B, S2, 1, 512]</code>、<code>key_rope</code>、<code>sparse_indices</code></td>
+<td><code>attention_out [B, S1, 128, 512]</code></td>
+<td>只对被选中的 KV 块做 softmax(QKᵀ&#x2F;√d)V</td>
+</tr>
+</tbody></table>
+<p>从这张表可以看出 preprocess 的输出 shape 是按 sparse attention 的输入 shape”反向设计”的：<code>q_out</code> 的 512 列就是 absorb 后的 Q nope，<code>q_rope_out</code> 的 64 列单独一份，cache 里 512 + 64 的两段分别对应 <code>key/value</code> 和 <code>key_rope</code>——三个算子之间不需要任何 reshape 或拼接算子。</p>
+<h2 id="7-调用与测试"><a href="#7-调用与测试" class="headerlink" title="7. 调用与测试"></a>7. 调用与测试</h2><p>aclnn 两段式接口有 24 个输入、13 个属性、4 个输出（<code>docs/aclnnMlaPreprocess.md:70-121</code>），<code>examples/test_aclnn_mla_preprocess.cpp:215-264</code> 的调用骨架（节选）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">int64_t</span> tokenNum = <span class="hljs-number">8</span>;  <span class="hljs-type">int64_t</span> hiddenNum = <span class="hljs-number">7168</span>;  <span class="hljs-type">int64_t</span> headNum = <span class="hljs-number">32</span>;<br><span class="hljs-type">int64_t</span> blockNum = <span class="hljs-number">192</span>;  <span class="hljs-type">int64_t</span> blockSize = <span class="hljs-number">128</span>;  <span class="hljs-type">int64_t</span> cacheMode = <span class="hljs-number">1</span>;  <span class="hljs-type">int64_t</span> quantMode = <span class="hljs-number">0</span>;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; wdqkvShape = &#123;<span class="hljs-number">2112</span>, hiddenNum&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; wuqShape = &#123;headNum * <span class="hljs-number">192</span>, <span class="hljs-number">1536</span>&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; wukShape = &#123;headNum, <span class="hljs-number">128</span>, <span class="hljs-number">512</span>&#125;;<br>std::vector&lt;<span class="hljs-type">int64_t</span>&gt; qOutShape = &#123;tokenNum, headNum, <span class="hljs-number">576</span>&#125;;   <span class="hljs-comment">// 示例按 cacheMode 0 的 shape 申请，运行时按 cacheMode 1 推导</span><br><span class="hljs-comment">// ... 创建 aclTensor，NZ 格式的三个变量先 TransToNZShape ...</span><br>ret = <span class="hljs-built_in">aclnnMlaPreprocessGetWorkspaceSize</span>(input, gamma0, <span class="hljs-comment">/* ... */</span> cacheMode, quantMode, doRmsNorm, wdkvSplitCount,<br>                                         qOut, kvCacheOut, qRopeOut, krCacheOut, &amp;workspaceSize, &amp;executor);<br>ret = <span class="hljs-built_in">aclnnMlaPreprocess</span>(workspaceAddr, workspaceSize, executor, stream);<br></code></pre></td></tr></table></figure>
+
+<p>测试分三层：<code>tests/ut/op_host/test_mla_preprocess_tiling.cpp</code> 用 <code>tokenNum = 8, hiddenNum = 7168, headNum = 32, cacheMode = 1</code> 构造 <code>TilingContext</code>，断言 <code>expectTilingKey = 56UL</code>；<code>test_mla_preprocess_infershape.cpp</code> 用同一组参数验证输出 shape；<code>tests/ut/op_kernel/test_mla_preprocess.cpp</code> 在 Simulator 或真实设备上以 <code>ICPU_SET_TILING_KEY(56)</code> 跑 kernel，缓冲区大小按 <code>2112 * hiddenNum * sizeof(int8_t)</code>、<code>headNum * 192 * 1536 * sizeof(int8_t)</code> 等公式分配，并与 golden 比对。</p>
+<h2 id="8-面试与工作中怎么讲这个算子"><a href="#8-面试与工作中怎么讲这个算子" class="headerlink" title="8. 面试与工作中怎么讲这个算子"></a>8. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：MLA 为什么能把 KV Cache 压缩这么多？压缩的代价是什么？</strong><br>A：所有头共享一个低秩向量 $c^{KV} \in \mathbb{R}^{512}$ 和一个 RoPE 向量 $k^R \in \mathbb{R}^{64}$，缓存 576 个元素而不是 128 头 × 320 &#x3D; 40960 个（§1.3，71×）。代价是注意力打分前 Q 的 nope 部分要乘 $W^{UK}$ 吸收到 512 维空间（<code>q_out [T, 128, 512]</code>），而且 nope 和 rope 必须分开存、分开算。</p>
+<p><strong>Q2：这个算子融合了哪些步骤？为什么要融合？</strong><br>A：RMSNorm + INT8 量化（两次）、三次矩阵乘（<code>wdqkv</code>、<code>wuq</code>、<code>wuk</code>）、两次 RoPE、按 <code>slot_mapping</code> 写 PagedAttention cache（§4.2）。融合后 <code>tokenNum × 7168</code> 的隐状态只从 GM 读一次，所有中间量（$x_q$、$q_c$、mm 输出）都留在 workspace 或片上缓冲；而且 Cube 做矩阵乘的同时 Vector 可以做归一化和 RoPE，两种核都吃饱。</p>
+<p><strong>Q3：Tiling key 是怎么编码的？56 代表什么？</strong><br>A：8 位位域：BF16 占 bit7，cacheMode 占 bit6-5，三个权重是否 NZ 各占一位，quantMode 占 bit1-0；BF16 权重不量化时再加 1000（§2.3）。56 &#x3D; cacheMode 1 + wdqkv NZ + wuq NZ，对应 <code>MLAOperation&lt;CACHE_MODE_KROPE_CTKV, NZ, NZ, ND&gt;</code>。</p>
+<p><strong>Q4：三个 matmul 分别是什么，为什么第三个要按 head 分 batch？</strong><br>A：mm1 是 $x_q \cdot W^{DQKV}$（K &#x3D; 7168，N &#x3D; 2112），mm2 是 $q_c \cdot W^{UQ}$（K &#x3D; 1536，N &#x3D; headNum × 192），mm3 是每个头的 $q^{nope}_i \cdot W^{UK}_i$（K &#x3D; 128，N &#x3D; 512）。$W^{UK}$ 是逐头的 <code>[128, 512]</code>，所以 mm3 构造成 <code>numBatch = headNum</code>，让每个 batch 独立切分（§3.3 表）。</p>
+<p><strong>Q5：<code>lightning_indexer</code> 和 <code>sparse_flash_attention</code> 在整个推理流程里处于什么位置？</strong><br>A：preprocess 产出 Q 和压缩 KV cache 之后，indexer 对每个 query 算一遍轻量的 index 注意力并取 top-k 位置，输出 <code>sparse_indices</code>；sparse attention 以 <code>attention_mode = 2</code>（MLA-absorb）只对这些位置做注意力，K&#x2F;V 共用 512 维的 $c^{KV}$、另加 64 维 rope（§6）。二者组合把注意力的计算量从 $O(S_k)$ 降到 $O(\text{sparse_count})$。</p>
+<h2 id="9-参考资料"><a href="#9-参考资料" class="headerlink" title="9. 参考资料"></a>9. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a></li>
+<li>本篇算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/mla_preprocess/README.md">mla_preprocess README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/mla_preprocess/docs/aclnnMlaPreprocess.md">aclnnMlaPreprocess</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/mla_preprocess/op_host/mla_preprocess_tiling.cpp">mla_preprocess_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/mla_preprocess/op_kernel/mla_preprocess_fp16.h">mla_preprocess_fp16.h</a></li>
+<li>概述算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/lightning_indexer/README.md">lightning_indexer README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/sparse_flash_attention/README.md">sparse_flash_attention README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/mla_prolog_v2/README.md">mla_prolog_v2 README</a></li>
+<li>论文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2405.04434">DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model</a>（MLA）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2502.11089">Native Sparse Attention</a>（稀疏注意力）</li>
+</ul>
+<!-- 事实核对记录
+1. tiling key 位编码与 +1000 偏移：attention/mla_preprocess/op_host/mla_preprocess_tiling.cpp:459-468（inDtype==BF16 → cacheMode 2bit → wdqkv/wuq/wuq NZ 各 1bit → quantMode 2bit；!doRmsQuant 时 +1000）。UT 断言 expectTilingKey = 56UL：tests/ut/op_host/test_mla_preprocess_tiling.cpp:114。
+2. 三个 matmul 的 M/K/N：mla_preprocess_tiling.cpp:656-661（mm1: 1,N,hiddenSize,2112；mm2: 1,N,1536,headNum*192；mm3: headNum,N,128,512）；常量 HIDDEN_STRATE_MM=2112 / ROPE=192 / RMS=1536 / CONCAT_SIZE=512 / HEADDIM=64：同文件 :36-41。
+3. kernel 入口 key 56 → MLAOperation<CACHE_MODE_KROPE_CTKV, NZ, NZ, ND>：op_kernel/mla_preprocess.cpp:158-165；cacheMode 枚举常量：op_kernel/mla_preprocess_fp16.h:59-62；Init 中 mm_w8a8_1/mm_w8a8_2/mm_ein_sum 的 A/B/C 绑定：mla_preprocess_fp16.h:2177-2216。
+4. K 通路 slot 偏移 slot*512 / slot*64、slot==-1 跳过、只乘 gamma：mla_preprocess_fp16.h:2291-2331；Q 通路 qOffset = startHead*192 + 128 与 ExpandNeg 掩码：同文件 :316, :356-379, :385-392。
+5. workspace 公式与 3x/4x 系数：mla_preprocess_tiling.cpp:477-503；RopeConcatTiling 的 allSize 公式与 maxNPerLoopForUb：同文件 :363-367。
+6. lightning_indexer 公式、sparse_count 默认 2048、输出 shape：attention/lightning_indexer/README.md:20-24, :60, :75；sparse_flash_attention attention_mode=2 定义与 D=512/64 约束、示例 scale_value：attention/sparse_flash_attention/README.md:73, :87, :103。
+7. 约束 tokenNum 0~256、hiddenSize 2048~10240、headNum 16/32/64/128、blockNum 192、blockSize 128：attention/mla_preprocess/README.md:365-371。
+未确认项：(a) README 称 wdqDim 仅支持 1536 而 def.cpp 默认 128；(b) README cacheMode 1 的 kvCache 为 512 维而 UT/example 传 576；(c) workspace S4 按 INT64 预留的设计意图；(d) RopeConcatTiling 中 set_lCoreRun(nlCoreRun) 与注释"尾核运算head数"不一致。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/MLA/" class="print-no-link">#MLA</a>
+      
+        <a href="/tags/Sparse-Attention/" class="print-no-link">#Sparse Attention</a>
+      
+        <a href="/tags/DeepSeek/" class="print-no-link">#DeepSeek</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-07-mla-sparse-attention/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/" title="ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/" title="ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储">
+                        <span class="hidden-mobile">ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

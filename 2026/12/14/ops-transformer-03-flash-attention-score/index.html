@@ -1,0 +1,1577 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 attention&#x2F;flash_attention_score&#x2F;。本文按”主路径”精读：非量化、BF16、inputLayout&#x3D;BNSD、GQA（N2 ≠ N1）、无 mask &amp;">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube&#x2F;Vector 协同的巅峰之作">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-03-flash-attention-score/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 attention&#x2F;flash_attention_score&#x2F;。本文按”主路径”精读：非量化、BF16、inputLayout&#x3D;BNSD、GQA（N2 ≠ N1）、无 mask &amp;">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T03:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.113Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="Attention">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="Cube">
+<meta property="article:tag" content="FlashAttention">
+<meta property="article:tag" content="ops-transformer">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 11:30" pubdate>
+          2026年12月14日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          32k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          263 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 <code>attention/flash_attention_score/</code>。本文按”主路径”精读：非量化、BF16、<code>inputLayout=BNSD</code>、GQA（N2 ≠ N1）、无 mask &#x2F; 无 dropout &#x2F; 无 PSE、非 sparse、arch32（Atlas A2&#x2F;A3）下的 <code>flash_attention_score_s1s2_bn2gs1.h</code>。读不到或无法确认的内容一律标注”待确认”。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>大模型训练里，注意力（Attention）是唯一一个计算量和显存都随序列长度<strong>平方</strong>增长的算子。朴素实现要先把 $S_1 \times S_2$ 的分数矩阵 $S &#x3D; QK^{\top}$ 整个写进显存，再 softmax，再乘 V——S&#x3D;1024、32 个头、BF16 就是 64 MB 的中间矩阵，S&#x3D;4096 时直接变成 1 GB。FlashAttention 的贡献只有一个：<strong>永远不把完整的 S 写到显存里</strong>。它把 K&#x2F;V 切成小块，每算一块就用 online softmax 把结果”滚动”累进输出，中间矩阵只剩 UB 里的一小块。</p>
+<p>落到昇腾上，这件事变得更微妙：矩阵乘只能在 Cube 上做，softmax 的 exp &#x2F; reduce 只能在 Vector 上做，而两者用的是不同的核、不同的内存。所以昇腾版 FlashAttention 不只是”分块 + online softmax”，还是一场 <strong>Cube 算 QK^T → Vector 做 softmax → Cube 算 PV → Vector 归一化</strong> 的接力，中间用三级软件流水把它们叠起来。这就是本篇要讲的东西。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FlashAttention &#x2F; online softmax &#x2F; IO-aware</td>
+<td>running max &#x2F; running sum 的递推；<code>SoftmaxFlashV2</code> 的 <code>isUpdate</code> 开关；<code>Bmm2ResultMul</code> + <code>Add</code> 的重缩放累加</td>
+<td>§1.2、§4.3</td>
+</tr>
+<tr>
+<td>Cube &#x2F; Vector 协同、混合绑定</td>
+<td><code>KERNEL_TYPE_MIX_AIC_1_2</code>：1 个 Cube 核配 2 个 Vector 核；<code>bmm1</code> &#x2F; <code>bmm2</code> 跑在 Cube，<code>ProcessVec1</code> &#x2F; <code>ProcessVec2</code> 跑在 Vector</td>
+<td>§4.1、§5.1</td>
+</tr>
+<tr>
+<td>多核并行 &#x2F; Tiling 设计</td>
+<td>工作单元按 B → N1 → G → S1 块展平，核内 S2 分块循环；<code>s1BasicBlock</code> &#x2F; <code>s2BasicBlock</code> 的取值规则</td>
+<td>§3.3、§4.3</td>
+</tr>
+<tr>
+<td>GQA &#x2F; MQA</td>
+<td>同组 G 个 q 头共享一个 KV 头：K&#x2F;V 的偏移只按 KV 头索引计算</td>
+<td>§2.1、§4.3</td>
+</tr>
+<tr>
+<td>软件流水 &#x2F; 双缓冲</td>
+<td><code>extraInfo[3]</code> 三级流水、<code>stage1PingBuf/stage1PongBuf</code> 乒乓、<code>MTE3_MTE2</code> 事件同步</td>
+<td>§4.3、§5.2</td>
+</tr>
+<tr>
+<td>Layout &#x2F; 变长输入</td>
+<td>BNSD &#x2F; BSND &#x2F; BSH &#x2F; SBH &#x2F; TND 五种 layout 的偏移公式；Tiling 依赖 Device 侧张量</td>
+<td>§2.1、§3.1</td>
+</tr>
+</tbody></table>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名</td>
+<td><code>FlashAttentionScore</code>（接口 <code>aclnnFlashAttentionScore</code>，目录 <code>attention/flash_attention_score</code>）</td>
+</tr>
+<tr>
+<td>类别</td>
+<td>训练场景的注意力前向：输出 <code>attentionOut</code> 以及反向要用的 <code>softmaxMax</code> &#x2F; <code>softmaxSum</code></td>
+</tr>
+<tr>
+<td>数学</td>
+<td>$O &#x3D; \mathrm{softmax}\left( Q K^{\top} &#x2F; \sqrt{d} \right) V$，按 KV 长度分块、online softmax 滚动计算</td>
+</tr>
+<tr>
+<td>输入 dtype</td>
+<td>query &#x2F; key &#x2F; value：FLOAT16、BFLOAT16、FLOAT32（<code>docs/aclnnFlashAttentionScore.md</code> 参数表）；A3 训练系列不支持 FLOAT8_E5M2 &#x2F; E4M3FN &#x2F; HIFLOAT8（<code>README.md:176</code>）</td>
+</tr>
+<tr>
+<td>layout</td>
+<td>README 约束说明以 BSND、BNSD 为例，BSH &#x2F; SBH 下 H &#x3D; N×D；<code>README.md:196</code> 的调用说明把 TND 单列为”非 TND 场景之外”的调用</td>
+</tr>
+<tr>
+<td>shape 约束</td>
+<td>B ∈ [1, 2M]（有 prefix 时 ≤ 2K）、N ∈ [1, 256]、S ∈ [1, 1M]、D ∈ [1, 768]（FP8 时 ≤ 128）（<code>README.md:182-186</code>）</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>kernel 按 arch32 &#x2F; arch35 各有一套 tiling（<code>op_host/arch32/</code>、<code>op_host/arch35/</code>，UT 目录同样分 <code>arch32</code> &#x2F; <code>arch35</code>）；完整产品矩阵见 README 产品支持表（待确认）</td>
+</tr>
+<tr>
+<td>接口</td>
+<td>两段式：<code>aclnnFlashAttentionScoreGetWorkspaceSize</code> + <code>aclnnFlashAttentionScore</code></td>
+</tr>
+</tbody></table>
+<h3 id="1-2-数学定义：从朴素-Attention-到-online-softmax"><a href="#1-2-数学定义：从朴素-Attention-到-online-softmax" class="headerlink" title="1.2 数学定义：从朴素 Attention 到 online softmax"></a>1.2 数学定义：从朴素 Attention 到 online softmax</h3><p>标准缩放点积注意力，对单个头、单行 query $i$：</p>
+<p>$$ s_{ik} &#x3D; \frac{q_i \cdot k_k}{\sqrt{d}}, \quad p_{ik} &#x3D; \frac{\exp(s_{ik})}{\sum_{k’} \exp(s_{ik’})}, \quad o_i &#x3D; \sum_{k} p_{ik} , v_k $$</p>
+<p>朴素做法要物化整个 $S &#x3D; [S_1, S_2]$。FlashAttention 把 K、V 沿 $S_2$ 切成长度 $B_c$ 的块（本文例子里 $B_c &#x3D; 128$），对每个 query 行维护三个”滚动量”：历史最大值 $m$、历史指数和 $\ell$、历史加权和 $o$（一个 $d$ 维向量）。处理第 $j$ 块时：</p>
+<p>$$ m_i^{(j)} &#x3D; \max\left( m_i^{(j-1)}, ; \max_{k \in \mathrm{blk}<em>j} s</em>{ik} \right) $$</p>
+<p>$$ \alpha_i^{(j)} &#x3D; \exp\left( m_i^{(j-1)} - m_i^{(j)} \right) $$</p>
+<p>$$ \ell_i^{(j)} &#x3D; \alpha_i^{(j)} , \ell_i^{(j-1)} + \sum_{k \in \mathrm{blk}<em>j} \exp\left( s</em>{ik} - m_i^{(j)} \right) $$</p>
+<p>$$ o_i^{(j)} &#x3D; \alpha_i^{(j)} , o_i^{(j-1)} + \sum_{k \in \mathrm{blk}<em>j} \exp\left( s</em>{ik} - m_i^{(j)} \right) v_k $$</p>
+<p>$$ O_i &#x3D; o_i^{(J)} , &#x2F; , \ell_i^{(J)} $$</p>
+<p>初值 $m^{(0)} &#x3D; -\infty$、$\ell^{(0)} &#x3D; 0$、$o^{(0)} &#x3D; 0$。最后一个块处理完再除以 $\ell$，就得到和朴素 softmax 完全一致的结果（数学上等价，数值上更稳，因为每块都减了当前最大值）。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：online softmax 的"在线"体现在两件事上。① 每来一块新的分数，先用 <b>新块的最大值</b> 去更新历史最大值，算出重缩放因子 α = exp(m_old − m_new)；② 历史累加和 ℓ 和历史输出 o 都要<b>先乘 α 再加新块的贡献</b>。这样任何时刻 UB 里只需要当前这一个 [128 × 128] 的分数块，以及每行一个 m、一个 ℓ、一行 o——完整的 S × S 矩阵从未存在过。
+</div>
+
+<p>对照源码，这三样东西各有名字（<code>op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h</code>）：$m$ 是 <code>softmaxMaxBuf</code>，$\ell$ 是 <code>softmaxSumBuf</code>，$\alpha$ 是 <code>softmaxExpBuf</code>，$o$ 是 <code>vec2Res</code>；”先乘 α”是 <code>Bmm2ResultMul</code>，”再加新块”是紧随其后的 <code>Add</code>，”最后除以 ℓ”是 <code>Bmm2ResultDiv</code>（§4.3 逐段看代码）。</p>
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>全文用这一组 shape（取自 SERIES-GUIDE 的”训练注意力”推荐值，GQA）：</p>
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">q [B=1, N2=32, S1=1024, D=128]</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">k [B=1, N1=8, S2=1024, D=128]</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">v [B=1, N1=8, S2=1024, D=128]</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">attentionOut [1, 32, 1024, 128]</span>
+  <span style="background:#f3e5f5;padding:4px 8px;border-radius:4px;">softmaxMax / softmaxSum [1, 32, 1024, 1] fp32</span>
+</div>
+
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>元素数</th>
+<th>字节数（BF16，2 B）</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>q</td>
+<td>1 × 32 × 1024 × 128 &#x3D; 4,194,304</td>
+<td>8 MB</td>
+<td>32 个 query 头</td>
+</tr>
+<tr>
+<td>k</td>
+<td>1 × 8 × 1024 × 128 &#x3D; 1,048,576</td>
+<td>2 MB</td>
+<td>8 个 KV 头</td>
+</tr>
+<tr>
+<td>v</td>
+<td>1 × 8 × 1024 × 128 &#x3D; 1,048,576</td>
+<td>2 MB</td>
+<td>与 k 同 shape</td>
+</tr>
+<tr>
+<td>attentionOut</td>
+<td>1 × 32 × 1024 × 128 &#x3D; 4,194,304</td>
+<td>8 MB</td>
+<td>与 q 同 shape</td>
+</tr>
+<tr>
+<td>softmaxMax &#x2F; softmaxSum</td>
+<td>1 × 32 × 1024 × 1 &#x3D; 32,768</td>
+<td>各 128 KB（fp32）</td>
+<td>每 query 行一个 max、一个 sum</td>
+</tr>
+<tr>
+<td>朴素法中间矩阵 S</td>
+<td>1 × 32 × 1024 × 1024 &#x3D; 33,554,432</td>
+<td><strong>64 MB</strong>（BF16）&#x2F; 128 MB（fp32）</td>
+<td>FlashAttention 从不物化它</td>
+</tr>
+</tbody></table>
+<p>由这组数字派生、后文反复用到的量：</p>
+<ul>
+<li><strong>GQA 分组数</strong> G &#x3D; N2 &#x2F; N1 &#x3D; 32 &#x2F; 8 &#x3D; 4：每个 KV 头服务 4 个 q 头。</li>
+<li><strong>Q 分块</strong> s1BasicBlock &#x3D; 128、<strong>KV 分块</strong> s2BasicBlock &#x3D; 128（规则见 §3.3，源码 <code>op_host/arch32/flash_attention_score_tiling_general.cpp:3181-3186</code>）。</li>
+<li><strong>S1 方向块数</strong> S1o &#x3D; ceil(1024 &#x2F; 128) &#x3D; 8；<strong>S2 方向循环次数</strong> &#x3D; ceil(1024 &#x2F; 128) &#x3D; 8。</li>
+<li><strong>多核工作单元总数</strong> &#x3D; B × N1 × G × S1o &#x3D; 1 × 8 × 4 × 8 &#x3D; 256（每个单元 &#x3D; 一个 KV 头、组内一个 q 头、128 行 Q）。假设 24 个 AIC，混合绑定下 48 个 AIV（<strong>假设</strong>，见 §3.3），平均每核 256 &#x2F; 48 ≈ 5.3 个单元。</li>
+<li>每个单元每轮 S2 循环的搬运量：Q 块 128 × 128 × 2 B &#x3D; 32 KB（整块常驻）、K 块 32 KB、V 块 32 KB、输出块 32 KB。</li>
+</ul>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列关键文件）"><a href="#2-1-目录结构（只列关键文件）" class="headerlink" title="2.1 目录结构（只列关键文件）"></a>2.1 目录结构（只列关键文件）</h3><table>
+<thead>
+<tr>
+<th>文件</th>
+<th>一句话职责</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>op_host/flash_attention_score_tiling.cpp</code>（403 行）</td>
+<td>tiling 入口 <code>TilingFlashAttentionScore</code>：参数检查 → 空输入快速路径 → 交给 <code>TilingRegistryArch::DoTilingImpl</code> 按 arch 分发</td>
+</tr>
+<tr>
+<td><code>op_host/arch32/flash_attention_score_tiling_general.cpp</code>（4559 行）</td>
+<td>arch32 的真正切分：<code>CalcS1S2BasicBlock</code>、<code>CalcNRatio</code> 等</td>
+</tr>
+<tr>
+<td><code>op_host/arch35/flash_attention_score_tiling_basic.cpp</code> &#x2F; <code>_varlen.cpp</code> &#x2F; <code>_regbase.h</code></td>
+<td>arch35 的三套 tiling（定长 &#x2F; 变长 &#x2F; regbase），本文不展开</td>
+</tr>
+<tr>
+<td><code>op_kernel/flash_attention_score.cpp</code>（697 行）</td>
+<td>kernel 入口 <code>flash_attention_score</code>：声明 <code>KERNEL_TYPE_MIX_AIC_1_2</code>、按 TilingKey 注册并实例化模板</td>
+</tr>
+<tr>
+<td><code>op_kernel/arch32/flash_attention_score_tiling.h</code>（1582 行）</td>
+<td>Device 侧 TilingData 结构：<code>CoreParams</code>（各轴 Base&#x2F;Tail&#x2F;Outer）、<code>MultiCoreParams</code>、<code>InputParams</code></td>
+</tr>
+<tr>
+<td><code>op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h</code>（2545 行）</td>
+<td><strong>主 kernel</strong>：<code>FlashAttentionScoreS1s2Bn2gs1</code> 类，文件名即循环顺序——核内 s1s2，核间 bn2g × s1 块</td>
+</tr>
+<tr>
+<td><code>docs/aclnnFlashAttentionScore.md</code></td>
+<td>aclnn 接口文档：两段式原型、参数表</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_api/test_aclnn_flash_attention_score.cpp</code>、<code>test_aclnn_flash_attention_score_v4.cpp</code></td>
+<td>aclnn 层 UT</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/arch32/</code>、<code>tests/ut/op_host/arch35/</code>、<code>test_flash_attention_score_infershape.cpp</code></td>
+<td>tiling 层 UT（按 arch 分目录）与 infershape UT</td>
+</tr>
+</tbody></table>
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;aclnnFlashAttentionScoreGetWorkspaceSize&quot;] --&gt; B[&quot;TilingFlashAttentionScore 入口&quot;]
+    B --&gt; C[&quot;CheckParams 参数检查&quot;]
+    C --&gt; D&#123;&quot;IsEmptyInput 空输入&quot;&#125;
+    D -- &quot;是&quot; --&gt; E[&quot;FA_EMPTY_TILING_KEY 预留 100MB workspace&quot;]
+    D -- &quot;否&quot; --&gt; F[&quot;TilingRegistryArch.DoTilingImpl 按 arch 分发&quot;]
+    F --&gt; G[&quot;arch32 general.cpp CalcS1S2BasicBlock 算 s1 s2 分块&quot;]
+    G --&gt; H[&quot;写入 TilingData coreParams multiCoreParams inputParams&quot;]
+    H --&gt; I[&quot;aclnnFlashAttentionScore 下发 kernel&quot;]
+    I --&gt; J[&quot;flash_attention_score 入口 MIX_AIC_1_2&quot;]
+    J --&gt; K[&quot;FlashAttentionScoreS1s2Bn2gs1.Init SetTiling&quot;]
+    K --&gt; L[&quot;Process 主循环&quot;]
+    L --&gt; M[&quot;IterateBmm1 Cube 算 QK 转置&quot;]
+    M --&gt; N[&quot;ProcessVec1 Vector 做 softmax&quot;]
+    N --&gt; O[&quot;IterateBmm2 Cube 算 PV&quot;]
+    O --&gt; P[&quot;ProcessVec2 Vector 重缩放累加与归一化&quot;]
+</code></pre>
+
+<p>Host 侧入口的三段逻辑很清楚（<code>op_host/flash_attention_score_tiling.cpp:345-372</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/flash_attention_score_tiling.cpp:345-372</span><br><span class="hljs-function">ASCENDC_EXTERN_C ge::graphStatus <span class="hljs-title">TilingFlashAttentionScore</span><span class="hljs-params">(gert::TilingContext *context)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">OP_LOGW</span>(context, <span class="hljs-string">&quot;Start registering tiling.&quot;</span>);<br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">CheckParams</span>(context) != ge::GRAPH_SUCCESS) &#123;<br>        <span class="hljs-keyword">return</span> ge::GRAPH_FAILED;<br>    &#125;<br>    <span class="hljs-comment">// ... 省略：取 platformInfo、判空 ...</span><br>    <span class="hljs-keyword">auto</span> ascendcPlatform = platform_ascendc::<span class="hljs-built_in">PlatformAscendC</span>(platformInfoPtr);<br>    <span class="hljs-keyword">if</span> (ascendcPlatform.<span class="hljs-built_in">GetCurNpuArch</span>() == NpuArch::DAV_3510) &#123;<br>        <span class="hljs-keyword">if</span> (<span class="hljs-built_in">IsEmptyInputRegbase</span>(context)) &#123;   <span class="hljs-comment">// 3510（regbase）有自己的空输入路径</span><br>            <span class="hljs-keyword">return</span> ge::GRAPH_SUCCESS;<br>        &#125;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-keyword">if</span> (<span class="hljs-built_in">IsEmptyInput</span>(context)) &#123;<br>            <span class="hljs-keyword">return</span> ge::GRAPH_SUCCESS;<br>        &#125;<br>    &#125;<br>    <span class="hljs-keyword">auto</span> resultCode = TilingRegistryArch::<span class="hljs-built_in">GetInstance</span>().<span class="hljs-built_in">DoTilingImpl</span>(context);<br>    <span class="hljs-keyword">return</span> resultCode;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>为什么空输入要单独处理？query 或 key 的元素数为 0 但输出不为空时（比如 S2 &#x3D; 0），输出必须被填成 0 而不是随机值，这只需要按 <code>aivNum</code> 均分搬零，不需要走完整的 attention 流程。这条路径设 <code>FA_EMPTY_TILING_KEY</code>、用 <code>CalcTschBlockDim</code> 设核数，并预留 100 MB workspace（<code>:336-339</code>）。</p>
+<h3 id="2-3-layout-与-GQA"><a href="#2-3-layout-与-GQA" class="headerlink" title="2.3 layout 与 GQA"></a>2.3 layout 与 GQA</h3><p><strong>layout</strong>。README 约束说明里以 BSND、BNSD 为例（<code>README.md:182</code>），接口文档 query 行列出 <code>[BNSD]、[BSND]、[BSH]、[SBH]</code>（<code>docs/aclnnFlashAttentionScore.md:97</code>），调用说明把 TND 作为另一类场景（<code>README.md:196</code>）。主 kernel 用 <code>layOutType</code> 模板参数在编译期选偏移公式，从 K 的偏移（<code>SetBmm1TensorB</code>，<code>flash_attention_score_s1s2_bn2gs1.h:1196-1215</code>）可以直接读出四种 layout 的内存排布：</p>
+<table>
+<thead>
+<tr>
+<th>kernel 枚举</th>
+<th>源码注释</th>
+<th>内存排布</th>
+<th>K 的偏移公式（源码）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>LAYOUT_BSH</code></td>
+<td>“BSH&#x2F;BSND”</td>
+<td><code>[B, S, N, D]</code>，BSH 时 H &#x3D; N×D</td>
+<td><code>b×(N×S2×D) + s2×(N×D) + n×D</code></td>
+</tr>
+<tr>
+<td><code>LAYOUT_SBH</code></td>
+<td>“SBH&#x2F;SBND”</td>
+<td><code>[S, B, N, D]</code></td>
+<td><code>s2×(B×N×D) + b×(N×D) + n×D</code></td>
+</tr>
+<tr>
+<td><code>LAYOUT_BNSD</code></td>
+<td>“bnsd”</td>
+<td><code>[B, N, S, D]</code>，本文主线</td>
+<td><code>b×(N×S2×D) + n×(S2×D) + s2×D</code></td>
+</tr>
+<tr>
+<td><code>LAYOUT_TND</code></td>
+<td>“TND”</td>
+<td><code>[T, N, D]</code>，T &#x3D; 各 batch 序列长度之和</td>
+<td>用 <code>s2SizeAcc</code>（batch 起点的累计长度）代替 <code>b × S2</code></td>
+</tr>
+</tbody></table>
+<p>TND 和另外三种的本质区别：TND 没有 B 维，第 b 个 batch 的起点是前 b−1 个 batch 的长度累加（源码里的 <code>s1SizeAcc</code> &#x2F; <code>s2SizeAcc</code>），所以 tiling 必须读到 Device 侧的 <code>actualSeqLengths</code> 才能算——这也是 §3.1 里 <code>TilingInputsDataDependency</code> 存在的原因。</p>
+<p><strong>GQA</strong>。q 是 <code>[B, N2, S1, D]</code>，k &#x2F; v 是 <code>[B, N1, S2, D]</code>，N2 是 N1 的整数倍，记 G &#x3D; N2 &#x2F; N1（MQA 是 G &#x3D; N2 的特例，N1 &#x3D; 1）。源码里没有 <code>numKeyValueHeads</code> 这个参数名（本文读到的 <code>aclnnFlashAttentionScore</code> 接口只有 <code>headNum</code>，<code>numKeyValueHeads</code> 是否出现在 V2 接口待确认），GQA 关系完全由 q 和 k 的 shape 推出。主 kernel 用两个索引表达它（<code>ComputeAxisIdx</code>，<code>:985-994</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:985-994</span><br>::<span class="hljs-built_in">ComputeAxisIdx</span>(<span class="hljs-type">int64_t</span> multiCoreInnerIdx)<br>&#123;<br>    <span class="hljs-comment">// 计算轴的idx</span><br>    <span class="hljs-keyword">this</span>-&gt;boIdx = multiCoreInnerIdx / <span class="hljs-keyword">this</span>-&gt;n2GS1o;<br>    <span class="hljs-keyword">this</span>-&gt;n2oIdx = multiCoreInnerIdx % <span class="hljs-keyword">this</span>-&gt;n2GS1o / <span class="hljs-keyword">this</span>-&gt;gS1o;<br>    <span class="hljs-keyword">this</span>-&gt;goIdx = multiCoreInnerIdx % <span class="hljs-keyword">this</span>-&gt;gS1o / <span class="hljs-keyword">this</span>-&gt;tilingData-&gt;coreParams.s1OuterSize;<br>    <span class="hljs-keyword">this</span>-&gt;s1oIdx = multiCoreInnerIdx % <span class="hljs-keyword">this</span>-&gt;tilingData-&gt;coreParams.s1OuterSize;<br>    <span class="hljs-keyword">this</span>-&gt;s1Size = <span class="hljs-keyword">this</span>-&gt;tilingData-&gt;inputParams.s1Size;<br>    <span class="hljs-keyword">this</span>-&gt;s2Size = <span class="hljs-keyword">this</span>-&gt;tilingData-&gt;inputParams.s2Size;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>变量名容易误导：<code>n2oIdx</code> 虽然叫 n2，<strong>实际是 KV 头（组）的索引</strong>，范围 [0, N1)；<code>goIdx</code> 是组内 q 头的索引，范围 [0, G)。证据在 BNSD 的 Q 偏移（<code>Bmm1SetTensorA</code>，<code>:1137-1149</code>）：<code>n2Offset = n2oIdx × gS1D</code>、<code>gOffset = goIdx × s1D</code>，即 q 头编号 &#x3D; n2oIdx × G + goIdx；而 K 的偏移只用了 <code>n2Offset = n2oIdx × s2D</code>（<code>:1209</code>）——同一个 <code>n2oIdx</code>，对 q 是”G 个头的起点”，对 k 就是”那一个 KV 头”。这正是 GQA 的全部含义：同组的 G 个 q 头共享同一份 K &#x2F; V。</p>
+<p>本例 G &#x3D; 32 &#x2F; 8 &#x3D; 4。<code>CalcNRatio</code>（<code>general.cpp:3192-3200</code>）默认 <code>nRatio = 8</code>，个别 S2 &#x2F; D 组合下取 5 或 6；它的精确语义（是否限制每组同时处理的 q 头数）待确认，本例 G &#x3D; 4 ≤ 8 不受影响。</p>
+<h3 id="2-4-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-4-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.4 Host 与 Device 的契约：TilingData + TilingKey"></a>2.4 Host 与 Device 的契约：TilingData + TilingKey</h3><p>Host 侧通过 <code>context-&gt;GetTilingData&lt;FlashAttentionScoreTilingData&gt;()</code> 写结构体，Device 侧用 <code>REGISTER_TILING_DEFAULT(FlashAttentionScoreGeneralTilingData)</code> 声明默认结构（<code>op_kernel/flash_attention_score.cpp:396</code>）。主 kernel 真正消费的字段集中在三组（<code>op_kernel/arch32/flash_attention_score_tiling.h</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>字段组</th>
+<th>关键字段（源码）</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>coreParams</code>（<code>CoreParams</code>，<code>:991-1021</code>）</td>
+<td><code>s1BaseSize / s1BaseTailSize / s1OuterSize</code>、<code>s2BaseSize / s2BaseTailSize / s2OuterSize</code>、<code>s1Vec2BaseSize / s1Vec2OuterSize</code>、<code>dBaseSize / dOuterSize</code>、<code>bBaseSize / bOuterSize</code>、<code>n2BaseSize / n2OuterSize</code>、<code>gBaseSize / gOuterSize</code>、<code>nRatio</code>、<code>dRopeSize</code>、<code>d2Size</code></td>
+<td>每个轴切成”基本块 + 尾块”，<code>OuterSize</code> 是块数；Host 侧叫 <code>s1BasicBlock</code> &#x2F; <code>s2BasicBlock</code>，到 Device 侧改名为 <code>s1BaseSize</code> &#x2F; <code>s2BaseSize</code></td>
+</tr>
+<tr>
+<td><code>multiCoreParams</code></td>
+<td><code>splitFactorSize</code>、<code>totalSize</code></td>
+<td>多核：<code>totalSize</code> 是工作单元总数，<code>splitFactorSize</code> 是每核连续分到的单元数</td>
+</tr>
+<tr>
+<td><code>inputParams</code></td>
+<td><code>s1Size</code>、<code>s2Size</code>、<code>layoutType</code>、<code>scaleValue</code>、<code>pseType</code>、<code>sparseType</code>、<code>attenMaskS2Size</code>、<code>needSinkOp</code>、<code>gSize</code></td>
+<td>问题本身的描述</td>
+</tr>
+</tbody></table>
+<p><strong>TilingKey</strong>。这个算子的 key 不是单个整数，而是”模板键”：Host 用 <code>GET_TPL_TILING_KEY(TILING_KEY_1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)</code> 填 13 个字段（<code>op_host/flash_attention_score_tiling.cpp:268</code>），Device 侧的 <code>flash_attention_score</code> 则是一个带 20 个模板参数的 <code>__global__</code> 模板（<code>op_kernel/flash_attention_score.cpp:380-383</code>）：<code>KernelTypeKey, UB0, UB1, Block, ImplMode, DataType, Layout, Bmm1Format, Bmm2Source, Sparse, BigDoubleBuffer, HasDropOut, HasAttenMask, HasPse, EnableL1Reuse, HasRope, MatmulPolicyType, S1TemplateType, S2TemplateType, dTemplateSize</code>。每一种组合实例化一份特化 kernel：layout、dtype、有无 mask &#x2F; dropout &#x2F; PSE 这些在编译期就定下来，循环里不用再 if。<code>KernelTypeKey == 1</code> 走空输入的 <code>FlashAttentionScoreTilingData</code>（<code>:397-400</code>，<code>REGISTER_TILING_FOR_TILINGKEY(&quot;(TILING_KEY_VAR == 0x1)&quot;)</code>）；13 个 key 字段与 20 个模板参数的逐项映射规则本文未读到（待确认）。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子注册与-tiling-依赖的-Device-输入"><a href="#3-1-算子注册与-tiling-依赖的-Device-输入" class="headerlink" title="3.1 算子注册与 tiling 依赖的 Device 输入"></a>3.1 算子注册与 tiling 依赖的 Device 输入</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/flash_attention_score_tiling.cpp:374-401</span><br><span class="hljs-function"><span class="hljs-type">static</span> ge::graphStatus <span class="hljs-title">TilingPrepareForFlashAttentionScore</span><span class="hljs-params">(gert::TilingParseContext *context)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-comment">// ... 省略：取 platformInfo、compileInfoPtr 并判空 ...</span><br>    <span class="hljs-keyword">auto</span> ascendcPlatform = platform_ascendc::<span class="hljs-built_in">PlatformAscendC</span>(platformInfoPtr);<br>    compileInfoPtr-&gt;aivNum = ascendcPlatform.<span class="hljs-built_in">GetCoreNumAiv</span>();<br>    compileInfoPtr-&gt;aicNum = ascendcPlatform.<span class="hljs-built_in">GetCoreNumAic</span>();<br>    compileInfoPtr-&gt;socVersion = ascendcPlatform.<span class="hljs-built_in">GetSocVersion</span>();<br>    compileInfoPtr-&gt;npuArch = ascendcPlatform.<span class="hljs-built_in">GetCurNpuArch</span>();<br>    ascendcPlatform.<span class="hljs-built_in">GetCoreMemSize</span>(platform_ascendc::CoreMemType::UB, compileInfoPtr-&gt;ubSize);<br>    ascendcPlatform.<span class="hljs-built_in">GetCoreMemSize</span>(platform_ascendc::CoreMemType::L1, compileInfoPtr-&gt;l1Size);<br>    ascendcPlatform.<span class="hljs-built_in">GetCoreMemSize</span>(platform_ascendc::CoreMemType::L0_C, compileInfoPtr-&gt;l0cSize);<br>    ascendcPlatform.<span class="hljs-built_in">GetCoreMemSize</span>(platform_ascendc::CoreMemType::L2, compileInfoPtr-&gt;l2CacheSize);<br>    <span class="hljs-keyword">return</span> ge::GRAPH_SUCCESS;<br>&#125;<br><br><span class="hljs-built_in">IMPL_OP_OPTILING</span>(FlashAttentionScore)<br>    .<span class="hljs-built_in">Tiling</span>(TilingFlashAttentionScore)<br>    .<span class="hljs-built_in">TilingInputsDataDependency</span>(&#123;<span class="hljs-number">7</span>, <span class="hljs-number">8</span>, <span class="hljs-number">9</span>, <span class="hljs-number">10</span>, <span class="hljs-number">11</span>&#125;)<br>    .<span class="hljs-built_in">TilingParse</span>&lt;FlashAttentionScoreCompileInfo&gt;(TilingPrepareForFlashAttentionScore);<br></code></pre></td></tr></table></figure>
+
+<p>两个细节值得说。第一，<code>TilingParse</code> 在编译期把 <code>aivNum / aicNum</code> 和 UB &#x2F; L1 &#x2F; L0C &#x2F; L2 容量缓存进 <code>FlashAttentionScoreCompileInfo</code>，后面所有分块都是”从容量的反推”，而不是硬编码。第二，<code>TilingInputsDataDependency({7, 8, 9, 10, 11})</code>：按 kernel 入口的 GM 参数顺序（<code>op_kernel/flash_attention_score.cpp:385-392</code>），下标 7 到 11 分别是 <code>prefix</code>、<code>actualSeqLengths</code>、<code>actualSeqLengthsKv</code>、<code>qStartIdx</code>、<code>kvStartIdx</code>——tiling 阶段要把这些 <strong>Device 侧张量</strong>拷回 Host 读内容，否则变长场景算不出每个 batch 的 S。</p>
+<h3 id="3-2-Tiling-模板划分表"><a href="#3-2-Tiling-模板划分表" class="headerlink" title="3.2 Tiling 模板划分表"></a>3.2 Tiling 模板划分表</h3><p>本文只读到 arch32 的 <code>flash_attention_score_tiling_general.cpp</code>，它内部按策略类划分（<code>CalcS1S2BasicBlock</code> 是虚函数，各策略类各自 <code>override</code>）。从 kernel 的 20 个模板参数能反推出划分的维度：</p>
+<table>
+<thead>
+<tr>
+<th>划分维度（模板参数）</th>
+<th>取值</th>
+<th>对 tiling 的影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Layout</code></td>
+<td>BSH &#x2F; SBH &#x2F; BNSD &#x2F; TND</td>
+<td>偏移公式不同；TND 要读 <code>actualSeqLengths</code></td>
+</tr>
+<tr>
+<td><code>DataType</code></td>
+<td>FP16 &#x2F; BF16 &#x2F; FP32</td>
+<td>UB 里每个元素 2 B 还是 4 B，直接影响分块大小</td>
+</tr>
+<tr>
+<td><code>Sparse</code></td>
+<td>非 sparse &#x2F; 左上 &#x2F; 右下 &#x2F; 带状（具体枚举待确认）</td>
+<td><code>GetS1LoopRange</code> &#x2F; <code>GetS2LoopRange</code> 收缩每行的有效 S2 范围</td>
+</tr>
+<tr>
+<td><code>HasAttenMask</code> &#x2F; <code>HasDropOut</code> &#x2F; <code>HasPse</code></td>
+<td>有 &#x2F; 无</td>
+<td>Vec1 多一段 mask &#x2F; dropout &#x2F; 位置编码的 Vector 计算</td>
+</tr>
+<tr>
+<td><code>Bmm1Format</code></td>
+<td>ND &#x2F; NZ</td>
+<td><code>s2Size % 64 != 0</code> 且 <code>dSize != 64</code> 时 BMM1 结果按 NZ 出，Vec1 要先 NZ→ND（<code>general.cpp:3187-3189</code>）</td>
+</tr>
+<tr>
+<td><code>EnableL1Reuse</code></td>
+<td>有 &#x2F; 无</td>
+<td>主循环换成”L1 复用 + 乒乓配对”的那一支（<code>Process</code> 的 <code>if constexpr (enableL1Reuse)</code>）</td>
+</tr>
+<tr>
+<td><code>S1TemplateType</code> &#x2F; <code>S2TemplateType</code> &#x2F; <code>dTemplateSize</code> &#x2F; <code>MatmulPolicyType</code> &#x2F; <code>UB0</code> &#x2F; <code>UB1</code> &#x2F; <code>Block</code> &#x2F; <code>ImplMode</code> &#x2F; <code>Bmm2Source</code> &#x2F; <code>BigDoubleBuffer</code> &#x2F; <code>HasRope</code></td>
+<td>待确认</td>
+<td>分别控制 matmul 模板、UB 分配、RoPE 等</td>
+</tr>
+</tbody></table>
+<p>arch35 另有 <code>flash_attention_score_tiling_basic.cpp</code>（定长）、<code>_varlen.cpp</code>（变长）、<code>_regbase.h</code> 三套，其 <code>s1BasicBlock</code> 取 64 &#x2F; 128、<code>s2BasicBlock</code> 取 128 &#x2F; 256 &#x2F; 512（<code>arch35/flash_attention_score_tiling_basic.cpp:41-113</code>），本文不展开。</p>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p>S1 &#x2F; S2 分块的取值规则（<code>op_host/arch32/flash_attention_score_tiling_general.cpp:3179-3190</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_host/arch32/flash_attention_score_tiling_general.cpp:3179-3190</span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">CalcS1S2BasicBlock</span><span class="hljs-params">([[maybe_unused]] <span class="hljs-type">const</span> BufferNum &amp;bufferNum)</span> <span class="hljs-keyword">override</span></span><br><span class="hljs-function"></span>&#123;<br>    s1BasicBlock = std::<span class="hljs-built_in">min</span>(<span class="hljs-number">64L</span>, alignedS1);<br>    <span class="hljs-comment">// d轴为64</span><br>    <span class="hljs-keyword">if</span> (bSize * n1Size * gSize * <span class="hljs-built_in">CeilDiv</span>(s1Size, s1BasicBlock) &gt; <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int64_t</span>&gt;(aivNum)) &#123;<br>        s1BasicBlock = std::<span class="hljs-built_in">min</span>(<span class="hljs-number">128L</span>, alignedS1);<br>    &#125;<br>    s2BasicBlock = std::<span class="hljs-built_in">min</span>(<span class="hljs-number">128L</span>, alignedS2);<br>    <span class="hljs-keyword">if</span> (s2Size % S2_NZTOND_SIZE_64 != <span class="hljs-number">0</span> &amp;&amp; dSize != D_SPECIFIC_SIZE) &#123;<br>        tilingKeyBmm1Format = CubeFormatEnum::NZ;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>设计意图：Q 的块先取 64 行；如果按 64 行切出来的工作单元数（B × N1 × G × ceil(S1&#x2F;64)）已经超过 Vector 核数，说明并行度够用，就把块放大到 128 行，减少循环开销、提高 Cube 利用率。KV 的块固定不超过 128，因为 softmax 的中间量（分数块）要整个装进 UB。代入本例：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>算式</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>按 64 行切的工作单元数</td>
+<td>1 × 8 × 4 × ceil(1024 &#x2F; 64) &#x3D; 1 × 8 × 4 × 16</td>
+<td>512</td>
+</tr>
+<tr>
+<td>512 &gt; aivNum（假设 48）？</td>
+<td>是</td>
+<td><code>s1BasicBlock</code> 放大到 <strong>128</strong></td>
+</tr>
+<tr>
+<td><code>s2BasicBlock</code></td>
+<td>min(128, 1024)</td>
+<td><strong>128</strong></td>
+</tr>
+<tr>
+<td>S1 方向块数 <code>s1OuterSize</code></td>
+<td>ceil(1024 &#x2F; 128)</td>
+<td>8</td>
+</tr>
+<tr>
+<td>每块 S2 循环次数</td>
+<td>ceil(1024 &#x2F; 128)</td>
+<td>8</td>
+</tr>
+<tr>
+<td>工作单元总数 <code>totalSize</code></td>
+<td>B × N1 × G × S1o &#x3D; 1 × 8 × 4 × 8</td>
+<td><strong>256</strong></td>
+</tr>
+<tr>
+<td>每核单元数（假设 48 个 AIV）</td>
+<td>256 &#x2F; 48</td>
+<td>≈ 5.3，核内连续切 5 或 6 个</td>
+</tr>
+<tr>
+<td>每核 S2 循环总次数</td>
+<td>5.3 × 8</td>
+<td>≈ 43 次 BMM1 + softmax + BMM2</td>
+</tr>
+</tbody></table>
+<p>核怎么拿到自己的那一段？<code>Process</code> 开头三行（<code>flash_attention_score_s1s2_bn2gs1.h:773-781</code>）：<code>multiCoreInnerOffset = blockIdx × splitFactorSize</code>，<code>multiCoreInnerLimit = min(offset + splitFactorSize, totalSize)</code>——每核拿 <strong>连续</strong> 的一段工作单元，最后一个核可能拿不满。<code>splitFactorSize</code> 在 Host 侧如何由 <code>totalSize / aivNum</code> 取整得到，本文未读到（待确认）。</p>
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">Q 的 S1=1024 → 切成 8 个 s1BasicBlock=128 行的块</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">K/V 的 S2=1024 → 每块 Q 要循环 8 个 s2BasicBlock=128 的 KV 块</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">每个 (b, kv头, 组内q头, Q块) 是一个工作单元，共 256 个</span>
+</div>
+
+<pre><code class=" mermaid">flowchart LR
+    subgraph SG0[&quot;核 0 blockIdx 0 分到连续 6 个单元&quot;]
+        U0[&quot;单元 0 b0 kv0 g0 s1块0&quot;]
+        U1[&quot;单元 1 b0 kv0 g0 s1块1&quot;]
+        U5[&quot;... 到单元 5&quot;]
+    end
+    subgraph SG1[&quot;核 1 分到接下来 6 个单元&quot;]
+        U6[&quot;单元 6 b0 kv0 g1 s1块2&quot;]
+        U7[&quot;单元 7 ...&quot;]
+    end
+    subgraph SG42[&quot;核 42 只分到 4 个单元 其余核空闲 假设 48 AIV&quot;]
+        U250[&quot;单元 250 ...&quot;]
+        U255[&quot;单元 255 b0 kv7 g3 s1块7&quot;]
+    end
+    U0 --&gt; L[&quot;核内对每个单元循环 8 个 S2 块&quot;]
+    L --&gt; S0[&quot;S2 块 0 K 0到127 V 0到127&quot;]
+    S0 --&gt; S1[&quot;S2 块 1 K 128到255&quot;]
+    S1 --&gt; S7[&quot;... S2 块 7 K 896到1023&quot;]
+</code></pre>
+
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p>空输入路径直接预留 100 MB（<code>op_host/flash_attention_score_tiling.cpp:337-339</code>：<code>workspaces[0] = VALUE_100 * VALUE_1024 * VALUE_1024</code>，注释”workspace上预留100M”）。正常路径的 workspace 由 arch32 的 tiling 实现计算，通过 <code>context-&gt;GetWorkspaceSizes(1)</code> 写入（只有一个 workspace 段）；具体算式本文未读到（待确认）。从主 kernel 看，BMM1 &#x2F; BMM2 的结果都落在 UB（<code>stage1Res</code>、<code>mm2Res</code>），workspace 主要服务于 matmul 的分块搬运和 TND 的变长索引，而不是存放分数矩阵——这和”不物化 S”的设计是一致的。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/flash_attention_score.cpp:379-400</span><br><span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIC_1_2);<br><span class="hljs-function"><span class="hljs-keyword">template</span>&lt;<span class="hljs-type">uint8_t</span> KernelTypeKey, <span class="hljs-type">uint8_t</span> UB0, <span class="hljs-type">uint8_t</span> UB1, <span class="hljs-type">uint8_t</span> Block, <span class="hljs-type">uint8_t</span> ImplMode,</span><br><span class="hljs-function">    <span class="hljs-type">uint8_t</span> DataType, <span class="hljs-type">uint8_t</span> Layout, <span class="hljs-type">uint8_t</span> Bmm1Format, <span class="hljs-type">uint8_t</span> Bmm2Source, <span class="hljs-type">uint8_t</span> Sparse, <span class="hljs-type">uint8_t</span> BigDoubleBuffer,</span><br><span class="hljs-function">    <span class="hljs-type">bool</span> HasDropOut, <span class="hljs-type">bool</span> HasAttenMask, <span class="hljs-type">bool</span> HasPse, <span class="hljs-type">bool</span> EnableL1Reuse, <span class="hljs-type">bool</span> HasRope,</span><br><span class="hljs-function">    <span class="hljs-type">uint8_t</span> MatmulPolicyType, <span class="hljs-type">uint8_t</span> S1TemplateType, <span class="hljs-type">uint8_t</span> S2TemplateType, <span class="hljs-type">uint8_t</span> dTemplateSize&gt;</span><br><span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span></span><br><span class="hljs-function"><span class="hljs-title">flash_attention_score</span><span class="hljs-params">(__gm__ <span class="hljs-type">uint8_t</span> *query, __gm__ <span class="hljs-type">uint8_t</span> *key, __gm__ <span class="hljs-type">uint8_t</span> *value, __gm__ <span class="hljs-type">uint8_t</span> *pse,</span></span><br><span class="hljs-params"><span class="hljs-function">                      <span class="hljs-comment">/* ... 省略：其余 GM 入参与输出 ... */</span> __gm__ <span class="hljs-type">uint8_t</span> *tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    TPipe tPipe;<br>    AscendC::<span class="hljs-built_in">SetMaskNorm</span>();<br>    <span class="hljs-built_in">REGISTER_TILING_DEFAULT</span>(FlashAttentionScoreGeneralTilingData);<br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(KernelTypeKey == <span class="hljs-number">1</span>)</span> </span>&#123;<br>        <span class="hljs-built_in">REGISTER_TILING_FOR_TILINGKEY</span>(<span class="hljs-string">&quot;(TILING_KEY_VAR == 0x1)&quot;</span>, FlashAttentionScoreTilingData);<br>        <span class="hljs-built_in">GET_TILING_DATA_WITH_STRUCT</span>(FlashAttentionScoreTilingData, tiling_data_in, tiling);<br>        <span class="hljs-comment">// ... 省略：空输入路径 ...</span><br></code></pre></td></tr></table></figure>
+
+<p>第一行 <code>KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2)</code> 是整个算子的硬件前提：任务按”<strong>1 个 AIC（Cube 核）绑定 2 个 AIV（Vector 核）</strong>“的混合模式启动，一个 block 内 Cube 和 Vector 共享同一份 tiling、同一个流水线，由框架保证它们看到同一个 <code>blockIdx</code>。主 kernel 的 <code>Init</code> 里有一行与之呼应（<code>flash_attention_score_s1s2_bn2gs1.h:379-381</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:379-381</span><br>        <span class="hljs-keyword">this</span>-&gt;blockIdx = <span class="hljs-built_in">GetBlockIdx</span>();<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-keyword">this</span>-&gt;blockIdx = <span class="hljs-built_in">GetBlockIdx</span>() * <span class="hljs-number">2</span>;<br></code></pre></td></tr></table></figure>
+
+<p>即在某些模式下 Vector 侧用 <code>blockIdx × 2</code> 把”一个 AIC 对应的两个 AIV”展开成两个逻辑核。这正是 §3.3 里”假设 24 个 AIC 则 48 个 AIV”的来源。</p>
+<h3 id="4-2-数据流：Cube-与-Vector-的接力"><a href="#4-2-数据流：Cube-与-Vector-的接力" class="headerlink" title="4.2 数据流：Cube 与 Vector 的接力"></a>4.2 数据流：Cube 与 Vector 的接力</h3><pre><code class=" mermaid">flowchart LR
+    Q[&quot;GM q 块 128 行 32KB&quot;] --&gt; C1[&quot;Cube bmm1 Q 乘 K 转置&quot;]
+    K[&quot;GM k 块 128 行 32KB&quot;] --&gt; C1
+    C1 --&gt; S[&quot;UB 分数块 128 乘 128 stage1PingBuf 32KB&quot;]
+    S --&gt; V1[&quot;Vector ProcessVec1 乘 scale 做 mask SoftmaxFlashV2&quot;]
+    MS[&quot;softmaxMaxBuf softmaxSumBuf softmaxExpBuf 每行一个 fp32&quot;] --&gt; V1
+    V1 --&gt; P[&quot;UB P 块 stage1Res&quot;]
+    P --&gt; C2[&quot;Cube bmm2 P 乘 V&quot;]
+    Vg[&quot;GM v 块 128 行 32KB&quot;] --&gt; C2
+    C2 --&gt; Oj[&quot;UB 部分和 mm2Res&quot;]
+    Oj --&gt; V2[&quot;Vector ProcessVec2 乘 alpha 加旧累加 末块除以 sum&quot;]
+    OA[&quot;vec2Res 滚动累加器&quot;] --&gt; V2
+    V2 --&gt; OA
+    V2 --&gt; OUT[&quot;GM attentionOut 32KB softmaxMax softmaxSum 各 512B&quot;]
+</code></pre>
+
+<p>一次 S2 迭代的数据走了一个”Z”字：Q、K 进 Cube，分数块落 UB；Vector 在 UB 里做 softmax，P 留在 UB；P、V 再进 Cube，部分和落 UB；Vector 把部分和滚进累加器。GM 只在头尾出现一次——Q 块读一次、K&#x2F;V 块各读一次、输出写一次，中间没有东西回 GM。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><p><strong>(a) Process 主循环：三级软件流水。</strong> 主路径（非 L1 复用）在 <code>Process()</code> 的 else 分支（<code>:902-967</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:902-967（有删节）</span><br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-type">bool</span> notSecondLast = <span class="hljs-literal">true</span>;<br>        <span class="hljs-type">bool</span> notLast = <span class="hljs-literal">true</span>;<br>        multiCoreInnerLimit += <span class="hljs-number">2</span>;                 <span class="hljs-comment">// 多走 2 轮空转，把流水线里的尾巴排空</span><br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> multiCoreInnerIdx = multiCoreInnerOffset; multiCoreInnerIdx &lt; multiCoreInnerLimit;<br>             multiCoreInnerIdx++) &#123;<br>            <span class="hljs-comment">// ... 省略：最后两轮置 notLastTwoLoop = false，不再发起 BMM1 ...</span><br>            <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">ComputeAxisIdx</span>(multiCoreInnerIdx);           <span class="hljs-comment">// 展平索引 → b / kv头 / 组内q头 / s1块</span><br>            <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">GetS2LoopRange</span>(<span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>);                 <span class="hljs-comment">// sparse 场景收窄 S2 范围</span><br>            s2LoopLimit = <span class="hljs-built_in">CeilDiv</span>(<span class="hljs-keyword">this</span>-&gt;s2EndIdx - <span class="hljs-keyword">this</span>-&gt;s2StartIdx, s2BaseNratioSize) - <span class="hljs-number">1</span>;<br>            <span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> s2LoopCount = <span class="hljs-number">0</span>; s2LoopCount &lt;= s2LoopLimit; s2LoopCount++) &#123;<br>                <span class="hljs-keyword">if</span> (taskId &gt;= <span class="hljs-number">1</span> &amp;&amp; notLast) &#123;<br>                    <span class="hljs-built_in">WaitBmm1Result</span>(extraInfo[(taskId + <span class="hljs-number">2</span>) % <span class="hljs-number">3</span>]);     <span class="hljs-comment">// 等 第 i-1 个 task 的 BMM1</span><br>                &#125;<br>                <span class="hljs-keyword">if</span> (notLastTwoLoop) &#123;<br>                    <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">SetExtraInfo</span>(extraInfo[taskId % <span class="hljs-number">3</span>], taskId, s2LoopCount, s2LoopLimit, multiCoreInnerIdx, <span class="hljs-literal">false</span>);<br>                    <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">IterateBmm1</span>(extraInfo[taskId % <span class="hljs-number">3</span>], <span class="hljs-keyword">this</span>-&gt;bmm1);   <span class="hljs-comment">// 发起 第 i 个 task 的 BMM1（Cube）</span><br>                &#125;<br>                <span class="hljs-keyword">if</span> (taskId &gt; <span class="hljs-number">0</span> &amp;&amp; notLast) &#123;<br>                    <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">ProcessVec1</span>(extraInfo[(taskId + <span class="hljs-number">2</span>) % <span class="hljs-number">3</span>]);        <span class="hljs-comment">// 第 i-1 个 task 的 softmax（Vector）</span><br>                    AscendC::<span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE3_MTE2&gt;(eventIdMte3ToMte2);<br>                &#125;<br>                <span class="hljs-keyword">if</span> (taskId &gt; <span class="hljs-number">1</span>) &#123;<br>                    <span class="hljs-built_in">WaitBmm2Result</span>();                                     <span class="hljs-comment">// 等第 i-2 个 task 的 BMM2</span><br>                &#125;<br>                <span class="hljs-keyword">if</span> (taskId &gt; <span class="hljs-number">0</span> &amp;&amp; notLast) &#123;<br>                    AscendC::<span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE3_MTE2&gt;(eventIdMte3ToMte2);<br>                    <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">IterateBmm2</span>(extraInfo[(taskId + <span class="hljs-number">2</span>) % <span class="hljs-number">3</span>]);        <span class="hljs-comment">// 第 i-1 个 task 的 BMM2（Cube）</span><br>                &#125;<br>                <span class="hljs-keyword">if</span> (taskId &gt; <span class="hljs-number">1</span>) &#123;<br>                    <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">ProcessVec2</span>(extraInfo[(taskId + <span class="hljs-number">1</span>) % <span class="hljs-number">3</span>]);        <span class="hljs-comment">// 第 i-2 个 task 的累加/归一化（Vector）</span><br>                &#125;<br>                taskId++;<br>            &#125;<br>        &#125;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>流水的单位是”一个 S2 块”（一个 task）。第 <code>taskId = i</code> 轮循环里同时发生四件事：Cube 发起第 i 块的 QK^T，Vector 处理第 i−1 块的 softmax，Cube 发起第 i−1 块的 PV（它依赖第 i−1 块的 P，所以 softmax 刚好排在它前面），Vector 把第 i−2 块的 PV 结果滚进累加器。<code>extraInfo[3]</code> 是三个 task 的元数据槽位，<code>(taskId + 2) % 3</code> 是 i−1、<code>(taskId + 1) % 3</code> 是 i−2。<code>MTE3_MTE2</code> 事件对保证 Vec1 写到 UB 的 P 在 BMM2 读取之前完成。</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph T0[&quot;循环第 i 轮&quot;]
+        A0[&quot;Cube BMM1 第 i 块&quot;] --&gt; B0[&quot;Vector Vec1 第 i-1 块&quot;] --&gt; C0[&quot;Cube BMM2 第 i-1 块&quot;] --&gt; D0[&quot;Vector Vec2 第 i-2 块&quot;]
+    end
+    subgraph T1[&quot;循环第 i+1 轮&quot;]
+        A1[&quot;Cube BMM1 第 i+1 块&quot;] --&gt; B1[&quot;Vector Vec1 第 i 块&quot;] --&gt; C1[&quot;Cube BMM2 第 i 块&quot;] --&gt; D1[&quot;Vector Vec2 第 i-1 块&quot;]
+    end
+    D0 -. &quot;同一块数据下一步&quot; .-&gt; A1
+</code></pre>
+
+<p><strong>(b) QK^T（Matmul 1，Cube）。</strong> <code>IterateBmm1</code> 先算偏移、设 A&#x2F;B，再 <code>IterateAll</code>。BNSD 下 K 的偏移与形状设置（<code>SetBmm1TensorB</code>，<code>:1206-1219</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:1206-1219</span><br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> <span class="hljs-keyword">constexpr</span> (layOutType == LayOutTypeEnum::LAYOUT_BNSD) &#123;<br>        <span class="hljs-comment">// BNSD</span><br>        bOffset = extraInfo.boIdx * <span class="hljs-keyword">this</span>-&gt;n2S2D;<br>        n2Offset = extraInfo.n2oIdx * <span class="hljs-keyword">this</span>-&gt;s2D;<br>        s2Offset = extraInfo.s2StartIdx * dSize + extraInfo.s2LoopCount * <span class="hljs-keyword">this</span>-&gt;s2BaseNratioD;<br>    &#125; <span class="hljs-comment">// ... 省略：TND 分支 ...</span><br>    <span class="hljs-type">int64_t</span> kCoreOffset = bOffset + n2Offset + s2Offset;<br>    bmm1.<span class="hljs-built_in">SetTensorB</span>(<span class="hljs-keyword">this</span>-&gt;keyGm[kCoreOffset], <span class="hljs-literal">true</span>);          <span class="hljs-comment">// true：转置，即 K 的转置</span><br>    bmm1.<span class="hljs-built_in">SetTail</span>(extraInfo.s1RealSize, extraInfo.s2RealSize, dSize);<br></code></pre></td></tr></table></figure>
+
+<p><code>SetTensorB(..., true)</code> 的第二个参数就是”K 要转置”；<code>SetTail(M, N, K)</code> 给出这一次 matmul 的真实形状。A 是 <code>queryGm[qCoreOffset]</code>（<code>Bmm1SetTensorA</code>，<code>:1151</code>），BNSD 下 <code>qCoreOffset = b×N2×S1×D + n2oIdx×G×S1×D + goIdx×S1×D + s1oIdx×128×D</code>。所以 <strong>QK^T 的 M &#x3D; s1BasicBlock、N &#x3D; s2BasicBlock、K &#x3D; D</strong>；本例 128 × 128 × 128。</p>
+<p><strong>(c) online softmax（Vector）。</strong> <code>ProcessVec1</code> 先把 Cube 的结果搬进 UB，乘 scale，再做 softmax（<code>:1301-1311</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:1301-1311</span><br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">GetBmm1Result</span>(extraInfo, actualUseTensor, loopIdx);       <span class="hljs-comment">// BMM1 结果 → UB（MTE2）</span><br>        <span class="hljs-comment">// mul需要等bmm结果搬完</span><br>        AscendC::<span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE2_V&gt;(eventIdMte2ToV);<br>        AscendC::<span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE2_V&gt;(eventIdMte2ToV);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">CopyInAttenMask</span>(extraInfo, loopIdx, <span class="hljs-number">-1</span>);<br>        <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;tilingData-&gt;inputParams.pseType != (<span class="hljs-type">uint32_t</span>)PseTypeEnum::PSE_OUTER_ADD_MUL_TYPE) &#123;<br>            AscendC::<span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>            <span class="hljs-built_in">Muls</span>(stage1PingTensor, actualUseTensor, <span class="hljs-keyword">static_cast</span>&lt;T&gt;(<span class="hljs-keyword">this</span>-&gt;tilingData-&gt;inputParams.scaleValue),<br>                 extraInfo.vec1S1RealSize * extraInfo.s2AlignedSize);   <span class="hljs-comment">// 乘 1/sqrt(d)</span><br>        &#125;<br></code></pre></td></tr></table></figure>
+
+<p>真正的递推在 <code>SoftMaxCompute</code>（<code>:1919-2018</code>），靠 <code>SoftmaxFlashV2</code> 的第二个模板参数区分首块和后续块：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:1955-1964 与 1999-2000（有删节）</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">unlikely</span>(extraInfo.s2LoopCount == <span class="hljs-number">0</span> &amp;&amp; !hasSink)) &#123;<br>        <span class="hljs-comment">// 首块：没有历史 max/sum，isUpdate = false</span><br>        SoftMaxTiling newTiling = AscendC::<span class="hljs-built_in">SoftMaxFlashV2TilingFuncImpl</span>(extraInfo.vec1S1RealSize,<br>                                extraInfo.s2AlignedSize, <span class="hljs-keyword">sizeof</span>(T), <span class="hljs-keyword">sizeof</span>(T), apiTmpBuffer.<span class="hljs-built_in">GetSize</span>() / <span class="hljs-keyword">sizeof</span>(T),<br>                                <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>);<br>        <span class="hljs-built_in">SoftmaxFlashV2</span>&lt;T, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">false</span>, SOFTMAX_REDUCE_CFG&gt;(srcTensor, sumUb, maxUb, srcTensor, expUb,<br>                                                                       sumUb, maxUb, apiTmpBuffer, newTiling);<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-comment">// 后续块：读旧 max/sum，算新 max/sum，并输出重缩放因子 expUb = exp(m_old - m_new)</span><br>        <span class="hljs-built_in">SoftmaxFlashV2</span>&lt;T, <span class="hljs-literal">true</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">true</span>, <span class="hljs-literal">false</span>, SOFTMAX_REDUCE_CFG&gt;(srcTensor, sumUb, maxUb, srcTensor, expUb,<br>                                                                      sumUb, maxUb, apiTmpBuffer, newTiling);<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>参数顺序是 <code>(输入 src, 输入 sum, 输入 max, 输出 dst, 输出 exp, 输出 sum&#39;, 输出 max&#39;, tmp, tiling)</code>：首块（<code>isUpdate=false</code>）忽略输入的 sum&#x2F;max，直接算出一块的 max、sum，exp 不需要；后续块（<code>isUpdate=true</code>）用旧 max、旧 sum 算出新 max、新 sum，并把 §1.2 里的 $\alpha$ 写进 <code>expUb</code>。三个状态 buffer 都是”每行一个数”（<code>maxSumShape = [vec1S1RealSize, softmaxReduceSize]</code>，<code>:1928</code>），本例 128 行、<code>softmaxReduceSize = 1</code> 时各 128 个 fp32 &#x3D; 512 B。</p>
+<p><strong>(d) PV（Matmul 2，Cube）。</strong> <code>IterateBmm2</code>（<code>:2145-2155</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:2145-2155</span><br>    <span class="hljs-keyword">this</span>-&gt;bmm2.<span class="hljs-built_in">SetOrgShape</span>(extraInfo.s1RealSize, <span class="hljs-keyword">this</span>-&gt;mm2Kb, extraInfo.s2AlignedSize, <span class="hljs-keyword">this</span>-&gt;mm2Kb, <span class="hljs-keyword">this</span>-&gt;d2Size);<br>    <span class="hljs-keyword">this</span>-&gt;bmm2.<span class="hljs-built_in">SetTensorA</span>(<span class="hljs-keyword">this</span>-&gt;stage1Res[extraInfo.taskIdMod2]);      <span class="hljs-comment">// A = P（softmax 结果，来自 UB，乒乓）</span><br>    <span class="hljs-keyword">this</span>-&gt;bmm2.<span class="hljs-built_in">SetTensorB</span>(<span class="hljs-keyword">this</span>-&gt;valueGm[vCoreOffset]);                 <span class="hljs-comment">// B = V，不转置</span><br>    <span class="hljs-keyword">this</span>-&gt;bmm2.<span class="hljs-built_in">SetTail</span>(extraInfo.s1RealSize, <span class="hljs-keyword">this</span>-&gt;d2Size, extraInfo.s2RealSize);<br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(enableL1Reuse)</span> </span>&#123;<br>        <span class="hljs-comment">// ... 省略 ...</span><br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-keyword">this</span>-&gt;bmm2.<span class="hljs-keyword">template</span> <span class="hljs-built_in">IterateAll</span>&lt;<span class="hljs-literal">false</span>&gt;(<span class="hljs-keyword">this</span>-&gt;mm2Res[extraInfo.taskIdMod2], <span class="hljs-literal">false</span>, <span class="hljs-literal">false</span>, <span class="hljs-literal">true</span>);<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p><strong>PV 的 M &#x3D; s1BasicBlock、N &#x3D; D、K &#x3D; s2BasicBlock</strong>，本例 128 × 128 × 128。A 矩阵直接从 UB 取（<code>stage1Res</code>，按 <code>taskId % 2</code> 乒乓），这就是 Ascend C matmul 接口”A 在 UB、B 在 GM”的用法；结果写回 UB 的 <code>mm2Res</code>。</p>
+<p><strong>(e) 重缩放累加（Vector）。</strong> <code>ProcessVec2</code>（<code>:2238-2249</code>）是 §1.2 公式的逐行翻译：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:2234-2249</span><br>        <span class="hljs-built_in">DataCopy</span>(bmm2ResUb, <span class="hljs-keyword">this</span>-&gt;vec2Res[extraInfo.multiCoreInnerIdxMod2][mm2ResOffset], mm2ResCalcSize); <span class="hljs-comment">// 取旧累加器 o</span><br>        AscendC::<span class="hljs-built_in">SetFlag</span>&lt;HardEvent::MTE2_V&gt;(eventIdMte2ToV);<br>        AscendC::<span class="hljs-built_in">WaitFlag</span>&lt;HardEvent::MTE2_V&gt;(eventIdMte2ToV);<br>        <span class="hljs-keyword">if</span> (<span class="hljs-built_in">unlikely</span>(extraInfo.s2LoopCount == <span class="hljs-number">0</span>)) &#123;<br>            <span class="hljs-built_in">DataCopy</span>(bmm2ResUb, stage2BufTensor, mm2ResCalcSize);      <span class="hljs-comment">// 首块：o = P·V</span><br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Bmm2ResultMul</span>(extraInfo, bmm2ResUb, s1oIdx);         <span class="hljs-comment">// o = o * alpha</span><br>            AscendC::<span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>            <span class="hljs-built_in">Add</span>(bmm2ResUb, bmm2ResUb, stage2BufTensor, mm2ResCalcSize); <span class="hljs-comment">// o = o + P·V（本块）</span><br>        &#125;<br>        <span class="hljs-keyword">if</span> (extraInfo.s2LoopCount == extraInfo.s2LoopLimit) &#123;<br>            <span class="hljs-built_in">Bmm2ResultDiv</span>(extraInfo, s1oIdx);                           <span class="hljs-comment">// 末块：o = o / sum</span><br>            <span class="hljs-built_in">Bmm2DataCopyOut</span>(extraInfo, s1oIdx, mm2ResCalcSize);<br>            <span class="hljs-built_in">SoftmaxDataCopyOut</span>(extraInfo, s1oIdx);<br></code></pre></td></tr></table></figure>
+
+<p><code>Bmm2ResultMul</code>（<code>:2270-2306</code>）把每行一个的 α 广播到整行 D 列再逐元素乘——<code>Brcb</code> 把 α 复制成 8 份对齐，<code>Mul</code> 按 <code>repeatMaxSize</code> 分段循环（注释说明这是因为向量指令单次 repeat 最多 255 次）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:2287-2296（有删节）</span><br>    <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;softmaxReduceSize == <span class="hljs-number">1</span>) &#123;<br>        LocalTensor&lt;T&gt; softmaxTemp = <span class="hljs-keyword">this</span>-&gt;softmaxTempBuf.<span class="hljs-keyword">template</span> <span class="hljs-built_in">Get</span>&lt;T&gt;();<br>        <span class="hljs-built_in">Brcb</span>(softmaxTemp, expUb, (extraInfo.s1RealSize + <span class="hljs-number">7</span>) / <span class="hljs-number">8</span>, &#123;<span class="hljs-number">1</span>, <span class="hljs-number">8</span>&#125;);   <span class="hljs-comment">// 每行一个 alpha → 广播</span><br>        AscendC::<span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; loop; i++) &#123;   <span class="hljs-comment">// 沿 D 轴分段，绕开单次 repeat 上限</span><br>            <span class="hljs-built_in">Mul</span>(bmm2ResUb[i * repeatMaxSize], softmaxTemp[s1oIdx * extraInfo.vec2S1BaseSize * <span class="hljs-number">8</span>], bmm2ResUb[i * repeatMaxSize], repeatMaxSize, extraInfo.vec2S1RealSize, repeatParams);<br>        &#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>Bmm2ResultDiv</code>（<code>:2312-2341</code>）用同样的 <code>Brcb + Div</code> 把每行的 sum 广播后做除法，然后 <code>Bmm2DataCopyOut</code> 写 <code>attentionOut</code>、<code>SoftmaxDataCopyOut</code> 写 <code>softmaxMax / softmaxSum</code>——这两个输出正是反向 <code>flash_attention_score_grad</code> 重新计算 P 所需的全部信息。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单个核的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核的执行"></a>4.4 用 §1.3 的 shape 走一遍单个核的执行</h3><p>取核 0 的第 1 个工作单元：b &#x3D; 0、KV 头 0、组内 q 头 0、Q 的第 0 块（第 0～127 行）。</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>本例的数字</th>
+<th>搬运 &#x2F; 计算量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>取 Q 块</td>
+<td>128 行 × 128 列</td>
+<td>128 × 128 × 2 B &#x3D; 32 KB，整个单元只读一次</td>
+</tr>
+<tr>
+<td>S2 循环</td>
+<td>ceil(1024 &#x2F; 128) &#x3D; 8 轮</td>
+<td>每轮：BMM1 + Vec1 + BMM2 + Vec2</td>
+</tr>
+<tr>
+<td>每轮 BMM1</td>
+<td>Q[128×128] × K_j^T[128×128]，M&#x3D;128、N&#x3D;128、K&#x3D;128</td>
+<td>K 块 32 KB；2 × 128³ ≈ 4.19 MFLOP</td>
+</tr>
+<tr>
+<td>每轮 Vec1</td>
+<td><code>vec1S1BaseSize = min(1024/128×8, 128) = 64</code> 行一次，<code>realSplitN = 2</code></td>
+<td>两次 <code>SoftmaxFlashV2</code>，各处理 64 行 × 128 列；状态：64 个 max + 64 个 sum（fp32）各 256 B</td>
+</tr>
+<tr>
+<td>每轮 BMM2</td>
+<td>P[128×128] × V_j[128×128]，M&#x3D;128、N&#x3D;128、K&#x3D;128</td>
+<td>V 块 32 KB；≈ 4.19 MFLOP</td>
+</tr>
+<tr>
+<td>每轮 Vec2</td>
+<td><code>vec2S1BaseSize = 1024/128×8 = 64</code> 行一次（D&#x3D;128 &gt; 64），分 2 次</td>
+<td>每次一次 <code>Brcb+Mul</code>、一次 <code>Add</code>；末块多一次 <code>Brcb+Div</code></td>
+</tr>
+<tr>
+<td>单元收尾</td>
+<td>第 8 轮 <code>s2LoopCount == s2LoopLimit</code></td>
+<td>写 attentionOut 32 KB、softmaxMax 128 × 4 B &#x3D; 512 B、softmaxSum 512 B</td>
+</tr>
+<tr>
+<td>单元合计</td>
+<td>8 轮</td>
+<td>≈ 67 MFLOP；读 K&#x2F;V 共 8 × 64 KB &#x3D; 512 KB</td>
+</tr>
+<tr>
+<td>单核合计</td>
+<td>≈ 5.3 个单元</td>
+<td>≈ 355 MFLOP；读 K&#x2F;V ≈ 2.7 MB；写 O ≈ 170 KB</td>
+</tr>
+<tr>
+<td>全算子</td>
+<td>256 个单元</td>
+<td>256 × 67 MFLOP ≈ 17.2 GFLOP &#x3D; 2 × (2 × 32 × 1024² × 128)</td>
+</tr>
+</tbody></table>
+<p>对比朴素法：每个 (b, q 头) 本来要写一次 1024 × 1024 的 S（2 MB，BF16）再读回来，32 个头就是 128 MB 的额外往返；FlashAttention 把它换成了 8 轮 UB 内的 32 KB 分块。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p>源码在 <code>ProcessVec1</code> 里直接用注释标出了三个 buffer 的容量（<code>:1261-1264</code>）：<code>stage1PingBuf // t.a 32k</code>、<code>stage1PongBuf // i.a 32k</code>、<code>commonTBuf // t.b 32k</code>——32 KB 恰好是 128 × 128 × 2 B，即一个 BF16 分数块。其余 buffer 的精确分配在 <code>InitBuffer()</code>（<code>:497</code>）里按 tiling 计算，本文未展开，下表中标注”待确认”的行按公式估算：</p>
+<table>
+<thead>
+<tr>
+<th>buffer</th>
+<th>用途</th>
+<th>大小（本例）</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>stage1PingBuf</code></td>
+<td>BMM1 结果 &#x2F; NZ→ND 的临时块</td>
+<td>32 KB</td>
+<td>源码注释 <code>:1261</code></td>
+</tr>
+<tr>
+<td><code>stage1PongBuf</code></td>
+<td>BMM1 结果（ND 直接落）</td>
+<td>32 KB</td>
+<td>源码注释 <code>:1262</code></td>
+</tr>
+<tr>
+<td><code>commonTBuf</code></td>
+<td>softmax 的 tmp</td>
+<td>32 KB</td>
+<td>源码注释 <code>:1264</code></td>
+</tr>
+<tr>
+<td><code>softmaxMaxBuf</code> &#x2F; <code>softmaxSumBuf</code> &#x2F; <code>softmaxExpBuf</code></td>
+<td>每行一个 m &#x2F; ℓ &#x2F; α</td>
+<td>各 128 × 4 B &#x3D; 512 B（<code>softmaxReduceSize=1</code>）</td>
+<td><code>:1928-1950</code>，按 <code>vec1S1BaseSize × softmaxReduceSize</code> 索引</td>
+</tr>
+<tr>
+<td><code>stage1Res[2]</code></td>
+<td>P 块，BMM2 的 A，乒乓</td>
+<td>128 × 128 × sizeof(T) 量级，待确认</td>
+<td><code>:2146</code></td>
+</tr>
+<tr>
+<td><code>mm2Res[2]</code> &#x2F; <code>stage2TBuf</code> &#x2F; <code>vec2Res[2]</code></td>
+<td>PV 部分和、累加器</td>
+<td>128 × 128 × sizeof(T) 量级，待确认</td>
+<td><code>:2154</code>、<code>:2173</code>、<code>:2234</code></td>
+</tr>
+<tr>
+<td>合计</td>
+<td>—</td>
+<td>已知三项 96 KB；全部是否 ≤ 192 KB 需读 <code>InitBuffer</code> 逐项核对（待确认）</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：本文只核对了源码注释里的三个 32 KB buffer 与三个"每行一个数"的状态 buffer；<code>stage1Res</code>、<code>mm2Res</code>、<code>vec2Res</code> 的精确大小、是否双份乒乓、累加器用 T 还是 fp32，都要以 <code>InitBuffer()</code>（<code>flash_attention_score_s1s2_bn2gs1.h:497</code>）为准。
+</div>
+
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>5.1 Cube &#x2F; Vector 协同：让两种核同时忙。</strong> 本例每一轮 S2 迭代里，Cube 要做两次 128³ 的 matmul（各 ≈ 4.19 MFLOP），Vector 要做两次 64 × 128 的 softmax 和若干次逐元素的 Mul &#x2F; Add &#x2F; Div。如果串行执行，Cube 做 matmul 时 Vector 空闲，Vector 做 softmax 时 Cube 空闲。§4.3(a) 的三级流水把相邻三个 S2 块的四步错开：第 i 块的 BMM1、第 i−1 块的 Vec1 和 BMM2、第 i−2 块的 Vec2 在同一轮循环里发起，Cube 和 Vector 各自总有事做。<code>MIX_AIC_1_2</code> 的”1 配 2”也是为此：一个 Cube 核产生的分数块，需要两个 Vector 核才消化得掉。</p>
+<p><strong>5.2 乒乓与双缓冲。</strong> 源码里有两组不同用途的 mod-2 乒乓：</p>
+<table>
+<thead>
+<tr>
+<th>索引方式</th>
+<th>涉及的 buffer</th>
+<th>切换时机</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>taskId % 2</code></td>
+<td><code>stage1Res</code>（P 块）、<code>mm2Res</code>（PV 部分和）、<code>softmaxExpBuf</code>（α）</td>
+<td>相邻两个 <strong>S2 块</strong>之间——BMM2 正在读上一块的 P 时，Vec1 可以往另一半写这一块的 P</td>
+</tr>
+<tr>
+<td><code>multiCoreInnerIdx % 2</code></td>
+<td><code>vec2Res</code>（累加器 o）、<code>softmaxSumBuf</code>（ℓ）</td>
+<td>相邻两个 <strong>工作单元</strong> 之间——在 L1 复用模式下两个配对核交替处理同一个 KV 头的 Q 块，累加器要各自独立</td>
+</tr>
+<tr>
+<td><code>stage1PingBuf</code> &#x2F; <code>stage1PongBuf</code></td>
+<td>BMM1 的结果</td>
+<td>按是否需要 NZ→ND 转换选择（<code>needNz2Nd</code>），ND 直接到 pong，NZ 先落 ping 再转</td>
+</tr>
+</tbody></table>
+<p><strong>5.3 分块大小的取舍。</strong> <code>s1BasicBlock</code> 从 64 放大到 128 的条件（§3.3）说明设计者在”并行度”和”循环开销”之间取舍：工作单元够多时用大块，让 Cube 每次迭代做满 128×128×128；工作单元不够时用小块，把行数切给更多核。<code>s2BasicBlock</code> 固定不超过 128，因为 softmax 的状态与分数块都要常驻 UB（§4.5）。<code>CalcNRatio</code> 的 <code>nRatio = 8</code> 和 <code>GetBufferNum</code> 里的 <code>HIGH_PERF_BUFFER_NUM</code>（<code>general.cpp:3174-3177</code>）进一步控制 UB 里同时放几组 K&#x2F;V 块。</p>
+<p><strong>5.4 L1 复用。</strong> <code>Process()</code> 的 <code>if constexpr (enableL1Reuse)</code> 分支（<code>:774-901</code>）把相邻两个核配成一对（<code>l1ReuseBlockMod2 = blockIdx % 2</code>，<code>:775</code>），让它们交替处理同一个 (b, KV 头) 下相邻的 Q 块：同一份 K&#x2F;V 块进 L1 后被两个核的 Q 块先后使用，K&#x2F;V 的 L2→L1 搬运量减半。代价是两个核必须严格配对推进，所以多了 <code>needFakePair</code>（Q 块数为奇数时补一个空循环）、<code>lastNotPair</code> 等配对逻辑。</p>
+<p><strong>5.5 sparse 省掉无效迭代。</strong> <code>GetS1LoopRange</code> &#x2F; <code>GetS2LoopRange</code>（<code>:652</code>、<code>:700</code>）在 causal &#x2F; band 等 sparse 模式下，按当前 Q 块的位置收窄 <code>s2StartIdx</code> &#x2F; <code>s2EndIdx</code>，让第 j 个 Q 块只循环到它真正需要看的 KV 范围。本例非 sparse，每块都是完整的 8 轮。</p>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><p>aclnn 两段式接口（<code>docs/aclnnFlashAttentionScore.md:31-62</code>）：先 <code>GetWorkspaceSize</code> 拿 workspace 和执行器，再执行。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// docs/aclnnFlashAttentionScore.md:31-62（有删节）</span><br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnFlashAttentionScoreGetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor   *query, <span class="hljs-type">const</span> aclTensor *key, <span class="hljs-type">const</span> aclTensor *value,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor   *realShiftOptional, <span class="hljs-type">const</span> aclTensor *dropMaskOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor   *paddingMaskOptional, <span class="hljs-type">const</span> aclTensor *attenMaskOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclIntArray *prefixOptional,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">double</span>             scaleValue, <span class="hljs-type">double</span> keepProb, <span class="hljs-type">int64_t</span> preTokens, <span class="hljs-type">int64_t</span> nextTokens,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">int64_t</span>            headNum, <span class="hljs-type">char</span> *inputLayout, <span class="hljs-type">int64_t</span> innerPrecise, <span class="hljs-type">int64_t</span> sparseMode,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor   *softmaxMaxOut, <span class="hljs-type">const</span> aclTensor *softmaxSumOut,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">const</span> aclTensor   *softmaxOutOut, <span class="hljs-type">const</span> aclTensor *attentionOutOut,</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">uint64_t</span>          *workspaceSize, aclOpExecutor **executor)</span></span><br><span class="hljs-function"></span><br><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnFlashAttentionScore</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">  <span class="hljs-type">void</span> *workspace, <span class="hljs-type">uint64_t</span> workspaceSize, aclOpExecutor *executor, <span class="hljs-type">const</span> aclrtStream stream)</span></span><br></code></pre></td></tr></table></figure>
+
+<p>四个输出张量按签名顺序是 <code>softmaxMax</code>、<code>softmaxSum</code>、<code>softmaxOut</code>、<code>attentionOut</code>；前两个是反向必需的”每行一个数”，<code>attentionOut</code> 是主输出，<code>softmaxOut</code>（完整注意力矩阵）的启用条件本文未读到（待确认）。<code>headNum</code> 对应 q 的头数 N2，GQA 的 N1 由 k 的 shape 推出。调用样例为 <code>examples/test_aclnn_flash_attention_score.cpp</code>（<code>README.md:196</code>，非 TND 场景）。</p>
+<p>UT 组织（只列目录，未读内容）：<code>tests/ut/op_api/test_aclnn_flash_attention_score.cpp</code> 与 <code>test_aclnn_flash_attention_score_v4.cpp</code> 做 aclnn 层精度测试；<code>tests/ut/op_host/arch32/</code>、<code>tests/ut/op_host/arch35/</code> 按 arch 分目录做 tiling 测试；<code>tests/ut/op_host/test_flash_attention_score_infershape.cpp</code> 测 shape 推导。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：FlashAttention 到底省了什么？</strong><br>省的是 $S_1 \times S_2$ 分数矩阵在显存里的往返。朴素法每个头要写 1024 × 1024 的 S 再读回（本例 BF16 2 MB，32 个头 64 MB）；FlashAttention 任何时刻只在 UB 里放一个 128 × 128 的块（32 KB），外加每行一个 max、一个 sum、一行累加器。计算量没变（17.2 GFLOP），变的是访存。</p>
+<p><strong>Q2：online softmax 的重缩放因子 α 是干什么的？</strong><br>新块的最大值可能比历史最大值大，之前所有 exp(s − m_old) 都要改写成 exp(s − m_new) &#x3D; exp(s − m_old) × exp(m_old − m_new)。与其回头改历史，不如在累加时给历史和乘一次 α &#x3D; exp(m_old − m_new)。源码里 <code>SoftmaxFlashV2</code> 的 <code>isUpdate=true</code> 分支算出 α 写进 <code>softmaxExpBuf</code>，<code>Bmm2ResultMul</code> 用 <code>Brcb + Mul</code> 把它广播到整行后乘到累加器上，然后 <code>Add</code> 加上新块的 P·V；最后一块再 <code>Bmm2ResultDiv</code> 除以 sum。</p>
+<p><strong>Q3：昇腾上 QK^T 和 softmax 在不同的核，怎么衔接？</strong><br>靠 <code>KERNEL_TYPE_MIX_AIC_1_2</code> 把 1 个 Cube 核和 2 个 Vector 核绑成一个 block，中间数据不出 UB：BMM1 结果落 UB → <code>ProcessVec1</code> 就地 softmax → P 留在 UB 作为 BMM2 的 A 矩阵（<code>SetTensorA(stage1Res[...])</code>）→ BMM2 结果再落 UB → <code>ProcessVec2</code> 累加。相邻三个 S2 块用 <code>extraInfo[3]</code> 错开成三级流水，Cube 和 Vector 同时工作；同步靠 <code>MTE3_MTE2</code> 等硬件事件，而不是全局 barrier。</p>
+<p><strong>Q4：GQA 在 tiling 和 kernel 里怎么体现？</strong><br>工作单元按 B × N1 × G × S1 块展平（<code>ComputeAxisIdx</code>），<code>n2oIdx</code> 是 KV 头索引、<code>goIdx</code> 是组内 q 头索引；q 的偏移用 <code>n2oIdx × G + goIdx</code> 定位到具体 q 头，k &#x2F; v 的偏移只用 <code>n2oIdx</code>——同一组 G 个 q 头共享一份 K&#x2F;V。本例 N1 &#x3D; 8、G &#x3D; 4，工作单元 256 个。</p>
+<p><strong>Q5：反向 <code>flash_attention_score_grad</code> 是怎么接上的？</strong><br>前向刻意输出了 <code>softmaxMax</code> 和 <code>softmaxSum</code>（每行一个数），反向就不必保存 S：重新分块算 QK^T 后用 $P &#x3D; \exp(S - m) &#x2F; \ell$ 逐块重建 P，再按 $dV &#x3D; P^{\top} dO$、$dP &#x3D; dO , V^{\top}$、$dS &#x3D; P \odot (dP - \mathrm{rowsum}(dP \odot P))$、$dQ &#x3D; dS , K$、$dK &#x3D; dS^{\top} Q$ 分块累加，整体沿用同样的 Cube &#x2F; Vector 接力和多核切分。本文未读反向源码，以上是算法层面的概述，具体 tiling 差异待确认。</p>
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>一句话总结</b>：FlashAttention 用"每行三个滚动量 + 重缩放"换掉了 S×S 的中间矩阵；昇腾的实现再用"1 个 Cube 配 2 个 Vector、P 矩阵常驻 UB、三级流水"把这套递推跑满两种核。读懂 <code>Process()</code> 的 40 行循环，就读懂了这个算子的骨架。
+</div>
+
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>源码：<code>attention/flash_attention_score/</code> 下 <code>README.md</code>、<code>docs/aclnnFlashAttentionScore.md</code>、<code>op_host/flash_attention_score_tiling.cpp</code>、<code>op_host/arch32/flash_attention_score_tiling_general.cpp</code>、<code>op_kernel/flash_attention_score.cpp</code>、<code>op_kernel/arch32/flash_attention_score_tiling.h</code>、<code>op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h</code></li>
+<li>系列文章：第 01 篇 RoPE（位置编码如何喂给本算子的 <code>queryRope</code> &#x2F; <code>keyRope</code> 入口）、第 05 篇 GroupedMatMul（另一种”Cube 为主”的多核负载均衡对照）</li>
+<li>FlashAttention 原始论文：Dao et al., <em>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</em>（online softmax 递推的出处）</li>
+</ul>
+<!-- 事实核对记录
+以下断言均在源码中 grep / read 回查过（路径相对仓库根目录 attention/flash_attention_score/）：
+1. KERNEL_TASK_MIX_AIC_1_2：op_kernel/flash_attention_score.cpp:379 `KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);`
+2. tiling 入口与 arch 分发：op_host/flash_attention_score_tiling.cpp:345 `TilingFlashAttentionScore`，:370 `TilingRegistryArch::GetInstance().DoTilingImpl(context)`，:400 `.TilingInputsDataDependency({7, 8, 9, 10, 11})`
+3. 空输入预留 100MB workspace：op_host/flash_attention_score_tiling.cpp:339 `workspaces[0] = VALUE_100 * VALUE_1024 * VALUE_1024;`，:332 `SetTilingKey(FA_EMPTY_TILING_KEY)`
+4. S1/S2 分块规则：op_host/arch32/flash_attention_score_tiling_general.cpp:3181 `s1BasicBlock = std::min(64L, alignedS1);`，:3184 `s1BasicBlock = std::min(128L, alignedS1);`，:3186 `s2BasicBlock = std::min(128L, alignedS2);`，:3194 `nRatio = 8L;`
+5. Device 侧 CoreParams 字段：op_kernel/arch32/flash_attention_score_tiling.h:993 `s1BaseSize`，:995 `s1OuterSize`，:999 `s2BaseSize`，:1001 `s2OuterSize`，:1014 `nRatio`
+6. 多核索引分解：op_kernel/arch32/flash_attention_score_s1s2_bn2gs1.h:988-991 `boIdx / n2oIdx / goIdx / s1oIdx` 四行；:773 `multiCoreInnerOffset = this->blockIdx * ...splitFactorSize`；:381 `this->blockIdx = GetBlockIdx() * 2;`
+7. S2 循环次数：flash_attention_score_s1s2_bn2gs1.h:922 `s2LoopLimit = CeilDiv(this->s2EndIdx - this->s2StartIdx, s2BaseNratioSize) - 1;`
+8. QK^T 的 M/N/K：flash_attention_score_s1s2_bn2gs1.h:1217 `bmm1.SetTensorB(this->keyGm[kCoreOffset], true);`，:1218 `bmm1.SetTail(extraInfo.s1RealSize, extraInfo.s2RealSize, dSize);`
+9. PV 的 M/N/K：flash_attention_score_s1s2_bn2gs1.h:2146 `bmm2.SetTensorA(this->stage1Res[extraInfo.taskIdMod2]);`，:2148 `bmm2.SetTail(extraInfo.s1RealSize, this->d2Size, extraInfo.s2RealSize);`
+10. online softmax：flash_attention_score_s1s2_bn2gs1.h:1963 `SoftmaxFlashV2<T, false, true, ...>`（首块），:1999 `SoftmaxFlashV2<T, true, true, ...>`（后续块）；:2241 `Bmm2ResultMul`，:2243 `Add(bmm2ResUb, bmm2ResUb, stage2BufTensor, ...)`，:2247 `Bmm2ResultDiv`
+11. UB 注释容量：flash_attention_score_s1s2_bn2gs1.h:1261-1264 `stage1PingBuf // t.a 32k`、`stage1PongBuf // i.a 32k`、`commonTBuf // t.b 32k`
+12. Vec1/Vec2 分行：flash_attention_score_s1s2_bn2gs1.h:1064 `vec1S1BaseSize = Min(1024 / extraInfo.s2AlignedSize * 8, extraInfo.s1RealSize)`，:1068 `vec2S1BaseSize = 1024 / dSizeAlign16 * 8`
+13. 接口签名与 layout：docs/aclnnFlashAttentionScore.md:31 `aclnnFlashAttentionScoreGetWorkspaceSize(`，:57 `aclnnStatus aclnnFlashAttentionScore(`，:97 `[BNSD]、[BSND]、[BSH]、[SBH]`；README.md:182 约束说明、:183-186 B/N/S/D 范围、:196 "非TND场景"
+14. 测试目录：tests/ut/op_api/test_aclnn_flash_attention_score.cpp、tests/ut/op_api/test_aclnn_flash_attention_score_v4.cpp、tests/ut/op_host/arch32、tests/ut/op_host/arch35、tests/ut/op_host/test_flash_attention_score_infershape.cpp
+
+未确认项（文中已标"待确认"）：
+- splitFactorSize 在 Host 侧的取整算式（未读 general.cpp 对应段）
+- 13 字段 TilingKey 与 20 个 kernel 模板参数的逐项映射
+- InitBuffer()（s1s2_bn2gs1.h:497）中 stage1Res / mm2Res / vec2Res 的精确大小与 dtype
+- 正常路径 workspace 大小的算式
+- softmaxOut 输出的启用条件；numKeyValueHeads 是否为 V2 接口参数
+- nRatio 的精确语义；反向 flash_attention_score_grad 的 tiling 细节（未读源码）
+- README 产品支持表（HTML 表格，未细读）
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/Cube/" class="print-no-link">#Cube</a>
+      
+        <a href="/tags/FlashAttention/" class="print-no-link">#FlashAttention</a>
+      
+        <a href="/tags/Attention/" class="print-no-link">#Attention</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-03-flash-attention-score/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-04-moe-gating-routing/" title="ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-02-ffn/" title="ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子">
+                        <span class="hidden-mobile">ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

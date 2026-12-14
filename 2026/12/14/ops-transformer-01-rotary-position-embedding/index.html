@@ -27,7 +27,7 @@
 <meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d，2026-09-29）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。  0. 写在前面ops-transformer 是 CANN 算子库里的 transformer 类大模型进阶算子库——注意它不是基础算子库（Add&amp;#x2F">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-14T02:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-14T02:40:49.573Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.113Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="Ascend C">
 <meta property="article:tag" content="CANN">
@@ -330,7 +330,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          28k 字
+          33k 字
         
       </span>
     
@@ -341,7 +341,7 @@
         
         
         
-          232 分钟
+          274 分钟
         
       </span>
     
@@ -450,7 +450,79 @@
 <h3 id="1-3-调用链路"><a href="#1-3-调用链路" class="headerlink" title="1.3 调用链路"></a>1.3 调用链路</h3><p>把一个算子跑起来，数据和控制流经过下面这些环节。建议在读源码时把这张图放在旁边：</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs text">用户代码 (examples/*.cpp)<br>  │  aclnnRotaryPositionEmbeddingGetWorkspaceSize(x, cos, sin, mode, out, &amp;ws, &amp;exec)<br>  ▼<br>op_api  ──►  读取 shape/dtype，做基础检查，调用框架的 GetWorkspaceSize<br>  │<br>  │  （框架内部触发）<br>  ▼<br>op_host  ──►  Infershape（推导输出 shape）<br>  │       └► Tiling（选择实现路径、切分数据、生成 TilingData）  ◄── 本文重点<br>  ▼<br>框架：SetBlockDim(n) 启动 n 个 AI Core，TilingData 随 kernel 参数下发<br>  │<br>  ▼<br>op_kernel ──►  GET_TILING_DATA 解包 → TILING_KEY_IS(key) 分发 → 类.Init().Process()  ◄── 本文重点<br>  │<br>  ▼<br>AI Core 执行：GM → UB → 向量指令计算 → GM<br></code></pre></td></tr></table></figure>
 
+<p>同一张图用 mermaid 画一遍，方便对照后文的章节号：</p>
+<pre><code class=" mermaid">flowchart TD
+    U[&quot;用户代码 examples/test_aclnn_rotary_position_embedding.cpp&quot;]
+    A[&quot;aclnn 两段式接口 GetWorkspaceSize + Run
+op_host/op_api/aclnn_rotary_position_embedding.cpp&quot;]
+    subgraph HOST[&quot;op_host  CPU 侧&quot;]
+        I[&quot;Infershape 推导输出 shape
+rotary_position_embedding_infershape.cpp&quot;]
+        T[&quot;Tiling 选择实现路径 切分数据 生成 TilingData
+rope_rotate_half_tiling.cpp&quot;]
+    end
+    F[&quot;框架 SetBlockDim 启动 n 个 AI Core 并随 kernel 参数下发 TilingData&quot;]
+    subgraph DEV[&quot;op_kernel  AI Core 侧&quot;]
+        G[&quot;GET_TILING_DATA 解包 TilingData
+rotary_position_embedding.cpp&quot;]
+        K[&quot;TILING_KEY_IS 按 tiling key 分发到 Init / Process&quot;]
+    end
+    X[&quot;AI Core 执行 GM → UB → 向量指令计算 → GM&quot;]
+    U --&gt; A
+    A --&gt; I
+    I --&gt; T
+    T --&gt; F
+    F --&gt; G
+    G --&gt; K
+    K --&gt; X
+</code></pre>
+
 <p><strong>核心认知</strong>：Host 侧和 Device 侧是两段独立编译的代码，它们之间唯一的契约是 <code>TilingData</code> 这个结构体（host 填、device 读）和 <code>tiling key</code>（host 设置、device 分支）。读懂一个 Ascend C 算子，本质上就是读懂”TilingData 的每个字段在 host 怎么算、在 device 怎么用”。</p>
+<h3 id="1-4-贯穿全文的-shape-例子"><a href="#1-4-贯穿全文的-shape-例子" class="headerlink" title="1.4 贯穿全文的 shape 例子"></a>1.4 贯穿全文的 shape 例子</h3><p>为了让后面 Tiling、UB 分块、Kernel 数据流的每一节都能算出具体数字，这里先固定一组输入，全文反复使用（取训练注意力场景的典型值）：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>x</td>
+<td><code>[1, 32, 1024, 128]</code></td>
+<td>B&#x3D;1, N&#x3D;32（注意力头数）, S&#x3D;1024（序列长度）, D&#x3D;128（head_dim），dtype &#x3D; fp16</td>
+</tr>
+<tr>
+<td>cos &#x2F; sin</td>
+<td><code>[1, 1, 1024, 128]</code></td>
+<td>所有 batch 和 head 共享同一份位置编码，dtype &#x3D; fp16</td>
+</tr>
+<tr>
+<td>y</td>
+<td><code>[1, 32, 1024, 128]</code></td>
+<td>与 x 同 shape、同 dtype</td>
+</tr>
+</tbody></table>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">B = 1</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">N = 32</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">S = 1024 → 切给各核（后文假设 32 个核，每核 32 行）</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">D = 128 → 一次搬入 UB，每行 256 B</span>
+</div>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">x [1, 32, 1024, 128] = 8 MB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">cos [1, 1, 1024, 128] = 256 KB</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">sin [1, 1, 1024, 128] = 256 KB</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">y [1, 32, 1024, 128] = 8 MB</span>
+</div>
+
+<p>各张量的字节数（fp16 每个元素 2 B）：</p>
+<ul>
+<li>x：1 × 32 × 1024 × 128 &#x3D; <strong>4,194,304 个元素</strong>，× 2 B &#x3D; 8,388,608 B &#x3D; <strong>8 MB</strong></li>
+<li>cos：1 × 1 × 1024 × 128 &#x3D; 131,072 个元素，× 2 B &#x3D; 262,144 B &#x3D; <strong>256 KB</strong>；sin 同样 256 KB</li>
+<li>y：与 x 同 shape，<strong>8 MB</strong></li>
+</ul>
+<p>一个核的 UB 只有 192 KB（见 3.3.5），连 256 KB 的 cos 都装不下，所以 x、cos、sin 都必须按 S 维切成小块搬进 UB——这就是后文 <code>storeSLines</code> 要解决的问题。另外注意，这个例子里 B &#x3D; 1，x 和 cos 的第一维相等，按 3.3.3 节 <code>ChooseTilingMode()</code> 的判定顺序，它会被归到 <strong>R_B1SD</strong> 布局而不是 BNSD（详见 3.3.4 的算例）；两种布局切分 S 维的方式完全一样，所以后文的算术对两者都适用。</p>
 <h2 id="2-背景：RoPE-在算什么"><a href="#2-背景：RoPE-在算什么" class="headerlink" title="2. 背景：RoPE 在算什么"></a>2. 背景：RoPE 在算什么</h2><h3 id="2-1-数学"><a href="#2-1-数学" class="headerlink" title="2.1 数学"></a>2.1 数学</h3><p>RoPE（Rotary Position Embedding，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2104.09864">Su et al. 2021</a>）的思路是：<strong>不把位置信息加到 token 向量上，而是把 token 向量按其位置 m 旋转一个角度</strong>，这样两个 token 做点积时结果只依赖相对位置。</p>
 <p>把 head_dim&#x3D;D 的向量看成 D&#x2F;2 个二维平面，第 i 对分量 $(x_{2i}, x_{2i+1})$ 按角度 $m\theta_i$ 旋转：</p>
 <p>$$ y_{2i}   &#x3D; x_{2i}\cos(m\theta_i) - x_{2i+1}\sin(m\theta_i) $$</p>
@@ -597,10 +669,39 @@
 <h4 id="3-3-4-核切分：former-tail-模式"><a href="#3-3-4-核切分：former-tail-模式" class="headerlink" title="3.3.4 核切分：former &#x2F; tail 模式"></a>3.3.4 核切分：former &#x2F; tail 模式</h4><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">/* Split S lines to each core, former core maybe deal one more line than tail core. */</span><br><span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">RotateHalfTiling::GetCoreDataTiling</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint64_t</span> totalS = tilingData_.<span class="hljs-built_in">get_totalSLines</span>();<br>    <span class="hljs-keyword">if</span> (totalS &lt;= coreNum) &#123;<br>        formerCoreNum = totalS;  tailCoreNum = <span class="hljs-number">0</span>;  coreNum = totalS;   <span class="hljs-comment">// 核数多于行数：一核一行，多余的核不启动</span><br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        formerCoreNum = <span class="hljs-built_in">GetRem</span>(totalS, coreNum);                       <span class="hljs-comment">// 前 totalS % coreNum 个核</span><br>        tailCoreNum   = coreNum - formerCoreNum;                       <span class="hljs-comment">// 其余的核</span><br>    &#125;<br>    tilingData_.<span class="hljs-built_in">set_formerSLines</span>(<span class="hljs-built_in">GetCeilDiv</span>(totalS, coreNum));        <span class="hljs-comment">// 前 group 每核 ceil 行</span><br>    tilingData_.<span class="hljs-built_in">set_tailSLines</span>(<span class="hljs-built_in">GetDiv</span>(totalS, coreNum));              <span class="hljs-comment">// 后 group 每核 floor 行</span><br>&#125;<br></code></pre></td></tr></table></figure>
 
 <p>这是 Ascend C 里最经典的数据切分手法：把 S 维（序列长度 × 需要广播的 B×N，统称”行”）平均分给 <code>GetCoreNumAiv()</code> 个向量核。如果不能整除，让前 <code>totalS % coreNum</code> 个核多处理一行（former），其余少一行（tail）。<em><em>所有 “former</em>“ &#x2F; “tail</em>“ 字段成对出现**，kernel 里用 <code>GetBlockIdx() &lt; formerCoreNum</code> 判断自己是哪一组（见 5.2）。</p>
+<p><strong>用 1.4 节的例子算一遍。</strong> 先确认 <code>totalSLines</code> 取的是哪一维。<code>ChooseTilingMode()</code>（<code>rope_rotate_half_tiling.cpp:325-330</code>）里 BNSD 分支的条件是 <code>xFirstDim != rFirstDim &amp;&amp; xSecondDim != rSecondDim</code>，命中后 <code>set_totalSLines(xThirdDim)</code>——即 <strong>BNSD 布局下 totalSLines 取的是第三维 S</strong>，B、N 两维只记到 <code>broadcastFirstDim</code> &#x2F; <code>broadcastSecondDim</code>，留给 kernel 去循环。不过本例 B &#x3D; 1，x 和 cos 的第一维相等，BNSD 分支不命中；按判定顺序往下走到 <code>rSecondDim != xSecondDim &amp;&amp; rFirstDim == xFirstDim &amp;&amp; rThirdDim == xThirdDim</code>（<code>:361-366</code>），命中的是 <strong>R_B1SD</strong> 分支，tiling key &#x3D; 1000 + 6 × 10 + 2 &#x3D; <strong>1062</strong>（fp16），它同样 <code>set_totalSLines(xThirdDim)</code>。所以不管 B 是 1 还是更大，这个例子的 <code>totalSLines</code> 都是 S &#x3D; 1024 行；顺带一提，3.3.6 节的 <code>CheckBnsdBlockSkip()</code> 只对 BNSD 生效（<code>:462</code>），本例不会被它拦下。</p>
+<p>核数来自 <code>GetCoreNumAiv()</code>（<code>:483</code>），是运行时从平台读到的 AIV 核数。本文<strong>假设 32 个 AIV 核</strong>（910B 系列的实际值以平台返回为准），代入 <code>GetCoreDataTiling()</code>：</p>
+<ul>
+<li>totalS &#x3D; 1024 &gt; coreNum &#x3D; 32，走 else 分支：formerCoreNum &#x3D; 1024 % 32 &#x3D; <strong>0</strong>，tailCoreNum &#x3D; 32 − 0 &#x3D; <strong>32</strong></li>
+<li>formerSLines &#x3D; ceil(1024 &#x2F; 32) &#x3D; <strong>32</strong> 行，tailSLines &#x3D; floor(1024 &#x2F; 32) &#x3D; <strong>32</strong> 行</li>
+<li><code>SetBlockDim(32)</code>：启动 32 个核，全部是 tail 核，每核 32 行 S。每行 D &#x3D; 128，所以每核要处理 32 × (B × N × D) &#x3D; 32 × (1 × 32 × 128) &#x3D; 131,072 个 fp16 的 x（256 KB），以及 32 × (B × D) &#x3D; 32 × 128 &#x3D; 4,096 个 fp16 的 cos 和同样多的 sin（各 8 KB）</li>
+</ul>
+<p>1024 恰好被 32 整除，所以 former 组是空的。换一个不能整除的数字就能看到 former &#x2F; tail 的分工：假设 S &#x3D; 1000、仍是 32 个核，则 formerCoreNum &#x3D; 1000 % 32 &#x3D; 8，tailCoreNum &#x3D; 32 − 8 &#x3D; 24，formerSLines &#x3D; ceil(1000 &#x2F; 32) &#x3D; 32，tailSLines &#x3D; floor(1000 &#x2F; 32) &#x3D; 31，校验 8 × 32 + 24 × 31 &#x3D; 256 + 744 &#x3D; 1000 ✓——前 8 个核各多做一行，正好把余数消化掉。</p>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">核 0 ～ 核 31：各 32 行 × D=128</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">S = 1024 行 = 32 核 × 32 行，余数 0 → 没有 former 核</span>
+</div>
+
 <h4 id="3-3-5-UB-分块：一次搬多少"><a href="#3-3-5-UB-分块：一次搬多少" class="headerlink" title="3.3.5 UB 分块：一次搬多少"></a>3.3.5 UB 分块：一次搬多少</h4><p>每个核分到的数据通常放不进 UB（Ascend 910B 的 UB 是 192 KB），所以要再切成若干次循环：</p>
 <figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">RotateHalfTiling::GetStoreLines</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> ubSize, <span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> bytePerData, <span class="hljs-type">const</span> ge::DataType &amp;dtype)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint64_t</span> ubNum = dtype == ge::DT_FLOAT ? DOUBLE_BUFFER * UB_NUM      <span class="hljs-comment">// fp32: 2 × 4 = 8 份</span><br>                                            : DOUBLE_BUFFER * UB_NUM_BF16; <span class="hljs-comment">// fp16/bf16: 2 × 12 = 24 份</span><br>    <span class="hljs-type">uint64_t</span> splitUbSize = <span class="hljs-built_in">GetDiv</span>(ubSize - UB_RESERVE_SIZE, ubNum);      <span class="hljs-comment">// 预留 2KB 后均分</span><br>    <span class="hljs-type">uint64_t</span> storeSLines = <span class="hljs-built_in">GetDiv</span>(splitUbSize, bytePerData * tilingData_.<span class="hljs-built_in">get_dPadLength</span>());<br>    tilingData_.<span class="hljs-built_in">set_storeSLines</span>(storeSLines);<br>    <span class="hljs-comment">// ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
 
 <p>为什么是 4 份（fp32）或 12 份（fp16&#x2F;bf16）？因为 UB 里要同时放 x、cos、sin、y 四个缓冲区，再乘双缓冲（ DOUBLE_BUFFER &#x3D; 2）；fp16&#x2F;bf16 路径还要额外放升精度后的 fp32 副本（见 5.5），所以份数更多。<code>storeSLines</code> 就是”一个 UB 分块能装几行 D_pad”，后面的 <code>GetUbLoopTiling()</code> 据此算出每个核要循环 <code>ubLoop</code> 次整块 + <code>ubLast</code> 行尾块。</p>
+<p><strong>用 1.4 节的例子算一遍（fp16）。</strong> <code>ubSize</code> 来自 <code>GetCoreMemSize(UB)</code>（<code>:485</code>），910B 上为 192 KB &#x3D; 196,608 B；fp16 下 <code>ubNum</code> 以源码常量为准：<code>DOUBLE_BUFFER × UB_NUM_BF16 = 2 × (3 × 4) = 24</code> 份（常量定义在 <code>rope_rotate_half_tiling.cpp:42</code>、<code>:45</code>，算式在 <code>:275</code>）。于是：</p>
+<ul>
+<li>预留后可用：196,608 B − <code>UB_RESERVE_SIZE</code> 2,048 B（<code>:48</code>）&#x3D; 194,560 B</li>
+<li>每份大小 splitUbSize &#x3D; floor(194,560 &#x2F; 24) &#x3D; <strong>8,106 B</strong>（约 7.9 KB）</li>
+<li>一行 D_pad &#x3D; 128 个 fp16 占 2 B × 128 &#x3D; 256 B（D&#x2F;2 &#x3D; 64 个 fp16 &#x3D; 128 B，是 32 B block 的整数倍，所以 <code>isAligned = 1</code>、<code>dPadLength = D = 128</code>，见 <code>:388-391</code>）</li>
+<li>storeSLines &#x3D; floor(8,106 &#x2F; 256) &#x3D; <strong>31 行</strong>；<code>storeDataLength = storePadDataLength = 31 × 128 = 3,968</code> 个元素</li>
+</ul>
+<p>再接上 3.3.4 的结果：每核 32 行，<code>GetUbLoopTiling()</code>（<code>:228-232</code>）算出 ubLoop &#x3D; floor(32 &#x2F; 31) &#x3D; <strong>1</strong>，ubLast &#x3D; 32 % 31 &#x3D; <strong>1</strong>——每个核搬 1 个 31 行的整块，再搬 1 个 1 行的尾块，尾块的 <code>ubLastPadDataLength = 1 × 128 = 128</code> 个元素。</p>
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">UB 192 KB − 预留 2 KB = 190 KB</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">÷ 24 份 = 每份 8,106 B</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">÷ 256 B/行 = 每份 31 行</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">每核 32 行 = 1 × 31 行 + 1 行</span>
+</div>
+
+<p>这 24 份在 device 侧对应什么？fp16 路径的 <code>RotateHalfBf16&lt;half, float&gt;::Init()</code>（<code>op_kernel/rotate_half_bf16.h:76-84</code>）实际分配的是 4 个双缓冲队列（x &#x2F; cos &#x2F; sin &#x2F; y，各 2 × 3,968 × 2 B）加 4 个单缓冲的 fp32 <code>TBuf</code>（xBuf &#x2F; xNewBuf &#x2F; cosBuf &#x2F; sinBuf，各 3,968 × 4 B），合计 8 × 7,936 B + 4 × 15,872 B &#x3D; 63,488 B + 63,488 B &#x3D; <strong>126,976 B ≈ 124 KB</strong>，小于 192 KB。对比可见 host 按 24 份预留比 device 的实际用量（相当于 16 份 fp16 大小的缓冲）更保守，<code>storeSLines</code> 因此略小于理论最大值，但绝不会把 UB 撑爆。</p>
 <h4 id="3-3-6-对齐与一条有趣的”拒绝”规则"><a href="#3-3-6-对齐与一条有趣的”拒绝”规则" class="headerlink" title="3.3.6 对齐与一条有趣的”拒绝”规则"></a>3.3.6 对齐与一条有趣的”拒绝”规则</h4><p><code>GetAlignedInfo()</code> 判断 D&#x2F;2 是否按 32 字节（一个 block）对齐，不对齐时把 D&#x2F;2 向上取整到 block 边界得到 <code>halfDPadLength</code>，kernel 搬运时按 pad 后的长度放、按真实长度算。</p>
 <p><code>CheckBnsdBlockSkip()</code> 则是一条<strong>经验性的性能保护</strong>：当输入是 BNSD 布局、且 B×N 相对于 S 很大时，RoPE 融合算子反而比”拆成几个小算子”更慢（因为 cos&#x2F;sin 需要反复广播）。这时 tiling 直接返回失败并打印日志，提示用户不要用融合算子。代码注释写得很坦诚：</p>
 <figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cpp">* Check <span class="hljs-keyword">do</span> <span class="hljs-keyword">not</span> use Rope:<br>* <span class="hljs-number">1.</span> layout=BNSD<br>* <span class="hljs-number">2.</span> <span class="hljs-keyword">if</span> D is aligned: check B * N &gt; <span class="hljs-number">8</span> * S --&gt; <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span><br>* <span class="hljs-number">3.</span> <span class="hljs-keyword">if</span> D is unaligned: check <span class="hljs-number">2</span> * B * N &gt; S / coreNum &amp;&amp; D &lt; <span class="hljs-number">80</span> --&gt; <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span><br>* **Note: The above judgment conditions are empirical values obtained through testing**<br></code></pre></td></tr></table></figure>
@@ -656,7 +757,34 @@
 <figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-built_in">BEGIN_TILING_DATA_DEF</span>(RotaryPositionEmbeddingTilingData)<br>    <span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(RotateMatrixParams, rotateMatrixParams);<br>    <span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(RotateHalfParams, rotateHalfParams);<br>    <span class="hljs-built_in">TILING_DATA_FIELD_DEF_STRUCT</span>(RopeInterleavedParams, ropeInterleavedParams);<br>END_TILING_DATA_DEF;<br><span class="hljs-built_in">REGISTER_TILING_DATA_CLASS</span>(RotaryPositionEmbedding, RotaryPositionEmbeddingTilingData)<br></code></pre></td></tr></table></figure>
 
 <p>device 侧 <code>GET_TILING_DATA(tilingData, tiling)</code> 解出来的就是这个结构体，然后按 tiling key 取对应子结构体使用。<code>REGISTER_TILING_DATA_CLASS</code> 宏会生成 <code>get_xxx()</code> &#x2F; <code>set_xxx()</code> 访问器，这就是 host 代码里 <code>tilingData_.get_dLength()</code> 的来源。</p>
-<h2 id="4-Device-侧精读"><a href="#4-Device-侧精读" class="headerlink" title="4. Device 侧精读"></a>4. Device 侧精读</h2><h3 id="4-1-kernel-入口：一个函数-一棵-if-树"><a href="#4-1-kernel-入口：一个函数-一棵-if-树" class="headerlink" title="4.1 kernel 入口：一个函数 + 一棵 if 树"></a>4.1 kernel 入口：一个函数 + 一棵 if 树</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">rotary_position_embedding</span><span class="hljs-params">(GM_ADDR x, GM_ADDR cos, GM_ADDR sin, GM_ADDR rotate,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                                GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIV_1_0);   <span class="hljs-comment">// 纯向量核（AIV），不占 Cube</span><br>    <span class="hljs-built_in">GET_TILING_DATA</span>(tilingData, tiling);                 <span class="hljs-comment">// 从 GM 解包 TilingData 到栈上</span><br>    GM_ADDR usrWorkspace = AscendC::<span class="hljs-built_in">GetUserWorkspace</span>(workspace);<br><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1011</span>)) &#123;           <span class="hljs-comment">// BNSD + FP32</span><br>        RotateHalf&lt;<span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1021</span>)) &#123;    <span class="hljs-comment">// BSND + FP32</span><br>        RotateHalf&lt;<span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-comment">// ... 1031/1041/1051/1061 同样是 RotateHalf&lt;float&gt;</span><br>    <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1012</span>)) &#123;      <span class="hljs-comment">// BNSD + FP16：用升精度版本，计算类型 float</span><br>        RotateHalfBf16&lt;half, <span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-comment">// ... 1022~1062 是 &lt;half, float&gt;，1013~1063 是 &lt;bfloat16_t, float&gt;</span><br>    <span class="hljs-comment">// 后面还有 2xxx 的 interleave 分支（InterleavedSplitS/BS/BSN 及 Pad 变体）</span><br>    <span class="hljs-comment">// 以及 3xxx 的 rotate_matrix 分支——它在 #if __CCE_AICORE__ == 220（A3）下编译，</span><br>    <span class="hljs-comment">// 用 KERNEL_TYPE_MIX_AIC_1_2 占用 Cube 做矩阵乘（见 7 节的延伸阅读）</span><br>&#125;<br></code></pre></td></tr></table></figure>
+<h2 id="4-Device-侧精读"><a href="#4-Device-侧精读" class="headerlink" title="4. Device 侧精读"></a>4. Device 侧精读</h2><p>先看数据在一个核里怎么流动。以 1.4 节的例子（fp16，tiling key 1062）为例，每个核从 TilingData 里拿到 3.3.4 &#x2F; 3.3.5 算好的参数后，数据流是这样的：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph GM[&quot;GM 全局内存&quot;]
+        X[&quot;x [1,32,1024,128] 8 MB&quot;]
+        CS[&quot;cos / sin [1,1,1024,128] 各 256 KB&quot;]
+        Y[&quot;y [1,32,1024,128] 8 MB&quot;]
+    end
+    subgraph UB[&quot;UB 本核 192 KB&quot;]
+        QX[&quot;inQueueX 双缓冲 每块最多 31 行 × 256 B&quot;]
+        QC[&quot;inQueueCos / inQueueSin 双缓冲 每块最多 31 行 × 256 B&quot;]
+        QY[&quot;outQueueY 双缓冲 每块最多 31 行 × 256 B&quot;]
+        FP[&quot;fp32 中间缓冲 xBuf / xNewBuf / cosBuf / sinBuf&quot;]
+    end
+    subgraph VEC[&quot;Vector 向量指令&quot;]
+        SC[&quot;SinCompute：Muls 把每行前半的 sin 乘 -1&quot;]
+        CMP[&quot;XNewCopy 前后半交换 → Mul / Mul / Add&quot;]
+    end
+    X --&gt;|&quot;DataCopy 搬入&quot;| QX
+    CS --&gt;|&quot;DataCopy 搬入&quot;| QC
+    QC --&gt; SC
+    SC --&gt; CMP
+    QX --&gt; CMP
+    CMP --&gt; QY
+    QY --&gt;|&quot;DataCopy 写回&quot;| Y
+</code></pre>
+
+<p>每个核分到的 32 行 S 按 3.3.5 节切成 31 行 + 1 行两个块，每个块走一遍”搬入 → 计算 → 写出”；cos &#x2F; sin 块在同一块内只搬一次，之后被 N &#x3D; 32 个 x 块复用（本例 B &#x3D; 1，所以是 1 × 32 &#x3D; 32 次）。下面几节按这条链路的顺序拆开看。</p>
+<h3 id="4-1-kernel-入口：一个函数-一棵-if-树"><a href="#4-1-kernel-入口：一个函数-一棵-if-树" class="headerlink" title="4.1 kernel 入口：一个函数 + 一棵 if 树"></a>4.1 kernel 入口：一个函数 + 一棵 if 树</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">rotary_position_embedding</span><span class="hljs-params">(GM_ADDR x, GM_ADDR cos, GM_ADDR sin, GM_ADDR rotate,</span></span><br><span class="hljs-params"><span class="hljs-function">                                                                GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIV_1_0);   <span class="hljs-comment">// 纯向量核（AIV），不占 Cube</span><br>    <span class="hljs-built_in">GET_TILING_DATA</span>(tilingData, tiling);                 <span class="hljs-comment">// 从 GM 解包 TilingData 到栈上</span><br>    GM_ADDR usrWorkspace = AscendC::<span class="hljs-built_in">GetUserWorkspace</span>(workspace);<br><br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1011</span>)) &#123;           <span class="hljs-comment">// BNSD + FP32</span><br>        RotateHalf&lt;<span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1021</span>)) &#123;    <span class="hljs-comment">// BSND + FP32</span><br>        RotateHalf&lt;<span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-comment">// ... 1031/1041/1051/1061 同样是 RotateHalf&lt;float&gt;</span><br>    <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">1012</span>)) &#123;      <span class="hljs-comment">// BNSD + FP16：用升精度版本，计算类型 float</span><br>        RotateHalfBf16&lt;half, <span class="hljs-type">float</span>&gt; rotateHalfOp;<br>        rotateHalfOp.<span class="hljs-built_in">Init</span>(x, cos, sin, y, tilingData);<br>        rotateHalfOp.<span class="hljs-built_in">Process</span>();<br>    &#125; <span class="hljs-comment">// ... 1022~1062 是 &lt;half, float&gt;，1013~1063 是 &lt;bfloat16_t, float&gt;</span><br>    <span class="hljs-comment">// 后面还有 2xxx 的 interleave 分支（InterleavedSplitS/BS/BSN 及 Pad 变体）</span><br>    <span class="hljs-comment">// 以及 3xxx 的 rotate_matrix 分支——它在 #if __CCE_AICORE__ == 220（A3）下编译，</span><br>    <span class="hljs-comment">// 用 KERNEL_TYPE_MIX_AIC_1_2 占用 Cube 做矩阵乘（见 7 节的延伸阅读）</span><br>&#125;<br></code></pre></td></tr></table></figure>
 
 <p>这是 Ascend C 算子入口的标准形态：</p>
 <ul>
@@ -729,6 +857,10 @@
 </tr>
 </tbody></table>
 <p>结果 [−0.4, 2.2]，与手算一致。</p>
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：rotate(x) 需要的负号没有被实现在 x 上，而是在 <code>SinCompute()</code> 里提前折进了 sin 的前半部分——<code>sin_l ← −sin_l</code>。于是每个 x 分块只剩"前后半交换 + Mul / Mul / Add"三步纯向量指令，而那次取负只在每块 sin 上做一次，之后被 B × N 个 x 分块复用（1.4 节的例子里是 1 × 32 = 32 次）。
+</div>
+
 <p><strong>为什么这样做？</strong> 朴素实现是先 swap 得到 <code>[x2, x1]</code>，再对每行的前半取负得到 <code>[-x2, x1]</code>——这需要对<strong>每个 x 分块</strong>多做一次只作用于前半的 <code>Muls</code>。而把负号转移到 sin 上之后，那次 <code>Muls</code> 作用在 sin 上，而 <strong>sin 在一个 UB 分块里只处理一次，之后被 B×N 个 x 复用</strong>（见 4.3）。当 cos&#x2F;sin 在 B、N 维广播时（最常见的推理&#x2F;训练场景），取负的开销被摊薄了 B×N 倍；同时 x 的计算路径只剩 swap + <code>Mul</code>&#x2F;<code>Mul</code>&#x2F;<code>Add</code>，没有任何条件分支。</p>
 <p>这是算子开发里非常典型的思路：<strong>利用数学等价性，把代价从”循环内”移到”循环外”</strong>。</p>
 <h3 id="4-5-搬运：DataCopy-与-DataCopyPad"><a href="#4-5-搬运：DataCopy-与-DataCopyPad" class="headerlink" title="4.5 搬运：DataCopy 与 DataCopyPad"></a>4.5 搬运：<code>DataCopy</code> 与 <code>DataCopyPad</code></h3><p><code>CopyInX</code> &#x2F; <code>CopyOut</code> 里有一条 <code>isAligned</code> 分支，分别使用两种搬运 API：</p>
@@ -853,6 +985,19 @@
 <li>论文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2104.09864">RoFormer: Enhanced Transformer with Rotary Position Embedding</a></li>
 <li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看”硬件架构与数据处理原理”和”Tiling”相关章节）</li>
 </ul>
+<!-- 事实核对记录
+本次增补内容（mermaid 图、1.4 节 shape 例子、3.3.4 / 3.3.5 的算例、4 节数据流图）核对过的源码位置。路径相对仓库根目录，分支 9.0.0（commit a138580d）：
+1. GetCoreNumAiv / GetCoreMemSize(UB) 的调用：posembedding/rotary_position_embedding/op_host/rope_rotate_half_tiling.cpp:483-485
+2. UB_NUM_BF16 = 3 * 4、DOUBLE_BUFFER = 2、UB_RESERVE_SIZE = 2 * 1024：同文件 :42、:45、:48
+3. GetStoreLines 中 ubNum = DOUBLE_BUFFER * UB_NUM_BF16、splitUbSize / storeSLines 算式：同文件 :272-281
+4. ChooseTilingMode：BNSD 分支条件与 set_totalSLines(xThirdDim) 在 :325-330；R_B1SD 分支在 :361-366（本例 B=1 命中此分支）；TILING_MODE_R_B1SD = 6 在 :56；TILING_DTYPE_FP16 = 2 在 :59
+5. GetCoreDataTiling 的 former / tail 算式：同文件 :188-209；GetUbLoopTiling 的 ubLoop / ubLast 在 :228-232；R_B1SD 的 X / cos 长度在 :246-249
+6. GetAlignedInfo（D/2 对齐判定、dPadLength 取值）：同文件 :381-398
+7. CheckBnsdBlockSkip 只对 TILING_MODE_BNSD 生效：同文件 :460-477
+8. fp16 路径 InitBuffer（4 个双缓冲队列 + 4 个单缓冲 fp32 TBuf）：posembedding/rotary_position_embedding/op_kernel/rotate_half_bf16.h:76-84
+9. RB1sdProcessBf16 中 cos/sin 每块搬一次、x 按 bnLoop 循环：同文件 :112-131、:224-242
+假设值（非源码事实，文中已标注）：AIV 核数 32；UB 192 KB 为 910B 平台 GetCoreMemSize(UB) 的返回值，沿用原文已有说法，未在本次核对中实测。
+-->
 
                 
               </div>
@@ -958,6 +1103,12 @@
                   <article class="post-prev col-6">
                     
                     
+                      <a href="/2026/12/14/ops-transformer-02-ffn/" title="ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
                   </article>
                   <article class="post-next col-6">
                     
@@ -1027,6 +1178,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 

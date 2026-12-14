@@ -1,0 +1,1617 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。本文只讲 A2（ascend910b，__CCE_AICORE__ &#x3D;&#x3D; 220）上非量化主路径；量化、权重伪量化、950（arch35）与 310P（arch31）路径只在表格里概">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。本文只讲 A2（ascend910b，__CCE_AICORE__ &#x3D;&#x3D; 220）上非量化主路径；量化、权重伪量化、950（arch35）与 310P（arch31）路径只在表格里概">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T07:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AllReduce">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="HCCL">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="张量并行">
+<meta property="article:tag" content="通信计算融合">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 15:00" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          33k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          272 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。本文只讲 A2（<code>ascend910b</code>，<code>__CCE_AICORE__ == 220</code>）上非量化主路径；量化、权重伪量化、950（<code>arch35</code>）与 310P（<code>arch31</code>）路径只在表格里概括。</p>
+</blockquote>
+<h2 id="0-为什么讲这个算子（岗位视角）"><a href="#0-为什么讲这个算子（岗位视角）" class="headerlink" title="0. 为什么讲这个算子（岗位视角）"></a>0. 为什么讲这个算子（岗位视角）</h2><p>前面九篇讲的都是”单卡算子”：数据在一张卡的 GM → UB → Cube&#x2F;Vector 之间流动。从这一篇开始进入 <code>mc2/</code> 目录——<strong>矩阵乘和集合通信融合在一起的算子</strong>（MC2 &#x3D; MatMul + Communication fusion）。<code>matmul_all_reduce</code> 是其中最基础、也最能说明”通算融合”思想的一个：它把张量并行（Tensor Parallel，TP）里”先做行并行 MatMul、再对结果做 AllReduce”的两步合成一个算子。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文对应章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>张量并行 &#x2F; TP &#x2F; Megatron 行并行、列并行</td>
+<td><code>AllReduce(x1 @ x2)</code> 的数学对应哪一种切分方式</td>
+<td>§1.2</td>
+</tr>
+<tr>
+<td>HCCL 集合通信、通信域</td>
+<td><code>group</code> 属性 &#x3D; <code>HcclGetCommName</code> 返回的通信域名；AllReduce 由 AICPU 侧的 HCCL 执行</td>
+<td>§2.2、§4.3</td>
+</tr>
+<tr>
+<td>通信-计算重叠 &#x2F; 通算融合</td>
+<td>MatMul 按 M 切成若干轮，每轮算完 <code>Commit</code> 一次，通信与下一轮计算重叠</td>
+<td>§4.3、§5</td>
+</tr>
+<tr>
+<td>Tiling &#x2F; 性能模型</td>
+<td>用矩阵乘耗时模型和通信耗时模型决定切几轮（”公式化 tiling”）</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td>Ascend C 混合核编程</td>
+<td><code>MIX_AIC_1_2</code>：1 个 Cube 核 + 2 个 Vector 核一组，<code>SyncAll&lt;false&gt;()</code> 做 Cube-Vector 同步</td>
+<td>§4.1、§4.5</td>
+</tr>
+<tr>
+<td>多卡调试</td>
+<td><code>HCCL_DETERMINISTIC</code>、<code>HCCL_BUFFSIZE</code>、<code>debugMode</code> 等开关</td>
+<td>§5.4</td>
+</tr>
+</tbody></table>
+<p>一个必须先说清楚的边界：<strong>算子本身对”哪一维是切出来的”一无所知</strong>。接口文档只定义了本卡的 <code>x1 (m, k)</code>、<code>x2 (k, n)</code>、输出 <code>(m, n)</code>，切分方式是上层框架的事。本文 §1.2 会从数学上说明：只有”按 K 切”（行并行）的局部结果求和才有意义，这也是 TP 中 AllReduce 出现的位置。</p>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容（以 <code>mc2/matmul_all_reduce/README.md</code> 与 <code>docs/aclnnMatmulAllReduce.md</code> 为准）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>算子名 &#x2F; 接口</td>
+<td><code>MatmulAllReduce</code> &#x2F; <code>aclnnMatmulAllReduce</code>（另有 <code>V2</code>、<code>QuantMatmulAllReduce</code>、<code>WeightQuantMatmulAllReduce</code> 等变体）</td>
+</tr>
+<tr>
+<td>功能</td>
+<td>完成 MatMul 计算与 AllReduce 通信融合</td>
+</tr>
+<tr>
+<td>公式（非量化）</td>
+<td><code>output = AllReduce(x1 @ x2 + bias)</code>；带残差时为 <code>AllReduce(x1 @ x2 + bias + x3)</code></td>
+</tr>
+<tr>
+<td>输入 x1</td>
+<td>MatMul 左矩阵，<code>(b, s, k)</code> 或 <code>(m, k)</code>，2–3 维，不支持转置；非量化路径 FP16 &#x2F; BF16</td>
+</tr>
+<tr>
+<td>输入 x2</td>
+<td>MatMul 右矩阵，必须二维 <code>(k, n)</code>，k 轴与 x1 相等；支持转置；A2 上支持 ND 和 FRACTAL_NZ</td>
+</tr>
+<tr>
+<td>可选输入</td>
+<td><code>bias</code>（一维，长度 n）、<code>x3</code>（残差，与输出同 shape）、量化场景的 <code>dequantScale</code> &#x2F; <code>pertoken_scale</code> 等</td>
+</tr>
+<tr>
+<td>输出 output</td>
+<td>与 x1 维数相同：<code>(b, s, n)</code> 或 <code>(m, n)</code></td>
+</tr>
+<tr>
+<td>通信域参数</td>
+<td><code>group</code>（必选属性，通信域名称，由 <code>HcclGetCommName</code> 获取）；<code>reduce_op</code> 默认 <code>&quot;sum&quot;</code>；<code>comm_turn</code> 默认 0</td>
+</tr>
+<tr>
+<td>芯片 &#x2F; 卡数</td>
+<td>Ascend 950PR&#x2F;950DT 与 Atlas A2 训练&#x2F;推理系列支持（A3、200I&#x2F;500 A2 等不支持）；A2：1、2、4、8 卡，950：1、2、4、8、16、32、64 卡；仅支持 HCCS 链路 all mesh 组网</td>
+</tr>
+<tr>
+<td>场景</td>
+<td>增量（decode）场景不使能 MC2，全量（prefill）场景使能</td>
+</tr>
+</tbody></table>
+<p><code>mc2/</code> 在仓库里的定位：按 <code>docs/zh/op_list.md</code>，它包含 <strong>22 个通信融合算子</strong>，覆盖 AllReduce（<code>matmul_all_reduce</code>、<code>grouped_mat_mul_all_reduce</code>、<code>quant_all_reduce</code>）、AllGather（<code>all_gather_matmul</code>）、ReduceScatter（<code>matmul_reduce_scatter</code>、<code>quant_reduce_scatter</code>）、AllToAll（<code>matmul_allto_all</code>、<code>moe_distribute_dispatch</code>）以及把两者串起来的 <code>matmul_all_reduce_add_rms_norm</code>、<code>moe_distribute_combine_add_rms_norm</code> 等。它们共享 <code>mc2/common/</code> 下的 tiling 结构、性能模型和 AICPU 通信框架，读懂了 <code>matmul_all_reduce</code>，其余的只是”换了集合通信原语 + 换了前后处理”。</p>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p>接口文档给出的非量化公式只有一行：</p>
+<p>$$ y &#x3D; \mathrm{AllReduce}_{\text{sum}}(x_1 \cdot x_2 + b) $$</p>
+<p>单看这一行，它就是”本卡做一次矩阵乘，再把结果在通信域内按元素求和”。关键问题是：<strong>什么时候各卡的局部结果相加才是我们想要的？</strong> 把全局矩阵乘 $Y &#x3D; X W$ 按卡数 $p$ 拆开，有两种方式：</p>
+<ul>
+<li><strong>按 K 切（行并行，Megatron 的 row-parallel）</strong>：$X$ 沿列切成 $X &#x3D; [X_0 \mid X_1 \mid \dots \mid X_{p-1}]$，$W$ 沿行切成 $p$ 段 $W_0, W_1, \dots, W_{p-1}$ 上下叠放。第 $r$ 卡算 $Y_r &#x3D; X_r W_r$，形状都是 $(m, n)$，于是 $Y &#x3D; \sum_r Y_r$——<strong>各卡局部结果相加 &#x3D; 完整结果</strong>。这正是 AllReduce 做的事，也是本算子对应的 TP 场景（MLP 的 down-projection、注意力的 out-projection 都是这一类）。</li>
+<li><strong>按 N 切（列并行，column-parallel）</strong>：$W &#x3D; [W_0 \mid W_1 \mid \dots]$ 沿列切，每卡算 $Y_r &#x3D; X W_r$，形状 $(m, n&#x2F;p)$。各卡结果是完整输出的一段<strong>列</strong>，应当<strong>拼接</strong>而不是求和，对应的通信原语是 AllGather——这就是 §6.4 要概述的 <code>all_gather_matmul</code> 一族。</li>
+</ul>
+<p>所以文档里”每卡负责 N&#x2F;8 还是 K&#x2F;8”的答案是：<strong><code>matmul_all_reduce</code> 对应按 K 切</strong>。每卡的 <code>x1</code> 是 $X$ 的一段列 <code>[m, K/p]</code>，<code>x2</code> 是 $W$ 的一段行 <code>[K/p, n]</code>，局部输出是完整的 <code>[m, n]</code>。文档没有”分块输入”参数，因为切分由调用方完成；算子只看到本卡的 <code>(m, k)</code>、<code>(k, n)</code>。</p>
+<p>按 K 切时 <code>bias</code> 要小心：公式是 $\sum_r (X_r W_r + b)$，如果 8 张卡都传同一个 <code>b</code>，结果会加上 8 次。源码里没有看到按 rank 区分 bias 的逻辑（tiling 和 kernel 都是原样把 <code>biasGM</code> 交给 MatMul），因此行并行场景下 bias 应只在一个 rank 上传入或在通信之后再加——这是按公式推断的结论，<strong>待确认</strong>。</p>
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>取 TP &#x3D; 8 卡、tokens（M）&#x3D; 1024、全局 K &#x3D; 4096、全局 N &#x3D; 4096、BF16（2 字节）。按 K 切后每卡：</p>
+<div style="display:flex;gap:4px;align-items:center;margin:8px 0;flex-wrap:wrap;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">M = 1024 tokens</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">K/p = 4096/8 = 512 → x1 每卡 [1024, 512]</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">N = 4096 → x2 每卡 [512, 4096]</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">局部输出 y_r = [1024, 4096]</span>
+  <span style="background:#f3e5f5;padding:4px 8px;border-radius:4px;">AllReduce 后每卡得到完整 Y = [1024, 4096]</span>
+</div>
+
+<p>各张量在本卡上的字节数（BF16）：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>元素数</th>
+<th>字节数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>x1（激活分片）</td>
+<td>[1024, 512]</td>
+<td>524,288</td>
+<td>1,048,576 B &#x3D; <strong>1 MB</strong></td>
+</tr>
+<tr>
+<td>x2（权重分片）</td>
+<td>[512, 4096]</td>
+<td>2,097,152</td>
+<td>4,194,304 B &#x3D; <strong>4 MB</strong></td>
+</tr>
+<tr>
+<td>bias</td>
+<td>[4096]</td>
+<td>4,096</td>
+<td>8,192 B &#x3D; 8 KB</td>
+</tr>
+<tr>
+<td>局部输出 y_r &#x2F; 最终输出 Y</td>
+<td>[1024, 4096]</td>
+<td>4,194,304</td>
+<td>8,388,608 B &#x3D; <strong>8 MB</strong></td>
+</tr>
+</tbody></table>
+<p>每卡的计算量：$2 \times 1024 \times 512 \times 4096 &#x3D; 4{,}294{,}967{,}296 \approx 4.29$ GFLOP；8 卡合计 34.4 GFLOP，正好等于 $2MK N$。每卡进入 AllReduce 的数据量是 8 MB（局部输出），这个数字决定了后文所有的分块计算。</p>
+<p>权重 W 在 8 张卡上的分片方式（按 K 切，每卡拿连续的 512 行）：</p>
+<div style="display:flex;gap:3px;margin:8px 0;">
+  <span style="background:#ffcdd2;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>0</sub><br>行 0–511<br>rank 0</span> <span style="background:#f8bbd0;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>1</sub><br>行 512–1023<br>rank 1</span>
+  <span style="background:#e1bee7;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>2</sub><br>行 1024–1535<br>rank 2</span> <span style="background:#d1c4e9;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>3</sub><br>行 1536–2047<br>rank 3</span>
+  <span style="background:#bbdefb;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>4</sub><br>行 2048–2559<br>rank 4</span> <span style="background:#b2dfdb;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>5</sub><br>行 2560–3071<br>rank 5</span>
+  <span style="background:#c8e6c9;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>6</sub><br>行 3072–3583<br>rank 6</span> <span style="background:#fff9c4;padding:6px 4px;border-radius:4px;flex:1;text-align:center;">W<sub>7</sub><br>行 3584–4095<br>rank 7</span>
+</div>
+
+<p>每个色块是 <code>[512, 4096]</code> &#x3D; 4 MB；每卡还持有同样颜色位置的 $X$ 列分片 <code>[1024, 512]</code> &#x3D; 1 MB。算完各卡得到 8 MB 的局部结果，AllReduce 把 8 份加成 1 份。</p>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列关键文件）"><a href="#2-1-目录结构（只列关键文件）" class="headerlink" title="2.1 目录结构（只列关键文件）"></a>2.1 目录结构（只列关键文件）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs text">mc2/matmul_all_reduce/<br>├── README.md, docs/aclnnMatmulAllReduce.md      # 功能、公式、参数、约束；接口文档（另有 V2 / Quant / WeightQuant 版本）<br>├── examples/test_aclnn_matmul_all_reduce.cpp    # 多线程多卡调用样例<br>├── op_host/matmul_all_reduce_def.cpp            # 算子定义：输入输出、属性、按 SoC 注册；同目录还有 infershape<br>├── op_host/op_tiling/matmul_all_reduce_tiling.cpp          # tiling 入口，按 NpuArch 分发<br>├── op_host/op_tiling/matmul_all_reduce_tiling_base.h/.cpp  # 公共 tiling 流程（本文重点）<br>├── op_host/op_tiling/all_reduce_formulaic_tiling.h/.cpp    # &quot;公式化 tiling&quot;：用性能模型决定切几轮<br>├── op_host/op_tiling/arch32/*, arch35/*, arch31/*           # A2 / 950 / 310P 各自的 tiling 类（量化、伪量化分开）<br>├── op_kernel/matmul_all_reduce.cpp              # 模板 kernel 入口，按 tiling key 分发<br>├── op_kernel/matmul_all_reduce_tiling_key.h     # tiling key 的模板化声明（A2/310P）<br>├── op_kernel/common.h                           # 公共类型、Mc2SyncAll、GmAddrs<br>├── op_kernel/arch32/matmul_all_reduce_base.h    # ★ HCCL 通信封装：Init / PostProcEachTurn / HcclFinalize<br>├── op_kernel/arch32/matmul_all_reduce_910_general.h  # ★ A2 非量化实现：逐轮 MatMul + Commit<br>├── op_kernel/arch32/*quant*.h, arch35/*, arch31/*    # A2 量化/伪量化实现，950、310P 实现<br>└── tests/ut/                                    # op_host（arch20/32/35）与 op_kernel 两层 UT<br></code></pre></td></tr></table></figure>
+
+<p>标 ★ 的两个头文件就是本文精读的”代表性 kernel”，它们加起来不到 280 行，却把通信-计算重叠的全部逻辑写完了。</p>
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    A[&quot;用户代码 examples/test_aclnn_matmul_all_reduce.cpp 每个 rank 一个线程&quot;] --&gt; B[&quot;aclnnMatmulAllReduceGetWorkspaceSize 校验 x1 x2 bias group reduceOp commTurn streamMode&quot;]
+    B --&gt; C[&quot;Infershape InferShapeForMatmulAllReduce 输出 (b,s,n) 或 (m,n)&quot;]
+    C --&gt; D[&quot;Tiling 入口 MatmulAllReduceTilingFunc 按 NpuArch 选 TilingRegistryNew 或 TilingRegistryArch&quot;]
+    D --&gt; E[&quot;MatmulAllReduceTilingBase GetPlatformInfo DoSplitMTiling DoAllReduceTiling GetWorkspaceSize&quot;]
+    E --&gt; F[&quot;TilingData = Mc2Msg + RCSTiling + TCubeTiling; SetBlockDim aicCoreNum&quot;]
+    F --&gt; G[&quot;kernel 入口 matmul_all_reduce 模板 按 tiling key 选 MIX_AIC_1_2&quot;]
+    G --&gt; H[&quot;MatmulAllReduce910General.Process 逐轮 mmOp.Process 后 PostProcEachTurn&quot;]
+    H --&gt; I[&quot;AIV block 0 通过 Hccl 对象下发 AllReduce Commit Wait 给 AICPU 侧 KFC&quot;]
+    I --&gt; J[&quot;HCCL 在通信域 group 内执行 AllReduce SUM 结果写回 output&quot;]
+</code></pre>
+
+<p>和纯计算算子相比，多了最后一层：<strong>通信不在 AI Core 上执行</strong>。AI Core 只负责”算完一块、通知一声、最后等一声”，真正的数据搬运由 AICPU 上的 HCCL 任务完成。这就是后面所有”重叠”能够成立的前提——计算和通信跑在两个独立的处理器上。</p>
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p>A2 非量化路径的 TilingData 是 <code>mc2/matmul_all_reduce/op_kernel/arch32/unquant_matmul_all_reduce_tiling_data.h</code> 里的 <code>MatmulAllReduce910TilingData</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/arch32/unquant_matmul_all_reduce_tiling_data.h</span><br><span class="hljs-meta">#<span class="hljs-keyword">pragma</span> pack(push, 8)</span><br><span class="hljs-comment">// 8 means 8 bytes aligned</span><br><span class="hljs-keyword">struct</span> <span class="hljs-title class_">alignas</span>(<span class="hljs-number">8</span>) MatmulAllReduce910TilingData&#123;<br>    Mc2Tiling::Mc2Msg msg;<br>    Mc2Tiling::RCSTiling param;<br>    Mc2MatmulV3TilingData tilematmulTiling;<br>    Mc2MatmulV3TilingData tailmatmulTiling;<br>&#125;;<br><span class="hljs-meta">#<span class="hljs-keyword">pragma</span> pack(pop)</span><br></code></pre></td></tr></table></figure>
+
+<p>四段各有分工：<code>Mc2Msg</code> 是给 AICPU 侧通信任务看的”通信说明书”，<code>RCSTiling</code> 是 kernel 自己用的分块参数，两个 <code>Mc2MatmulV3TilingData</code> 分别是整块和尾块的 MatMul tiling（内部各含一个 <code>TCubeTiling</code>）。<code>Mc2Msg</code> 定义在 <code>mc2/common/inc/kernel/mc2_tiling_struct.h</code>，是与 AICPU 侧共享的结构（注释写明”同 aicpu_hccl_def KFCTilingData”），和重叠设计直接相关的字段：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义（摘自源码注释）</th>
+<th>本文例子的值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>sendOff</code> &#x2F; <code>sendCnt</code></td>
+<td>发送数据地址偏移 &#x2F; 整块发送个数（一轮）</td>
+<td>见 §3.3</td>
+</tr>
+<tr>
+<td><code>turnNum</code> &#x2F; <code>tailNum</code></td>
+<td>总轮次 &#x2F; 尾块轮次</td>
+<td><code>tileCnt + tailCnt</code></td>
+</tr>
+<tr>
+<td><code>reuseMode</code></td>
+<td>“不复用填 turnNum，内存优化选择复用的内存块个数”</td>
+<td>等于 <code>tileCnt + tailCnt</code></td>
+</tr>
+<tr>
+<td><code>commOrder</code></td>
+<td>“通信顺序，0 表示通信在前，1 表示通信在后”</td>
+<td>固定为 1</td>
+</tr>
+<tr>
+<td><code>waitPolicy</code> &#x2F; <code>rspPolicy</code></td>
+<td>AICPU 侧每轮等待 &#x2F; 每轮通知的策略</td>
+<td>固定为 1</td>
+</tr>
+<tr>
+<td><code>useBufferType</code></td>
+<td>recvBuf 类型：写 output 还是写 HCCL window</td>
+<td>见 §3.3</td>
+</tr>
+</tbody></table>
+<p><code>RCSTiling</code> 里则放着 <code>rankDim</code>、<code>rankID</code>、<code>tileCnt</code>、<code>tailM</code>、<code>tailCnt</code>、<code>rankM/rankN/rankK</code>（本卡 m&#x2F;n&#x2F;k）、<code>isAdd</code>（是否加 x3）、<code>aicCoreNum</code>、<code>biasLen</code> 等——kernel 用它们决定循环次数和地址步进。</p>
+<p>TilingKey 这边，A2 的入口不是手写的 <code>if (TILING_KEY_IS(...))</code> 树，而是 <code>op_kernel/matmul_all_reduce_tiling_key.h</code> 里的 <strong>模板化声明</strong>（<code>ASCENDC_TPL_ARGS_DECL</code> &#x2F; <code>ASCENDC_TPL_ARGS_SEL</code>）：把 <code>AICORE_TYPE</code>、<code>MM_TYPE</code>、<code>EMPTY_INPUT</code>、<code>INT8_COMM</code>、<code>ENABLE_L2_CACHE</code>、<code>SHARE_MM</code>、<code>MIXND2NZ</code> 等声明成模板参数，每一组取值就是一条编译分支，同时用 <code>ASCENDC_TPL_KERNEL_TYPE_SEL</code> 声明该分支的核类型、<code>ASCENDC_TPL_TILING_STRUCT_SEL</code> 声明该分支用哪个 TilingData 结构体。非量化主路径的声明是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/matmul_all_reduce_tiling_key.h</span><br>    <span class="hljs-comment">// not empty_tensor not CUBEONLY</span><br>    <span class="hljs-comment">// tiling_key num = 2</span><br>    <span class="hljs-comment">// 256, 0</span><br>    <span class="hljs-built_in">ASCENDC_TPL_ARGS_SEL</span>(<br>        <span class="hljs-built_in">ASCENDC_TPL_KERNEL_TYPE_SEL</span>(ASCENDC_TPL_MIX_AIC_1_2),<br>        <span class="hljs-built_in">ASCENDC_TPL_UINT_SEL</span>(AICORE_TYPE, ASCENDC_TPL_UI_LIST,<br>            ASCEND_910B),<br>        <span class="hljs-built_in">ASCENDC_TPL_UINT_SEL</span>(MM_TYPE, ASCENDC_TPL_UI_LIST, MATMUL_ALLREDUCE_MM_TYPE_FP_MM),<br>        <span class="hljs-built_in">ASCENDC_TPL_BOOL_SEL</span>(EMPTY_INPUT, MATMUL_ALLREDUCE_EMPTY_INPUT_F),<br>        <span class="hljs-built_in">ASCENDC_TPL_BOOL_SEL</span>(INT8_COMM, MATMUL_ALLREDUCE_INT8_COMM_F),<br>        <span class="hljs-built_in">ASCENDC_TPL_BOOL_SEL</span>(ENABLE_L2_CACHE, <span class="hljs-number">0</span>),<br>        <span class="hljs-built_in">ASCENDC_TPL_BOOL_SEL</span>(SHARE_MM, <span class="hljs-number">0</span>),<br>        <span class="hljs-built_in">ASCENDC_TPL_UINT_SEL</span>(MIXND2NZ, ASCENDC_TPL_UI_LIST,<br>            MAT_MUL_V3_MIXND2NZ_FALSE,<br>            MAT_MUL_V3_MIXND2NZ_TRUE),<br>        SET_NOT_USE_QUANT_MM_TPL_SEL,<br>        SET_NOT_USE_WEIGHT_QUANT_MM_TPL_SEL,<br>        <span class="hljs-built_in">ASCENDC_TPL_TILING_STRUCT_SEL</span>(Mc2Tiling::MatmulAllReduce910TilingData)),<br></code></pre></td></tr></table></figure>
+
+<p>读这段的方法：<code>MIX_AIC_1_2</code> 表示一个 block 里有 1 个 Cube 核 + 2 个 Vector 核；<code>MM_TYPE = FP_MM</code> 是非量化矩阵乘；注释里的 <code>256, 0</code> 是这组分支对应的 tiling key（<code>MIXND2NZ</code> 为真&#x2F;假各一个）。对照同文件，<code>FP_MM_CUBE_ONLY</code> 分支用 <code>MIX_AIC_1_0</code>（只用 Cube，通信后处理交给 AICPU），空 tensor 分支用 <code>MIX_AIV_1_0</code>（只用 Vector 做 bias 拷贝）。读懂这张”参数 → key → 核类型 → TilingData”的映射，等于读懂了实现路径的全集。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（matmul-all-reduce-def-cpp-节选）"><a href="#3-1-算子定义（matmul-all-reduce-def-cpp-节选）" class="headerlink" title="3.1 算子定义（matmul_all_reduce_def.cpp 节选）"></a>3.1 算子定义（<code>matmul_all_reduce_def.cpp</code> 节选）</h3><p><code>op_host/matmul_all_reduce_def.cpp</code> 用 <code>OpDef</code> 登记算子。去掉大段的 dtype 表后，关键只有属性和两处注册：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/matmul_all_reduce_def.cpp</span><br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;group&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">String</span>();<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;reduce_op&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">String</span>(<span class="hljs-string">&quot;sum&quot;</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;is_trans_a&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">false</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;is_trans_b&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">false</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;comm_turn&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;antiquant_group_size&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;group_size&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;y_dtype&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(ge::DT_UNDEFINED));<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;comm_quant_mode&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br>        <span class="hljs-comment">// ... 省略 ascend950 的 OpAICoreConfig ...</span><br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend950&quot;</span>, aicore_config);<br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">MC2</span>().<span class="hljs-built_in">HcclGroup</span>(<span class="hljs-string">&quot;group&quot;</span>);<br></code></pre></td></tr></table></figure>
+
+<p>两点值得注意：</p>
+<ul>
+<li><strong><code>this-&gt;MC2().HcclGroup(&quot;group&quot;)</code></strong>：这是 MC2 算子特有的注册，告诉框架”<code>group</code> 这个属性是 HCCL 通信域名”。框架据此在编译&#x2F;下发阶段把通信域信息（rank 数、rank id 等）准备好，tiling 里 <code>args_.rankDim</code> 的来源就是它。<code>ascend910b</code> 的配置块（第 478–687 行）末尾也有同样一行。</li>
+<li><strong>按 SoC 分别注册</strong>：<code>ascend950</code> 的配置通过 <code>ExtendCfgInfo(&quot;opFile.value&quot;, &quot;matmul_all_reduce_apt&quot;)</code> 指定独立的 kernel 入口文件；<code>ascend910b</code> 不指定 <code>opFile</code>，就用与算子同名的 <code>matmul_all_reduce</code> 入口。</li>
+</ul>
+<p>形状推导（<code>matmul_all_reduce_infershape.cpp</code>）很直接：x1 的维数必须是 2 或 3（<code>kMC2MinShapeSize = 2</code>、<code>kMC2MaxShapeSize = 3</code>），x2 必须是 2 维，x1 不允许转置；<code>m</code>、<code>k</code> 取 x1 的最后两维，<code>n</code> 取 x2 的第 1 维（转置时取第 0 维），输出维数与 x1 一致。</p>
+<p>对 §1.3 的例子：x1 是 2 维 <code>[1024, 512]</code>，所以 <code>m = 1024, k = 512</code>；x2 <code>[512, 4096]</code> 不转置，<code>n = 4096</code>；输出 <code>[1024, 4096]</code>。</p>
+<h3 id="3-2-Tiling-模板划分表：触发条件-→-tiling-类-→-实现"><a href="#3-2-Tiling-模板划分表：触发条件-→-tiling-类-→-实现" class="headerlink" title="3.2 Tiling 模板划分表：触发条件 → tiling 类 → 实现"></a>3.2 Tiling 模板划分表：触发条件 → tiling 类 → 实现</h3><p>入口 <code>MatmulAllReduceTilingFunc</code> 先按 NpuArch 选注册表，再由注册表按优先级询问每个 tiling 类的 <code>IsCapable()</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling.cpp</span><br><span class="hljs-function">ge::graphStatus <span class="hljs-title">MatmulAllReduceTilingFunc</span><span class="hljs-params">(gert::TilingContext* context)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">auto</span> platformInfo = context-&gt;<span class="hljs-built_in">GetPlatformInfo</span>();<br>    <span class="hljs-function">platform_ascendc::PlatformAscendC <span class="hljs-title">ascendcPlatform</span><span class="hljs-params">(platformInfo)</span></span>;<br>    NpuArch npuArch = ascendcPlatform.<span class="hljs-built_in">GetCurNpuArch</span>();<br>    <span class="hljs-keyword">if</span> (npuArch == NpuArch::DAV_3510) &#123;<br>        <span class="hljs-keyword">return</span> TilingRegistryArch::<span class="hljs-built_in">GetInstance</span>().<span class="hljs-built_in">DoTilingImpl</span>(context);<br>    &#125;<br>    <span class="hljs-keyword">return</span> TilingRegistryNew::<span class="hljs-built_in">GetInstance</span>().<span class="hljs-built_in">DoTilingImpl</span>(context);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>A2 上各路径与实现类的对应关系（从 <code>matmul_all_reduce.cpp</code> 入口和 tiling_key 推得）：</p>
+<table>
+<thead>
+<tr>
+<th>触发条件</th>
+<th>MM_TYPE &#x2F; 核类型</th>
+<th>Host tiling</th>
+<th>Device 实现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>x1&#x2F;x2 为 FP16&#x2F;BF16，非空 tensor（<strong>本文主路径</strong>）</td>
+<td><code>FP_MM</code> &#x2F; <code>MIX_AIC_1_2</code></td>
+<td><code>arch32/matmul_all_reduce_tiling_910.*</code></td>
+<td><code>arch32/matmul_all_reduce_910_general.h</code></td>
+</tr>
+<tr>
+<td>同上，但 x2 为 NZ 格式（<code>MIXND2NZ</code> 为真）</td>
+<td><code>FP_MM</code> &#x2F; <code>MIX_AIC_1_2</code></td>
+<td>同上</td>
+<td><code>MatmulAllReduceBaseUnAlignedKernel</code></td>
+</tr>
+<tr>
+<td>非空 tensor 但走”只算 Cube”的粗粒度模式</td>
+<td><code>FP_MM_CUBE_ONLY</code> &#x2F; <code>MIX_AIC_1_0</code></td>
+<td>同上</td>
+<td><code>MatmulAllReduce910General</code>，<code>ON_CUBE</code></td>
+</tr>
+<tr>
+<td>k &#x3D; 0 或 m&#x2F;n &#x3D; 0 的空 tensor</td>
+<td><code>FP_MM</code> &#x2F; <code>MIX_AIV_1_0</code></td>
+<td><code>DoEmptyTensorTiling</code></td>
+<td><code>matmul_all_reduce_empty_tensor_k_general.h</code></td>
+</tr>
+<tr>
+<td>x1&#x2F;x2 为 INT8 等量化输入</td>
+<td><code>QUANT_MATMUL</code> &#x2F; <code>MIX_AIC_1_1</code> 等</td>
+<td><code>arch32/quant_matmul_all_reduce_tiling.*</code></td>
+<td><code>arch32/matmul_all_reduce_quant*.h</code></td>
+</tr>
+<tr>
+<td>x2 为 INT4&#x2F;INT8 + antiquantScale（权重伪量化）</td>
+<td><code>WEIGHT_QUANT_MATMUL</code></td>
+<td><code>arch32/weight_quant_matmul_all_reduce_tiling.*</code></td>
+<td><code>arch32/matmul_all_reduce_weight_quant.h</code></td>
+</tr>
+<tr>
+<td>950（DAV_3510）</td>
+<td><code>arch35</code> 系列</td>
+<td><code>arch35/matmul_all_reduce_tiling_950.*</code></td>
+<td><code>arch35/*.h</code></td>
+</tr>
+<tr>
+<td>310P（DAV_2002）</td>
+<td><code>arch31</code> 系列</td>
+<td><code>arch31/*</code></td>
+<td><code>arch31/*.h</code></td>
+</tr>
+</tbody></table>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p>公共基类 <code>MatmulAllReduceTilingBase</code>（<code>op_host/op_tiling/matmul_all_reduce_tiling_base.cpp</code>）把 tiling 分成四步：<code>GetPlatformInfo</code> → <code>DoSplitMTiling</code> → <code>DoMatmulTiling</code> + <code>DoAllReduceTiling</code> → <code>GetWorkspaceSize</code>。</p>
+<p><strong>第一步，平台信息与核数。</strong> <code>GetPlatformInfo</code> 里 <code>args_.aicCoreNum = ascendcPlatform.GetCoreNumAic()</code>，block dim 最终就设成这个值（<code>PostTiling</code> 里 <code>context_-&gt;SetBlockDim(args_.aicCoreNum)</code>）。核数是运行时从平台读的，本文以 910B 常见的 24 个 Cube 核为例做演算（实际值以目标 SoC 为准）。同一个函数还会检查 rank 数是否合法：<code>mc2/common/src/mc2_tiling_utils.cpp</code> 里的 <code>SUPPORT_RANK_SIZE_SET</code> 规定 DAV_2002（310P）支持 {1,2,4}，DAV_2201（A2）支持 {1,2,4,8}，DAV_3510（950）支持 {1,2,4,8,16,32,64}——与 README 的卡数约束一致。</p>
+<p><strong>第二步，沿 M 切轮次（<code>DoSplitMTiling</code>）。</strong> 这是通算融合最核心的 tiling：把 M 行切成若干”轮”（turn），每轮算完触发一次通信。切法由”公式化 tiling”决定：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling_base.cpp</span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">MatmulAllReduceTilingBase::DoSplitMTiling</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">auto</span>&amp;&amp; param = <span class="hljs-built_in">MutableRCSTilingData</span>();<br>    <span class="hljs-comment">// ... 省略 isNotBatchOne / is128Aligned（判断原始 m 是否 128 对齐）两个标志 ...</span><br>    <span class="hljs-keyword">if</span> (args_.enableSplitK || isKZero_ || <span class="hljs-comment">/* ... 省略部分条件 ... */</span>) &#123;<br>        tileMValue_ = args_.orgMValue;<br>        param.tileCnt = <span class="hljs-number">1</span>;<br>        param.tailCnt = <span class="hljs-number">0</span>;<br>        param.tailM = <span class="hljs-number">0</span>;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-built_in">OP_LOGD</span>(opName_, <span class="hljs-string">&quot;Start formulaic tiling.&quot;</span>);<br>        CutResult mCutAllreduce = <span class="hljs-built_in">GetTilingResult</span>();<br>        <span class="hljs-keyword">if</span> (mCutAllreduce.shortTileAtBack || mCutAllreduce.numShortTile == <span class="hljs-number">0</span>) &#123;<br>            param.tileCnt = mCutAllreduce.numLongTile;<br>            param.tailM = mCutAllreduce.shortTileLen;<br>            tileMValue_ = mCutAllreduce.longTileLen;<br>            <span class="hljs-comment">// ... 省略尾块处理 ...</span><br></code></pre></td></tr></table></figure>
+
+<p><code>GetTilingResult()</code> 对普通 8 卡走 <code>MMPlusAllReduce</code>（<code>all_reduce_formulaic_tiling.cpp</code>），它先<strong>估算计算和通信哪个更慢</strong>，再决定长短块的摆放：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/all_reduce_formulaic_tiling.cpp</span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">MMPlusAllReduce::EstimateKernelTime</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">SetCommTimeFactor</span>();<br><br>    <span class="hljs-comment">// find total matmul time and tp time</span><br>    <span class="hljs-type">double</span> totalMatmulTime = matmulPerf_.<span class="hljs-built_in">MatmulTime</span>(clusterInfo_.mValue, <span class="hljs-number">1</span>); <span class="hljs-comment">// AllReduce先切totalTileCnt, 再切rankDim</span><br>    <span class="hljs-type">double</span> totalTpTime = commPerf_.<span class="hljs-built_in">CommTime</span>(clusterInfo_.mValue);<br>    <span class="hljs-keyword">if</span> (totalMatmulTime &gt;= totalTpTime) &#123;<br>        tilingM_.cutRes.shortTileAtBack = <span class="hljs-literal">true</span>;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>计算耗时不少于通信耗时 → “计算受限”，短块放后面（<code>shortTileAtBack = true</code>）；反之”通信受限”，走 <code>ShortAtFrontCommBoundBalancing()</code>。切分本身受三个硬约束（<code>mc2/common/inc/tiling/hccl_formulaic_tiling.h</code>）：轮数上限 <code>MAX_TILE_CNT = 16</code>（注释：”受限 ffts 队列大小，最多切 16 轮”）、块长按 <code>BASE_BLOCK_M = 128</code> 对齐（<code>tileArgs.mAlignLen = mc2tiling::BASE_BLOCK_M</code>，注释：”切分长度照顾 mm 性能，对齐 baseM”）、最短块不少于 <code>minTileLen</code>（初值等于对齐长度）。M 小于两倍最短块时不切（<code>NoCutTiling()</code>）。</p>
+<p>对本文的 M &#x3D; 1024，满足 128 对齐的可行切法只有四种。每轮发送量按 <code>DoAllReduceTiling</code> 里的公式 <code>sendOff = M_tile × N × dtypeSize</code> 计算：</p>
+<table>
+<thead>
+<tr>
+<th>轮数 turnNum</th>
+<th>每轮行数 M_tile</th>
+<th>每轮元素数 M_tile × N</th>
+<th>每轮发送字节 sendOff</th>
+<th>重叠效果（定性）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>1024</td>
+<td>4,194,304</td>
+<td>8 MB</td>
+<td>无重叠，等价于”算完再通信”</td>
+</tr>
+<tr>
+<td>2</td>
+<td>512</td>
+<td>2,097,152</td>
+<td>4 MB</td>
+<td>第 2 块计算与第 1 块通信重叠</td>
+</tr>
+<tr>
+<td>4</td>
+<td>256</td>
+<td>1,048,576</td>
+<td>2 MB</td>
+<td>后 3 块计算与前 3 块通信重叠</td>
+</tr>
+<tr>
+<td>8</td>
+<td>128</td>
+<td>524,288</td>
+<td>1 MB</td>
+<td>重叠更细，但同步次数与 B 矩阵重复读取也更多</td>
+</tr>
+</tbody></table>
+<p>具体选哪一行由 <code>EstimateKernelTime</code> 的耗时模型在 tiling 时决定，结果写进 <code>Mc2Msg.turnNum</code> 和 <code>RCSTiling.tileCnt</code>，可以从 tiling 日志里读出来（<strong>具体轮数待确认</strong>，本文后续以 4 轮 × 256 行为例演算）。定性地看，本例每卡只有 4.29 GFLOP 的计算，却要搬 8 MB 数据做 AllReduce，大概率落在”通信受限”一侧。</p>
+<p><strong>第三步，填写通信参数（<code>DoAllReduceTiling</code>）。</strong> 上面表格里的 <code>sendOff</code> 来自这段：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling_base.cpp</span><br><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">MatmulAllReduceTilingBase::DoAllReduceTiling</span><span class="hljs-params">(<span class="hljs-type">bool</span> useHcclApi)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">auto</span>&amp;&amp; args = <span class="hljs-built_in">MutableMc2MsgData</span>();<br>    <span class="hljs-comment">// ... 省略 debugMode / commType / reduceOp ...</span><br>    args.waitPolicy = <span class="hljs-number">1</span>;<br>    args.rspPolicy = <span class="hljs-number">1</span>;<br>    args.commOrder = <span class="hljs-number">1</span>; <span class="hljs-comment">// 0先AiCPU后MM;  1为先MM后AICPU</span><br>    args.reuseMode = <span class="hljs-built_in">MutableRCSTilingData</span>().tileCnt + <span class="hljs-built_in">MutableRCSTilingData</span>().tailCnt; <span class="hljs-comment">// 数据空间被使用</span><br>    <span class="hljs-comment">// ... 省略 debugMode 下 columnNum 的处理 ...</span><br>    <span class="hljs-comment">// AllReduce</span><br>    args.sendOff = <span class="hljs-built_in">MutableTCubeTileTilingData</span>().M * args_.orgNValue * args_.outputDtypeSize;<br>    args.sendCnt = <span class="hljs-built_in">MutableTCubeTileTilingData</span>().M * args_.orgNValue;<br>    <span class="hljs-comment">// ... 省略 recvOff / recvCnt / tailSendOff 等字段 ...</span><br>    args.turnNum = <span class="hljs-built_in">MutableRCSTilingData</span>().tileCnt + <span class="hljs-built_in">MutableRCSTilingData</span>().tailCnt; <span class="hljs-comment">// 总轮次</span><br></code></pre></td></tr></table></figure>
+
+<p><code>commOrder = 1</code>（先 MatMul 后 AICPU 通信）、<code>waitPolicy = rspPolicy = 1</code>（每轮都等待、每轮都通知）——这三个固定值就是”细粒度逐轮重叠”在通信参数上的体现。代入例子（4 轮 × 256 行）：<code>sendOff = 256 × 4096 × 2 = 2,097,152 B = 2 MB</code>，<code>sendCnt = 1,048,576</code>，<code>turnNum = 4</code>，<code>reuseMode = 4</code>。</p>
+<p>接下来 <code>setUseBufferType()</code> 决定 MatMul 的输出写到哪里：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling_base.cpp</span><br>        <span class="hljs-comment">// win区大小为200M</span><br>        <span class="hljs-type">uint16_t</span> defaultWindowSize = <span class="hljs-number">200</span>;<br>        <span class="hljs-comment">// ... 省略：从环境变量 HCCL_BUFFSIZE 读取并覆盖 defaultWindowSize ...</span><br>        <span class="hljs-comment">// 1024 * 1024表示1M</span><br>        <span class="hljs-type">const</span> <span class="hljs-type">uint64_t</span> maxWindowSize = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(defaultWindowSize) * <span class="hljs-number">1024UL</span> * <span class="hljs-number">1024UL</span>;<br>        <span class="hljs-type">uint64_t</span> tileSendOff =<br>            <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint64_t</span>&gt;(<span class="hljs-built_in">MutableMc2MsgData</span>().sendOff) * <span class="hljs-built_in">MutableRCSTilingData</span>().tileCnt;<br>        <span class="hljs-comment">// ... 省略 tailSendOff 与 int8 通信的 pad 处理 ...</span><br>        <span class="hljs-keyword">if</span> (UINT64_MAX - tileSendOff &lt; tailSendOff || tileSendOff + tailSendOff &gt;= maxWindowSize) &#123;<br>            buffer_type = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint8_t</span>&gt;(mc2tiling::MC2_BUFFER_TYPE::MC2_BUFFER_TYPE_OUTPUT);<br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            buffer_type = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">uint8_t</span>&gt;(mc2tiling::MC2_BUFFER_TYPE::MC2_BUFFER_TYPE_WINDOW_IN);<br>        &#125;<br></code></pre></td></tr></table></figure>
+
+<p>所有轮次的发送总量 <code>sendOff × tileCnt + tailSendOff × tailCnt</code> 不超过 HCCL 窗口（默认 200 MB，可由 <code>HCCL_BUFFSIZE</code> 调整）时，选 <code>MC2_BUFFER_TYPE_WINDOW_IN</code>——<strong>MatMul 直接把结果写进 HCCL 的接收窗口</strong>，省掉一次”输出 → 通信缓冲区”的 GM 拷贝；超过就退化为写普通输出区 <code>MC2_BUFFER_TYPE_OUTPUT</code>。本例总发送量 &#x3D; 2 MB × 4 &#x3D; 8 MB，远小于 200 MB，走 <code>WINDOW_IN</code>。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：MC2 的 tiling 不只切 MatMul，还要同时决定"切几轮、每轮发多少字节、输出写到哪里"。MatMul 的 M 切分和通信的轮次是<b>同一个数</b>（<code>TCubeTiling.M</code> 既是 MatMul 的单轮 M，也是通信的单轮发送行数），这是通算融合算子和普通 MatMul tiling 最大的区别。
+</div>
+
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling_base.cpp</span><br><span class="hljs-function">ge::graphStatus <span class="hljs-title">MatmulAllReduceTilingBase::GetWorkspaceSize</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-comment">// ... 省略空指针检查 ...</span><br>    <span class="hljs-type">uint32_t</span> biasLen = <span class="hljs-number">0</span>;<br>    <span class="hljs-keyword">if</span> (args_.isBias &amp;&amp; args_.biasType == matmul_tiling::DataType::DT_BFLOAT16) &#123;<br>        enableBiasConvert_ = <span class="hljs-literal">true</span>;<br>        biasLen = mc2tiling::<span class="hljs-built_in">AlignUp</span>(args_.orgNValue, mc2tiling::SHAPE_ALIGN_SIZE) * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>);<br>    &#125;<br>    <span class="hljs-built_in">MutableRCSTilingData</span>().biasLen = biasLen;<br>    <span class="hljs-comment">// ... 省略：gmcFloat（仅 DAV_3510 即 950 上为 rankM*rankN*outputDtypeSize，A2 为 0）</span><br>    <span class="hljs-comment">// ... 省略：mmOutInt32Len（仅 UB 量化场景 isUbQuant_ 非零）...</span><br>    <span class="hljs-type">uint32_t</span> softSyncSize = mc2tiling::AC_MAX_AIV * <span class="hljs-number">32</span>; <span class="hljs-comment">// aiv_cnt * 32bytes</span><br>    workspaces[<span class="hljs-number">0</span>] = libApiWorkSpaceSize_ + biasLen + softSyncSize + mmOutInt32Len + gmcFloat;<br></code></pre></td></tr></table></figure>
+
+<p>A2 上 workspace 由四部分组成，代入例子：</p>
+<table>
+<thead>
+<tr>
+<th>组成</th>
+<th>公式</th>
+<th>本文例子</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>libApiWorkSpaceSize_</code></td>
+<td><code>GetLibApiWorkSpaceSize()</code></td>
+<td>待确认（平台库返回）</td>
+<td>HCCL&#x2F;AICPU 通信任务的系统 workspace</td>
+</tr>
+<tr>
+<td><code>biasLen</code></td>
+<td><code>AlignUp(N, 256) × 4</code>，仅 BF16 bias</td>
+<td>4096 × 4 &#x3D; 16 KB</td>
+<td>Vector 核把 BF16 bias 转成 FP32 的临时区（见 §4.3）</td>
+</tr>
+<tr>
+<td><code>softSyncSize</code></td>
+<td><code>AC_MAX_AIV × 32</code> &#x3D; 64 × 32</td>
+<td>2 KB</td>
+<td>Cube&#x2F;Vector 软同步标志区</td>
+</tr>
+<tr>
+<td><code>mmOutInt32Len</code></td>
+<td>仅 UB 量化场景</td>
+<td>0</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>gmcFloat</code></td>
+<td>仅 950（DAV_3510）</td>
+<td>0</td>
+<td>950 上存放 MatMul 输出的区域</td>
+</tr>
+</tbody></table>
+<p>与 RoPE 那种”用户 ws &#x3D; 0、系统 ws &#x3D; 16 MB”的写法不同，MC2 的 workspace 是按实际需要算出来的，而且<strong>在 A2 上并不包含 MatMul 输出</strong>——输出走的是 HCCL 窗口（<code>WINDOW_IN</code>）或用户给的 output 张量，不是 workspace。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><p>入口 <code>op_kernel/matmul_all_reduce.cpp</code> 是一个模板函数，模板参数就是 §2.3 那组 tiling key 参数：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/matmul_all_reduce.cpp</span><br><span class="hljs-function"><span class="hljs-keyword">template</span>&lt;<span class="hljs-type">int</span> AICORE_TYPE, <span class="hljs-type">int</span> MM_TYPE, TPL_PARAMS_COMM, TPL_PARAMS_SHARE_MM, TPL_PARAMS_FP_MM, TPL_PARAMS_QUANT_MM, TPL_PARAMS_WEIGHT_QUANT_MM&gt;</span><br><span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">matmul_all_reduce</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    GM_ADDR aGM, GM_ADDR bGM, GM_ADDR biasGM, GM_ADDR addGM, GM_ADDR antiquantScaleGM, GM_ADDR antiquantOffsetGM,</span></span><br><span class="hljs-params"><span class="hljs-function">    GM_ADDR dequantGM, GM_ADDR pertokenGM, GM_ADDR commQuantScale1GM, GM_ADDR commQuantScale2GM, GM_ADDR cGM,</span></span><br><span class="hljs-params"><span class="hljs-function">    GM_ADDR workspaceGM, GM_ADDR tilingGM)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-comment">// ... 省略 REGISTER_TILING_DEFAULT / REGISTER_TILING_FOR_TILINGKEY ...</span><br>    <span class="hljs-built_in">REGISTER_TILING_FOR_TILINGKEY</span>(<span class="hljs-string">&quot;(MM_TYPE == MATMUL_ALLREDUCE_MM_TYPE_FP_MM) &amp;&amp; \</span><br><span class="hljs-string">        (AICORE_TYPE == ASCEND_910B)&quot;</span>,<br>        Mc2Tiling::MatmulAllReduce910TilingData);<br>    <span class="hljs-comment">// ... 省略空指针检查 ...</span><br>    TPipe tPipe;<br><span class="hljs-meta">#<span class="hljs-keyword">if</span> __CCE_AICORE__ == 220</span><br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(MM_TYPE == MATMUL_ALLREDUCE_MM_TYPE_FP_MM || MM_TYPE == MATMUL_ALLREDUCE_MM_TYPE_FP_MM_CUBE_ONLY)</span> </span>&#123;<br>        <span class="hljs-built_in">fp_matmul_all_reduce</span>&lt;MM_TYPE, PARAMS_COMM, PARAMS_SHARE_MM, PARAMS_FP_MM&gt;(<br>            aGM, bGM, biasGM, addGM, antiquantScaleGM, antiquantOffsetGM, dequantGM, pertokenGM,<br>            commQuantScale1GM, commQuantScale2GM, cGM, workspaceGM, tilingGM, tPipe, userWS);<br>    &#125; <span class="hljs-comment">// ... 省略 QUANT / WEIGHT_QUANT 分支 ...</span><br></code></pre></td></tr></table></figure>
+
+<p><code>REGISTER_TILING_FOR_TILINGKEY</code> 告诉编译器”这组 key 对应哪个 TilingData 结构体”，<code>if constexpr</code> 则在编译期裁掉非本路径的代码。非量化的 <code>fp_matmul_all_reduce</code> 再按 <code>MM_TYPE</code> 和 <code>MIXND2NZ</code> 选实现类：<code>FP_MM_CUBE_ONLY</code> 用 <code>INVOKE_MC2_910_OP_IMPL(Mc2MatmulBaseKernel, Mc2CoreType::ON_CUBE)</code>；空 tensor 用 <code>INVOKE_MC2_EMPTY_TENSOR_OP_IMPL()</code>；本文主路径 <code>FP_MM</code> 且 <code>MIXND2NZ == MAT_MUL_V3_MIXND2NZ_FALSE</code> 用 <code>INVOKE_MC2_910_OP_IMPL(Mc2MatmulBaseKernel, Mc2CoreType::ON_CUBE_AND_VECTOR)</code>（<code>mc2/matmul_all_reduce/op_kernel/matmul_all_reduce.cpp</code>）。其中 <code>Mc2MatmulBaseKernel</code> 是 <code>mc2/3rd/mat_mul_v3</code> 里的通用 MatMul kernel；<code>INVOKE_MC2_910_OP_IMPL</code> 宏（定义在 <code>arch32/matmul_all_reduce_910_general.h</code>）负责解包 TilingData、按 <code>transB</code> 选模板参数、构造 <code>MC2GmAddrs</code> 并调用 <code>op.Init(); op.Process()</code>。</p>
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><p>8 张卡各自独立地做”本卡 MatMul → 写入 HCCL 窗口 → Commit”，HCCL 在 8 卡之间做 AllReduce：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph &quot;rank 0 本卡视角&quot;
+        X0[&quot;x1_0 1024x512 1 MB&quot;] --&gt; MM0[&quot;MatMul 分 4 轮 每轮 256 行&quot;]
+        W0[&quot;x2_0 512x4096 4 MB&quot;] --&gt; MM0
+        MM0 --&gt; Y0[&quot;局部结果写入 HCCL 窗口 8 MB&quot;]
+    end
+    subgraph &quot;rank 1 到 rank 6&quot;
+        MM1[&quot;同样的 MatMul 得到各自的局部结果&quot;]
+    end
+    subgraph &quot;rank 7&quot;
+        MM7[&quot;同样的 MatMul 得到局部结果&quot;]
+    end
+    Y0 --&gt; AR[&quot;AllReduce SUM 通信域 group 共 8 卡 每卡进 8 MB 出 8 MB&quot;]
+    MM1 --&gt; AR
+    MM7 --&gt; AR
+    AR --&gt; OUT[&quot;每卡 output 1024x4096 等于 8 份局部结果之和&quot;]
+</code></pre>
+
+<p>从单卡 kernel 的角度看，数据流是：GM 上的 x1&#x2F;x2 → Cube → <strong>直接写 HCCL 窗口（GM）</strong> → AICPU 侧 HCCL 读写窗口与对端 → 写回 output。中间没有经过 UB 的”输出缓冲”，Vector 核只在有 x3 或 BF16 bias 时参与。</p>
+<h3 id="4-3-核心计算步骤（每步附真实代码）"><a href="#4-3-核心计算步骤（每步附真实代码）" class="headerlink" title="4.3 核心计算步骤（每步附真实代码）"></a>4.3 核心计算步骤（每步附真实代码）</h3><p><strong>步骤 ①：初始化 HCCL 对象并一次性登记 AllReduce 任务。</strong> <code>arch32/matmul_all_reduce_base.h</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_base.h</span><br>    <span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">Init</span><span class="hljs-params">()</span></span><br><span class="hljs-function">    </span>&#123;<br>        hccl_.<span class="hljs-built_in">Init</span>(<span class="hljs-built_in">GetHcclContext</span>&lt;<span class="hljs-number">0</span>&gt;());<br><br>        __gm__ HcclCombinOpParam* context = (__gm__ HcclCombinOpParam*)(<span class="hljs-built_in">GetHcclContext</span>&lt;<span class="hljs-number">0</span>&gt;());<br>        <span class="hljs-built_in">OOMInit</span>(context);<br><br>        <span class="hljs-keyword">if</span> (msgInTiling_-&gt;useBufferType == MC2_BUFFER_TYPE::MC2_BUFFER_TYPE_WINDOW_IN &amp;&amp;<br>            context-&gt;config.determinism != <span class="hljs-number">1</span>) &#123;<br>            addrs_-&gt;cGM = hccl_.<span class="hljs-built_in">GetWindowsInAddr</span>(hccl_.<span class="hljs-built_in">GetRankId</span>());<br>        &#125;<br>        <span class="hljs-comment">// ... 省略 addFlag / tailFlag / tileInfo 偏移计算 ...</span><br>        <span class="hljs-keyword">if</span> (notifyFlag_) &#123;<br>            tileInfo_.hcclHandleId = hccl_.<span class="hljs-built_in">AllReduce</span>(<br>                addrs_-&gt;cGM, addrs_-&gt;outputGM, tileInfo_.cOffset, HCCL_DATA_TYPE, AscendC::HCCL_REDUCE_SUM,<br>                paramInTiling_-&gt;tileCnt);<br>            <span class="hljs-comment">// ... 省略尾块的 AllReduce 登记 ...</span><br>        &#125;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>三个要点：<code>Hccl&lt;HCCL_SERVER_TYPE_AICPU&gt; hccl_</code>——通信的服务端在 AICPU；<code>useBufferType == WINDOW_IN</code> 时把输出地址 <code>cGM</code> 改成 <code>GetWindowsInAddr(rankId)</code>（MatMul 直接写进窗口；开确定性计算时 <code>determinism == 1</code> 不走这条路）；<code>hccl_.AllReduce(...)</code> 的最后一个参数是 <code>tileCnt</code>——<strong>一次登记，声明”这个 AllReduce 将分 tileCnt 次 Commit”</strong>，返回的 <code>hcclHandleId</code> 是后面每轮 Commit 的凭据。<code>notifyFlag_</code> 在构造函数里被设为 <code>g_coreType == AscendC::AIV &amp;&amp; GetBlockIdx() == 0</code>，即只有第 0 组的 Vector 核负责和 AICPU 对话。</p>
+<p><strong>步骤 ②：逐轮 MatMul，每轮结束后触发通信。</strong> <code>arch32/matmul_all_reduce_910_general.h</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_910_general.h</span><br>    <span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">InnerProcess</span><span class="hljs-params">(<span class="hljs-type">bool</span> tailFlag, <span class="hljs-type">uint32_t</span> tileCnt, <span class="hljs-type">const</span> MC2TileInfo&amp; tileInfo)</span></span><br><span class="hljs-function">    </span>&#123;<br>        <span class="hljs-type">const</span> Mc2MatmulV3TilingData* tiling =<br>            (tailFlag ? &amp;mc2TilingData_-&gt;tailmatmulTiling : &amp;mc2TilingData_-&gt;tilematmulTiling);<br><br>        mmType mmOp;<br>        <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0U</span>; i &lt; tileCnt; ++i) &#123;<br>            <span class="hljs-keyword">if</span> (block_idx &lt; tiling-&gt;matmulTiling.usedCoreNum) &#123;<br>                <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;addFlag_ || i == <span class="hljs-number">0U</span>) &#123;<br>                    <span class="hljs-keyword">this</span>-&gt;tPipe_-&gt;<span class="hljs-built_in">Reset</span>();<br>                    mmOp.<span class="hljs-built_in">Init</span>(<br>                        <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;aGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;bGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;cGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;biasGM, <span class="hljs-literal">nullptr</span>,<br>                        <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;workspaceGM, tiling, <span class="hljs-keyword">this</span>-&gt;tPipe_);<br>                &#125; <span class="hljs-keyword">else</span> &#123;<br>                    mmOp.<span class="hljs-built_in">UpdateGlobalTensor</span>(<br>                        <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;aGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;bGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;cGM, <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;biasGM, <span class="hljs-literal">nullptr</span>,<br>                        <span class="hljs-keyword">this</span>-&gt;addrs_-&gt;workspaceGM);<br>                &#125;<br>                mmOp.<span class="hljs-built_in">Process</span>();<br>            &#125;<br>            <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">PostProcEachTurn</span>(tileInfo.hcclHandleId, tileInfo.aAddrOffset, tileInfo.cAddrOffset);<br>        &#125;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>整个”重叠”就在这 20 行里：循环体先是 <code>mmOp.Process()</code> 算第 i 轮（只有 <code>block_idx &lt; usedCoreNum</code> 的 Cube 核真正计算），然后 <strong>立刻</strong> 调 <code>PostProcEachTurn</code>——它不等通信完成，只是通知 AICPU”第 i 轮的数据好了”，然后循环进入第 i+1 轮。第 1 轮用 <code>Init</code> 完整初始化 MatMul 对象，之后各轮用 <code>UpdateGlobalTensor</code> 换地址即可。</p>
+<p><strong>步骤 ③：每轮的后处理——推进地址、全核同步、Commit。</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_base.h</span><br>    <span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">PostProcEachTurn</span><span class="hljs-params">(AscendC::HcclHandle handleId, <span class="hljs-type">uint64_t</span> aOffset, <span class="hljs-type">uint64_t</span> cOffset)</span></span><br><span class="hljs-function">    </span>&#123;<br>        <span class="hljs-keyword">if</span> (addFlag_ &amp;&amp; addrs_-&gt;cGM != addrs_-&gt;addGM) &#123;<br>            <span class="hljs-built_in">Mc2SyncAll</span>&lt;coreType&gt;();<br>            <span class="hljs-built_in">Matmul_All_Reduce_Add_X3</span>&lt;yType&gt;(<br>                addrs_-&gt;cGM, addrs_-&gt;addGM, cOffset / <span class="hljs-keyword">sizeof</span>(yType), paramInTiling_-&gt;addX3UbCnt, tPipe_);<br>            addrs_-&gt;addGM += cOffset;<br>        &#125;<br><br>        addrs_-&gt;aGM += aOffset;<br>        addrs_-&gt;cGM += cOffset;<br><br>        <span class="hljs-built_in">Mc2SyncAll</span>&lt;coreType&gt;();<br>        <span class="hljs-keyword">if</span> (notifyFlag_) &#123;<br>            hccl_.<span class="hljs-built_in">Commit</span>(handleId);<br>        &#125;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p>如果带残差 x3（<code>addFlag_</code>），先同步再由 Vector 核把 x3 加到本轮输出上；然后把 x1 和输出的地址各推进一块（<code>aAddrOffset = M × Ka × sizeof(xType)</code>，<code>cAddrOffset = M × N × sizeof(yType)</code>，在 <code>Init</code> 里算好）；<strong><code>Mc2SyncAll</code> 确保所有参与计算的核都写完了本轮结果</strong>，最后由 <code>notifyFlag_</code> 为真的那个 Vector 核 <code>Commit</code>。<code>Mc2SyncAll</code> 在 <code>op_kernel/common.h</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/common.h</span><br><span class="hljs-keyword">template</span> &lt;Mc2CoreType type&gt;<br><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">Mc2SyncAll</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(type == Mc2CoreType::ON_CUBE_AND_VECTOR)</span> </span>&#123;<br>        <span class="hljs-built_in">SyncAll</span>&lt;<span class="hljs-literal">false</span>&gt;();<br>    &#125; <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> <span class="hljs-keyword">constexpr</span> (type == Mc2CoreType::ON_VECTOR) &#123;<br>        <span class="hljs-built_in">SyncAll</span>();<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_ALL&gt;();<br>        <span class="hljs-built_in">CrossCoreSetFlag</span>&lt;<span class="hljs-number">0x0</span>, PIPE_FIX&gt;(<span class="hljs-number">3</span>);<br>        <span class="hljs-built_in">WaitFlagDevLocal</span>(<span class="hljs-number">3</span>);<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>主路径走 <code>SyncAll&lt;false&gt;()</code>：同步当前 kernel 里所有的 Cube 核和 Vector 核。这就是通信域内除 HCCL 本身之外的<strong>本地同步点</strong>——每轮一次。</p>
+<p><strong>步骤 ④：收尾。</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_base.h</span><br>    <span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">HcclFinalize</span><span class="hljs-params">()</span></span><br><span class="hljs-function">    </span>&#123;<br>        <span class="hljs-keyword">if</span> (notifyFlag_) &#123;<br>            hccl_.<span class="hljs-built_in">Wait</span>(tileInfo_.hcclHandleId);<br>            <span class="hljs-keyword">if</span> (tailFlag_) &#123;<br>                hccl_.<span class="hljs-built_in">Wait</span>(tailInfo_.hcclHandleId);<br>            &#125;<br>        &#125;<br><br>        <span class="hljs-built_in">Mc2SyncAll</span>&lt;coreType&gt;();<br>        <span class="hljs-keyword">if</span> (notifyFlag_) &#123;<br>            hccl_.<span class="hljs-built_in">Finalize</span>();<br>        &#125;<br>    &#125;<br></code></pre></td></tr></table></figure>
+
+<p><code>Wait</code> 阻塞到所有已 Commit 的 AllReduce 真正完成，再做一次全核同步，<code>Finalize</code> 收尾。这也是整个算子在通信域内的全局同步点：任何一张卡没算完，其他卡的 AllReduce 都结束不了。</p>
+<p><strong>BF16 bias 的特殊处理。</strong> <code>Process()</code> 开头对 BF16 输入会先调 <code>PreProcForBiasOnVector()</code>：在 AIV 0 上用整块 UB 把 BF16 bias <code>Cast</code> 成 FP32（<code>CastBFtoFloatOnAiv0</code>），存到 workspace，再把 <code>biasGM</code> 指向它、<code>workspaceGM</code> 往后挪 <code>biasLen</code> 字节。这解释了 §3.4 里 <code>biasLen</code> 的来源。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单卡的执行"><a href="#4-4-用-§1-3-的-shape-走一遍单卡的执行" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单卡的执行"></a>4.4 用 §1.3 的 shape 走一遍单卡的执行</h3><p>以 4 轮 × 256 行、24 个 Cube 核、<code>MIX_AIC_1_2</code>（24 个 AIC + 48 个 AIV，共 24 个 block）为例，rank 0 上一次完整调用的过程：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>谁在做</th>
+<th>做什么</th>
+<th>数据量（本例）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Init</td>
+<td>全部 72 个核</td>
+<td><code>hccl_.Init</code>；<code>cGM</code> 指向窗口；AIV 0 登记 <code>AllReduce(cGM, output, cOffset, BF16, SUM, 4)</code></td>
+<td><code>cOffset = 256 × 4096 = 1,048,576</code> 个元素</td>
+</tr>
+<tr>
+<td>轮 0</td>
+<td>24 个 Cube 核</td>
+<td><code>mmOp.Init</code> + <code>Process</code>：算 x1 第 0–255 行 × x2</td>
+<td>读 x1 256 KB + x2 4 MB，写窗口 2 MB</td>
+</tr>
+<tr>
+<td>轮 0 后</td>
+<td>72 个核 → AIV 0</td>
+<td><code>SyncAll&lt;false&gt;()</code>，AIV 0 <code>Commit</code></td>
+<td>AICPU 开始 AllReduce 第 0 块（2 MB）</td>
+</tr>
+<tr>
+<td>轮 1</td>
+<td>24 个 Cube 核</td>
+<td><code>UpdateGlobalTensor</code>（aGM +256 KB，cGM +2 MB）+ <code>Process</code></td>
+<td>与第 0 块通信重叠</td>
+</tr>
+<tr>
+<td>轮 1 后</td>
+<td>同上</td>
+<td>同步 + Commit</td>
+<td>AICPU 处理第 1 块</td>
+</tr>
+<tr>
+<td>轮 2、轮 3</td>
+<td>同上</td>
+<td>同上</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>Finalize</td>
+<td>AIV 0 → 全部</td>
+<td><code>Wait(handle)</code>；<code>SyncAll&lt;false&gt;()</code>；<code>Finalize</code></td>
+<td>第 3 块通信无法再被计算覆盖</td>
+</tr>
+</tbody></table>
+<p>每轮 Cube 侧的搬入搬出：x1 读 <code>256 × 512 × 2 = 256 KB</code>，x2 每轮都要重新读一遍完整的 <code>512 × 4096 × 2 = 4 MB</code>（<code>UpdateGlobalTensor</code> 不改 <code>bGM</code>），输出写 2 MB。4 轮合计 x2 读 16 MB——这是”切轮次”带来的额外代价，实际有多少被 L2 缓存吸收<strong>待确认</strong>。同步次数：4 次轮末 <code>SyncAll</code> + 1 次收尾 &#x3D; 5 次，每次覆盖 72 个核。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p>MC2 主路径的 UB 使用和普通 MatMul 完全一样——由 <code>Mc2MatmulBaseKernel</code> 的 MatMul tiling（L1&#x2F;L0&#x2F;UB）决定，本文不展开；通信部分<strong>不占 UB</strong>。本例涉及的内存汇总：</p>
+<table>
+<thead>
+<tr>
+<th>内存区域</th>
+<th>大小（本例）</th>
+<th>来源</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MatMul 的 L1&#x2F;L0C&#x2F;UB</td>
+<td>由 <code>MultiCoreMatmulTiling::GetTiling</code> 决定（<code>SetBufferSpace(512 * 1024, -1, -1)</code>）</td>
+<td><code>DoMatmulTiling</code></td>
+<td>单轮 MatMul 的 A&#x2F;B&#x2F;C 分块</td>
+</tr>
+<tr>
+<td>HCCL 窗口（GM）</td>
+<td>8 MB（<code>sendOff × tileCnt</code>），上限 200 MB</td>
+<td><code>setUseBufferType</code>，<code>WINDOW_IN</code></td>
+<td>MatMul 输出直接落在这里，HCCL 从这里读</td>
+</tr>
+<tr>
+<td>workspace（GM）</td>
+<td><code>libApiWorkSpaceSize + 16 KB + 2 KB</code></td>
+<td><code>GetWorkspaceSize</code></td>
+<td>通信任务系统区、BF16→FP32 bias、软同步标志</td>
+</tr>
+</tbody></table>
+<p>注意 <code>WINDOW_IN</code> 模式下 output 张量只在最后由 HCCL 写一次，MatMul 从头到尾不碰它；这也意味着<strong>窗口大小决定了能否走零拷贝路径</strong>，超大 M 会退化为 <code>OUTPUT</code> 模式多一次 GM 搬运。</p>
+<h2 id="5-性能设计：通信-计算重叠"><a href="#5-性能设计：通信-计算重叠" class="headerlink" title="5. 性能设计：通信-计算重叠"></a>5. 性能设计：通信-计算重叠</h2><h3 id="5-1-为什么要融合"><a href="#5-1-为什么要融合" class="headerlink" title="5.1 为什么要融合"></a>5.1 为什么要融合</h3><p>不融合时，TP 行并行层的执行序列是：MatMul kernel 把 8 MB 局部结果写到 output → HCCL AllReduce kernel 从 output 读 8 MB、跨卡求和、再写 8 MB。计算和通信在同一个 stream 上<strong>串行</strong>，总时间 ≈ T_mm + T_comm，而且数据在 GM 上多走一个来回。融合后：</p>
+<ol>
+<li>MatMul 的输出<strong>直接写进通信窗口</strong>，省掉”输出 → 通信缓冲”的拷贝；</li>
+<li>MatMul 按 M 切成 turnNum 轮，<strong>每轮算完就 Commit</strong>，AICPU 上的 HCCL 立刻开始搬运这一轮，而 AI Core 同时在算下一轮；</li>
+<li>只有最后一轮的通信无法被覆盖，所以总时间 ≈ max(T_mm, T_comm) + 一轮的较短者，而不是两者之和。</li>
+</ol>
+<h3 id="5-2-时间线重叠示意"><a href="#5-2-时间线重叠示意" class="headerlink" title="5.2 时间线重叠示意"></a>5.2 时间线重叠示意</h3><p>以 4 轮为例（每格代表”算一块”或”通信一块”的时间，实际比例取决于硬件和 HCCL 算法，本图只表达先后与重叠关系）：</p>
+<table style="border-collapse:collapse;margin:10px 0;font-size:14px;text-align:center;">
+  <tr style="background:#f5f5f5;">
+    <th style="border:1px solid #ccc;padding:6px 10px;">处理器</th>
+    <th style="border:1px solid #ccc;padding:6px 10px;">t0</th>
+    <th style="border:1px solid #ccc;padding:6px 10px;">t1</th>
+    <th style="border:1px solid #ccc;padding:6px 10px;">t2</th>
+    <th style="border:1px solid #ccc;padding:6px 10px;">t3</th>
+    <th style="border:1px solid #ccc;padding:6px 10px;">t4</th>
+  </tr>
+  <tr>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#fafafa;">AI Core 计算</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#bbdefb;">MatMul 第 0 块<br>256 行 → 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#bbdefb;">MatMul 第 1 块<br>256 行 → 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#bbdefb;">MatMul 第 2 块<br>256 行 → 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#bbdefb;">MatMul 第 3 块<br>256 行 → 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#ffe0b2;">Wait 等待通信</td>
+  </tr>
+  <tr>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#fafafa;">AICPU + HCCL</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#eeeeee;color:#888;">空闲</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#c8e6c9;">AllReduce 第 0 块 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#c8e6c9;">AllReduce 第 1 块 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#c8e6c9;">AllReduce 第 2 块 2 MB</td>
+    <td style="border:1px solid #ccc;padding:6px 10px;background:#a5d6a7;">AllReduce 第 3 块 2 MB</td>
+  </tr>
+</table>
+
+<p>不融合的版本相当于把第一行四格填满后再把第二行四格接在后面——8 格串行；融合后是 5 格。轮数越多，尾部那一格相对越小，但每轮多一次 72 核的 <code>SyncAll</code> 和一次 4 MB 的 x2 重读，所以 tiling 用性能模型在两者之间取平衡，并把轮数上限钉在 16。</p>
+<p>同一张图用 mermaid 表达 Commit 的触发关系：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph &quot;AI Core 计算 Cube + Vector&quot;
+        C0[&quot;MatMul 第 0 块&quot;] --&gt; C1[&quot;MatMul 第 1 块&quot;] --&gt; C2[&quot;MatMul 第 2 块&quot;] --&gt; C3[&quot;MatMul 第 3 块&quot;] --&gt; CW[&quot;Wait 通信完成&quot;]
+    end
+    subgraph &quot;AICPU KFC + HCCL&quot;
+        S0[&quot;空闲&quot;] --&gt; R0[&quot;AllReduce 第 0 块 2 MB&quot;] --&gt; R1[&quot;AllReduce 第 1 块 2 MB&quot;] --&gt; R2[&quot;AllReduce 第 2 块 2 MB&quot;] --&gt; R3[&quot;AllReduce 第 3 块 2 MB&quot;]
+    end
+    C0 -. &quot;SyncAll 后 Commit&quot; .-&gt; R0
+    C1 -. &quot;SyncAll 后 Commit&quot; .-&gt; R1
+    C2 -. &quot;SyncAll 后 Commit&quot; .-&gt; R2
+    C3 -. &quot;SyncAll 后 Commit&quot; .-&gt; R3
+    R3 --&gt; CW
+</code></pre>
+
+<p>把这张图和 §4.3 的代码对照：每个”Commit”对应 <code>PostProcEachTurn</code> 末尾的 <code>hccl_.Commit(handleId)</code>，而两个 Commit 之间的 MatMul 就是下一轮的 <code>mmOp.Process()</code>；AI Core 从不在轮末等待通信，只在最后的 <code>HcclFinalize</code> 里 <code>Wait</code> 一次。</p>
+<h3 id="5-3-通信域内的同步点"><a href="#5-3-通信域内的同步点" class="headerlink" title="5.3 通信域内的同步点"></a>5.3 通信域内的同步点</h3><p>把一次调用里所有的同步列出来，调试 hang 问题时可以逐个排查：</p>
+<table>
+<thead>
+<tr>
+<th>同步点</th>
+<th>位置</th>
+<th>参与者</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SyncAll&lt;false&gt;()</code> × (turnNum + 1)</td>
+<td><code>PostProcEachTurn</code> 每轮一次，<code>HcclFinalize</code> 收尾一次</td>
+<td>本卡全部 Cube + Vector 核</td>
+<td>轮末保证本轮输出已全部写入窗口再 Commit；收尾让所有核一起退出</td>
+</tr>
+<tr>
+<td><code>hccl_.Wait(handle)</code></td>
+<td><code>HcclFinalize</code></td>
+<td>本卡 AIV 0 ↔ 本卡 AICPU</td>
+<td>等待本卡所有已 Commit 的通信完成</td>
+</tr>
+<tr>
+<td>HCCL AllReduce 本身</td>
+<td>AICPU 侧</td>
+<td>通信域内全部 rank</td>
+<td>隐式集合同步：慢的卡决定整体结束时间</td>
+</tr>
+</tbody></table>
+<p>前三个是<strong>卡内</strong>同步，最后一个是<strong>跨卡</strong>同步。任何一张卡的 tiling 结果不同（例如轮数不同）都会让 Commit 次数对不上，HCCL 就会挂住——这也是 README 要求”一个模型中的通算融合 MC2 算子仅支持相同通信域”的原因之一。</p>
+<h3 id="5-4-相关开关"><a href="#5-4-相关开关" class="headerlink" title="5.4 相关开关"></a>5.4 相关开关</h3><ul>
+<li><code>HCCL_DETERMINISTIC</code>：文档说明 A2 默认非确定性实现，设为 true 开启确定性；kernel 里 <code>context-&gt;config.determinism == 1</code> 时不再走 <code>WINDOW_IN</code> 零拷贝路径（<code>Init</code> 里的判断）。<code>HCCL_BUFFSIZE</code>：通信窗口大小（MB），默认 200，决定 <code>WINDOW_IN</code> 还是 <code>OUTPUT</code> 模式。</li>
+<li><code>debugMode</code>（<code>mc2tiling::Mc2TilingUtils::GetDebugMode()</code> 读取环境变量）：<code>MC2_DEBUG_ONLY_AICPU = 4</code> 表示只跑 AICPU 通信不跑计算，用于单独计时通信；<code>Mc2Msg.debugMode</code> 还定义了 1 只跑 Cube、2 只跑 Vector、8 KFC 等待通信结束、16 统计各阶段耗时等模式。</li>
+</ul>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：本文对计算时间与通信时间的比较只是定性判断。源码里的耗时模型（<code>matmulPerf_.MatmulTime</code> / <code>commPerf_.CommTime</code>，常量如 <code>ALLREDUCE_COMMTIME_FACTOR = 2.0517</code>、<code>cubeUtil_ = 0.8</code>）是经验拟合，真实的重叠比例请用 msprof 在目标硬件上测量。
+</div>
+
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><h3 id="6-1-aclnn-两段式接口"><a href="#6-1-aclnn-两段式接口" class="headerlink" title="6.1 aclnn 两段式接口"></a>6.1 aclnn 两段式接口</h3><p>第一段 <code>aclnnMatmulAllReduceGetWorkspaceSize(x1, x2, bias, group, reduceOp, commTurn, streamMode, output, &amp;workspaceSize, &amp;executor)</code>，第二段 <code>aclnnMatmulAllReduce(workspace, workspaceSize, executor, stream)</code>（见 <code>mc2/matmul_all_reduce/docs/aclnnMatmulAllReduce.md</code>）。相比普通算子多了 <code>group</code>（通信域名）、<code>reduceOp</code>（只支持 <code>&quot;sum&quot;</code>）、<code>commTurn</code>（只支持 0）、<code>streamMode</code>（只支持枚举值 1）。错误码方面，x1&#x2F;x2&#x2F;output 空指针返回 161001，dtype、<code>reduceOp</code>&#x2F;<code>streamMode</code>、shape 不合法返回 161002。</p>
+<h3 id="6-2-示例走读"><a href="#6-2-示例走读" class="headerlink" title="6.2 示例走读"></a>6.2 示例走读</h3><p><code>examples/test_aclnn_matmul_all_reduce.cpp</code> 和接口文档里的样例一致：<code>main</code> 里 <code>HcclCommInitAll(ndev, devices, comms)</code> 建立 <code>ndev = 2</code> 张卡的通信域，然后<strong>每个 rank 一个 <code>std::thread</code></strong>，各自 <code>aclrtSetDevice</code> &#x2F; <code>aclrtCreateContext</code> &#x2F; <code>aclrtCreateStream</code>，在线程里：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/matmul_all_reduce/docs/aclnnMatmulAllReduce.md（调用示例）</span><br>        <span class="hljs-type">char</span> hcom_name[<span class="hljs-number">128</span>];<br>        ret = <span class="hljs-built_in">HcclGetCommName</span>(args.hcclComm, hcom_name);           <span class="hljs-comment">// 通信域名 = group 属性</span><br>        <span class="hljs-comment">// ... 省略 tensor 创建 ...</span><br>        std::vector&lt;<span class="hljs-type">int64_t</span>&gt; x1Shape = &#123;<span class="hljs-number">32</span>, <span class="hljs-number">64</span>&#125;;<br>        std::vector&lt;<span class="hljs-type">int64_t</span>&gt; x2Shape = &#123;<span class="hljs-number">64</span>, <span class="hljs-number">128</span>&#125;;<br>        std::vector&lt;<span class="hljs-type">int64_t</span>&gt; biasShape = &#123;<span class="hljs-number">128</span>&#125;;<br>        std::vector&lt;<span class="hljs-type">int64_t</span>&gt; outShape = &#123;<span class="hljs-number">32</span>, <span class="hljs-number">128</span>&#125;;<br>        <span class="hljs-comment">// ... 省略 host→device 拷贝 ...</span><br>        <span class="hljs-type">int64_t</span> commTurn = <span class="hljs-number">0</span>;<br>        <span class="hljs-type">int64_t</span> streamMode = <span class="hljs-number">1</span>;<br>        ret = <span class="hljs-built_in">aclnnMatmulAllReduceGetWorkspaceSize</span>(x1, x2, bias, hcom_name, <span class="hljs-string">&quot;sum&quot;</span>, commTurn, streamMode,<br>                                                out, &amp;workspaceSize, &amp;executor);<br>        <span class="hljs-comment">// ... 省略 workspace 申请 ...</span><br>        ret = <span class="hljs-built_in">aclnnMatmulAllReduce</span>(workspaceAddr, workspaceSize, executor, args.stream);<br>        ret = <span class="hljs-built_in">aclrtSynchronizeStreamWithTimeout</span>(args.stream, <span class="hljs-number">10000</span>);<br></code></pre></td></tr></table></figure>
+
+<p>样例的 shape 是 <code>x1 [32, 64] × x2 [64, 128]</code>——这就是一个 2 卡的行并行小例子：每卡 K &#x3D; 64 是全局 K &#x3D; 128 的一半，局部输出 <code>[32, 128]</code>，AllReduce 后得到完整的 <code>X @ W</code>。</p>
+<h3 id="6-3-UT-的组织方式"><a href="#6-3-UT-的组织方式" class="headerlink" title="6.3 UT 的组织方式"></a>6.3 UT 的组织方式</h3><table>
+<thead>
+<tr>
+<th>目录</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tests/ut/op_host/test_matmul_all_reduce_{shape,dtype}_infershape.cpp</code> + <code>.csv</code></td>
+<td>shape &#x2F; dtype 推导的表驱动用例（dtype 含 INT8 → BF16&#x2F;FP16 的规则）</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_host/arch20/</code>、<code>arch32/</code>、<code>arch35/</code></td>
+<td>按架构组织的 tiling 用例</td>
+</tr>
+<tr>
+<td><code>tests/ut/op_kernel/test_matmul_all_reduce.cpp</code> + <code>matmul_all_reduce_data/</code></td>
+<td>kernel 用例与 golden 数据；<code>rac_server_stub.h</code> 是 AICPU 通信服务的桩，让 kernel 可以在无真实 HCCL 的环境下跑</td>
+</tr>
+</tbody></table>
+<p>和 RoPE 一样是”host 用例离线跑、kernel 用例配 golden”的组织方式，多出来的是通信服务的桩。</p>
+<h3 id="6-4-概述：all-gather-matmul——先聚合再算"><a href="#6-4-概述：all-gather-matmul——先聚合再算" class="headerlink" title="6.4 概述：all_gather_matmul——先聚合再算"></a>6.4 概述：<code>all_gather_matmul</code>——先聚合再算</h3><p>同目录的 <code>mc2/all_gather_matmul</code>（约 2.2k 行）是另一种融合方向。README 的公式：</p>
+<p>$$ y &#x3D; (\mathrm{AllGather}(x_1)) \cdot x_2 + b $$</p>
+<p>输入 <code>x1 (m, k)</code>、<code>x2 (k, n)</code>，输出 <code>(m × rank_size, n)</code>；属性多了 <code>rank_size</code>（通信域卡数）和 <code>is_gather_out</code>。A2 支持 2&#x2F;4&#x2F;8 卡（all mesh），A3 支持 2–32 卡（double ring）。</p>
+<p>两者的差别在 TP 场景里的位置：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>matmul_all_reduce</code></th>
+<th><code>all_gather_matmul</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>顺序</td>
+<td><strong>先算再聚合</strong>：本卡 MatMul → 对结果 AllReduce</td>
+<td><strong>先聚合再算</strong>：对 x1 AllGather → 用聚合后的完整 x1 做 MatMul</td>
+</tr>
+<tr>
+<td>对应的 TP 切分</td>
+<td>行并行（按 K 切）的输出侧</td>
+<td>输入按序列&#x2F;M 切开时的聚合侧，每卡随后要为所有 rank 的 token 算一遍</td>
+</tr>
+<tr>
+<td>通信的数据</td>
+<td>MatMul 的<strong>输出</strong>（本例 8 MB）</td>
+<td>MatMul 的<strong>输入</strong> x1（每卡 1 MB × 8 &#x3D; 8 MB 聚合后）</td>
+</tr>
+<tr>
+<td>重叠方式</td>
+<td>每轮算完 Commit，计算与下一轮通信重叠</td>
+<td>先算本卡分片 <code>MatmulKernelLocal()</code>，同时 AICPU 做 AllGather；之后逐片 <code>hccl_.Wait(handleId)</code> 再算远端分片（<code>all_gather_matmul_full_mesh.h</code>）</td>
+</tr>
+<tr>
+<td>通信域参数</td>
+<td><code>group</code></td>
+<td><code>group</code> + <code>rank_size</code></td>
+</tr>
+</tbody></table>
+<p><code>all_gather_matmul_full_mesh.h</code> 里的 <code>InnerProcess</code> 把这个顺序写得很清楚——本卡数据不等通信，远端数据到一片算一片：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// mc2/all_gather_matmul/op_kernel/all_gather_matmul_full_mesh.h</span><br>    <span class="hljs-keyword">if</span> ASCEND_IS_AIC &#123;<br>        <span class="hljs-keyword">auto</span> &amp;&amp;cfg = <span class="hljs-keyword">this</span>-&gt;tilingData_-&gt;param;<br>        <span class="hljs-comment">// 计算本卡数据</span><br>        <span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">MatmulKernelLocal</span>();<br><br>        <span class="hljs-comment">// 获取远端数据计算</span><br>        <span class="hljs-built_in">MatmulKernelGather</span>(<span class="hljs-keyword">this</span>-&gt;gatherGM_, <span class="hljs-keyword">this</span>-&gt;cGM_, <span class="hljs-keyword">this</span>-&gt;tilingData_-&gt;tileTiling, <span class="hljs-keyword">this</span>-&gt;tilingData_-&gt;tileL2Tiling,<br>            handleId_, cfg.tileCnt);<br></code></pre></td></tr></table></figure>
+
+<p><code>MatmulKernelGather</code> 内部的 <code>MatmulKernelCompute</code> 则是”逐片 <code>hccl_.Wait(handleId)</code>，到一片算一片”（同文件 <code>for (uint32_t i = 0; i &lt; tileCnt; i++) { hccl_.Wait(handleId); ... }</code>）。两者共享同一套 AICPU 通信框架（<code>Hccl&lt;HCCL_SERVER_TYPE_AICPU&gt;</code>、<code>Mc2Msg</code>、逐轮 Commit&#x2F;Wait），区别只在”通信的数据是输入还是输出”，以及由此决定的”先通信还是先计算”。</p>
+<h2 id="7-面试与工作中怎么讲这个算子"><a href="#7-面试与工作中怎么讲这个算子" class="headerlink" title="7. 面试与工作中怎么讲这个算子"></a>7. 面试与工作中怎么讲这个算子</h2><p><strong>Q1：TP 里的 Linear 层什么时候用 AllReduce，什么时候用 AllGather？<code>matmul_all_reduce</code> 对应哪种？</strong></p>
+<p>按 K 切（行并行）时每卡算出完整 <code>[m, n]</code> 的一部分和，需要 AllReduce 求和，对应 <code>matmul_all_reduce</code>（Megatron 的 row-parallel：MLP down-proj、attention out-proj）。按 N 切（列并行）时每卡得到输出的一段列，需要 AllGather 拼接；而当输入 token 也按卡切开时，列并行层之前要先把 x1 聚合起来，这就是 <code>all_gather_matmul</code>（先聚合再算）。接口文档只定义本卡的 <code>(m,k)</code>、<code>(k,n)</code>、<code>(m,n)</code>，切分是调用方的职责。</p>
+<p><strong>Q2：通信和计算是怎么重叠的？靠什么同步？</strong></p>
+<p>AI Core 只负责算：MatMul 按 M 切成 <code>tileCnt</code> 轮，每轮 <code>mmOp.Process()</code> 之后做一次 <code>SyncAll&lt;false&gt;()</code>（本卡全部 Cube + Vector 核），再由第 0 组的 Vector 核 <code>hccl_.Commit(handleId)</code> 通知 AICPU；AICPU 上的 HCCL 收到 Commit 就开始搬这一轮的数据，AI Core 则立即算下一轮。<code>AllReduce</code> 任务在 <code>Init</code> 里只登记一次（最后一个参数是 <code>tileCnt</code>），所有轮次结束后 <code>Wait</code> + <code>Finalize</code>。跨卡的同步由 HCCL 的 AllReduce 本身隐式完成。</p>
+<p><strong>Q3：为什么 MatMul 输出可以直接被 HCCL 读到？</strong></p>
+<p>tiling 的 <code>setUseBufferType()</code> 在总发送量不超过 HCCL 窗口（默认 200 MB，<code>HCCL_BUFFSIZE</code> 可调）时选 <code>MC2_BUFFER_TYPE_WINDOW_IN</code>；kernel 的 <code>Init</code> 把输出地址改成 <code>hccl_.GetWindowsInAddr(rankId())</code>，MatMul 的 C 矩阵直接写进窗口，省掉一次 GM 拷贝。超过窗口就退化为写 <code>OUTPUT</code>，多一次搬运；开确定性计算时也不走窗口。</p>
+<p><strong>Q4：轮数是怎么定的？越多越好吗？</strong></p>
+<p>不是。轮数由”公式化 tiling”用矩阵乘耗时模型和 AllReduce 耗时模型估算：计算不慢于通信就”短块后置”，否则”短块前置”；硬约束是最多 16 轮（<code>MAX_TILE_CNT</code>，受 ffts 队列限制）、块长 128 对齐（<code>BASE_BLOCK_M</code>）、最短块不小于对齐长度。每多一轮就多一次全核 <code>SyncAll</code>，而且 x2 每轮都要重新读一遍（本例 4 MB&#x2F;轮），所以要平衡。</p>
+<p><strong>Q5：调试时通信 hang 了，先看什么？</strong></p>
+<p>先确认所有 rank 的 tiling 结果一致（轮数、每轮字节数）——Commit 次数对不上 HCCL 就会挂；再看 <code>WINDOW_IN</code>&#x2F;<code>OUTPUT</code> 模式是否因窗口大小不同而分叉；必要时用 <code>debugMode</code>（只跑 AICPU &#x2F; 只跑 Cube &#x2F; 统计各阶段耗时）把计算和通信拆开单独计时。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/develop/aicore_develop_guide.md">算子开发指南</a></li>
+<li>本算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/mc2/matmul_all_reduce/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/mc2/matmul_all_reduce/docs/aclnnMatmulAllReduce.md">aclnnMatmulAllReduce 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/mc2/all_gather_matmul/README.md">all_gather_matmul README</a></li>
+<li>HCCL：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityHcclCppApi">《HCCL API (C)》</a>（<code>HcclGetCommName</code>、<code>HcclCommInitAll</code> 等接口的含义以官方文档为准，本文未展开）</li>
+<li>下一篇（第 11 篇）会讲如何用 msprof 看 <code>matmul_all_reduce</code> 的通信&#x2F;计算重叠：在 timeline 里找到 AI Core 的 MatMul 任务和 AICPU 的 HCCL 任务，对照本文 §5.2 检查第 i 轮 MatMul 是否真的与第 i−1 轮 AllReduce 在时间上重叠，以及 <code>SyncAll</code> 和最后一轮的 Wait 各占多少。</li>
+</ul>
+<!-- 事实核对记录：以下断言均在仓库 /home/z00802863/ops-transformer（分支 9.0.0，commit a138580d）中用 grep 回查确认
+1. 通信域参数与属性：`this->Attr("group").AttrType(REQUIRED).String();`、`this->Attr("reduce_op").AttrType(OPTIONAL).String("sum");`、`this->Attr("comm_turn").AttrType(OPTIONAL).Int(0);` —— mc2/matmul_all_reduce/op_host/matmul_all_reduce_def.cpp:454-458；`this->MC2().HcclGroup("group");` —— 同文件 :476、:687；接口签名 `aclnnMatmulAllReduceGetWorkspaceSize(... group, reduceOp, commTurn, streamMode ...)` —— mc2/matmul_all_reduce/docs/aclnnMatmulAllReduce.md:32-42。
+2. shape 约束：x1 维数 2–3、x2 维数 2、x1 不可转置、输出 (b,s,n)/(m,n) —— mc2/matmul_all_reduce/op_host/matmul_all_reduce_infershape.cpp:25-26（kMC2MinShapeSize=2, kMC2MaxShapeSize=3）、:65、:73、:80-82、:129-137；README "输入x1可为二维或者三维，其shape为(b, s, k)或者(m, k)" —— mc2/matmul_all_reduce/README.md:273-274。
+3. TilingData 结构：`struct alignas(8) MatmulAllReduce910TilingData{ Mc2Tiling::Mc2Msg msg; Mc2Tiling::RCSTiling param; Mc2MatmulV3TilingData tilematmulTiling; Mc2MatmulV3TilingData tailmatmulTiling; };` —— mc2/matmul_all_reduce/op_kernel/arch32/unquant_matmul_all_reduce_tiling_data.h:53-58；Mc2Msg 字段 sendOff/sendCnt/turnNum/reuseMode/commOrder/waitPolicy/rspPolicy/stepSize/useBufferType —— mc2/common/inc/kernel/mc2_tiling_struct.h:53-103。
+4. Tiling 关键公式：`args.sendOff = MutableTCubeTileTilingData().M * args_.orgNValue * args_.outputDtypeSize;`（:141）、`args.commOrder = 1; // 0先AiCPU后MM;  1为先MM后AICPU`（:131）、`args.turnNum = ... tileCnt + ... tailCnt;`（:155）—— mc2/matmul_all_reduce/op_host/op_tiling/matmul_all_reduce_tiling_base.cpp；窗口判定 `MC2_BUFFER_TYPE_WINDOW_IN` 与 200 MB 默认值 —— 同文件 :201-238。
+5. 切轮次约束：`constexpr uint64_t MAX_TILE_CNT = 16;`（注释"受限ffts队列大小，最多切16轮" :131）、`tileArgs.mAlignLen = mc2tiling::BASE_BLOCK_M;` —— mc2/common/inc/tiling/hccl_formulaic_tiling.h:38, 56, 131；`constexpr uint32_t BASE_BLOCK_M = 128;` —— mc2/common/inc/tiling/matmul_formulaic_tiling.h:37；计算/通信耗时比较 `if (totalMatmulTime >= totalTpTime) { tilingM_.cutRes.shortTileAtBack = true; }` —— mc2/matmul_all_reduce/op_host/op_tiling/all_reduce_formulaic_tiling.cpp:50-54。
+6. Kernel 侧 HCCL 调用：`Hccl<HCCL_SERVER_TYPE_AICPU> hccl_;`（:145）、`hccl_.AllReduce(addrs_->cGM, addrs_->outputGM, tileInfo_.cOffset, HCCL_DATA_TYPE, AscendC::HCCL_REDUCE_SUM, paramInTiling_->tileCnt);`（:76-78）、`addrs_->cGM = hccl_.GetWindowsInAddr(hccl_.GetRankId());`（:58）、`hccl_.Commit(handleId);`（:119）、`hccl_.Wait(tileInfo_.hcclHandleId);`（:126）、`hccl_.Finalize();`（:134）—— mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_base.h；逐轮循环 `mmOp.Process(); ... this->PostProcEachTurn(...)` —— mc2/matmul_all_reduce/op_kernel/arch32/matmul_all_reduce_910_general.h:78-93。
+7. 核类型与同步：`ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_1_2)` 配 FP_MM 非空分支 —— mc2/matmul_all_reduce/op_kernel/matmul_all_reduce_tiling_key.h:528-544；`Mc2SyncAll<ON_CUBE_AND_VECTOR>` → `SyncAll<false>();` —— mc2/matmul_all_reduce/op_kernel/common.h:334-346；`notifyFlag_ = (g_coreType == AscendC::AIV && GetBlockIdx() == 0);` —— matmul_all_reduce_base.h:43。
+8. workspace：`workspaces[0] = libApiWorkSpaceSize_ + biasLen + softSyncSize + mmOutInt32Len + gmcFloat;`、`softSyncSize = mc2tiling::AC_MAX_AIV * 32`、`biasLen = AlignUp(orgNValue, SHAPE_ALIGN_SIZE) * sizeof(float)` —— matmul_all_reduce_tiling_base.cpp:489-514；`AC_MAX_AIV = 64`、`SHAPE_ALIGN_SIZE = 256` —— mc2/common/inc/tiling/matmul_formulaic_tiling.h:26, 32。
+9. 卡数约束：`SUPPORT_RANK_SIZE_SET = {DAV_2002:{1,2,4}, DAV_2201:{1,2,4,8}, DAV_3510:{1,2,4,8,16,32,64}}` —— mc2/common/src/mc2_tiling_utils.cpp:231-237；README "支持1、2、4、8卡 / 1、2、4、8、16、32、64卡" —— mc2/matmul_all_reduce/README.md:292-293。
+10. all_gather_matmul：公式 `y=AllGather(x1)@x2+bias`（README :17）、`rank_size` 属性（:113-115）、输出 `(m*rank_size, n)`（:138）、A2 2/4/8 卡（:142）、A3 2–32 卡 double ring（:145）；kernel `MatmulKernelLocal();` 后 `MatmulKernelGather(...)`，逐片 `hccl_.Wait(handleId);` —— mc2/all_gather_matmul/op_kernel/all_gather_matmul_full_mesh.h:100-107, 140-143。11. mc2 算子数：`grep -c 'mc2/' docs/zh/op_list.md` = 22。
+待确认项：本例实际选用的轮数（取决于运行时耗时模型）；A2 的 Cube 核数（`GetCoreNumAic()` 运行时读取，文中 24 为示例值）；`libApiWorkSpaceSize_` 的具体数值；x2 多轮重读被 L2 吸收的比例；行并行场景下 bias 的 rank 级处理（源码未见，按公式推断）。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/HCCL/" class="print-no-link">#HCCL</a>
+      
+        <a href="/tags/AllReduce/" class="print-no-link">#AllReduce</a>
+      
+        <a href="/tags/%E5%BC%A0%E9%87%8F%E5%B9%B6%E8%A1%8C/" class="print-no-link">#张量并行</a>
+      
+        <a href="/tags/%E9%80%9A%E4%BF%A1%E8%AE%A1%E7%AE%97%E8%9E%8D%E5%90%88/" class="print-no-link">#通信计算融合</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-11-debug-prof-methodology/" title="ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-09-moe-quant-swiglu/" title="ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现">
+                        <span class="hidden-mobile">ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

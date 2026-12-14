@@ -1,0 +1,1718 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）的文档与源码整理。文中文件路径相对于仓库根目录。本篇的”虚拟实验”部分（§3–§4 的耗时分布、瓶颈判定）是按源码算法做的推演，不是上板实测；所有推演处均标注”推演”，所有工具名、环境变量、命令、文件路径均来自仓库文档。  0. 为什么需要一篇”方法论”（">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-11-debug-prof-methodology/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）的文档与源码整理。文中文件路径相对于仓库根目录。本篇的”虚拟实验”部分（§3–§4 的耗时分布、瓶颈判定）是按源码算法做的推演，不是上板实测；所有推演处均标注”推演”，所有工具名、环境变量、命令、文件路径均来自仓库文档。  0. 为什么需要一篇”方法论”（">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T07:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.117Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="msprof">
+<meta property="article:tag" content="ops-transformer">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="精度对齐">
+<meta property="article:tag" content="调试">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 15:30" pubdate>
+          2026年12月14日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          21k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          179 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）的文档与源码整理。文中文件路径相对于仓库根目录。<strong>本篇的”虚拟实验”部分（§3–§4 的耗时分布、瓶颈判定）是按源码算法做的推演，不是上板实测</strong>；所有推演处均标注”推演”，所有工具名、环境变量、命令、文件路径均来自仓库文档。</p>
+</blockquote>
+<h2 id="0-为什么需要一篇”方法论”（岗位视角）"><a href="#0-为什么需要一篇”方法论”（岗位视角）" class="headerlink" title="0. 为什么需要一篇”方法论”（岗位视角）"></a>0. 为什么需要一篇”方法论”（岗位视角）</h2><p>前十篇我们逐个拆了算子：RoPE 的 Tiling 契约、FFN 的 MatMul 分块、FlashAttention 的 online softmax、MoE 的路由与重排、通信-计算融合的重叠设计。但真到岗位上，读完代码只是起点——<strong>算子开发者的日常是”做实验”</strong>：构造一个输入，跑一遍，看结果对不对；不对就找到哪一步开始不对；对了再看够不够快；不够快就找到时间去哪了；改完再确认没把对的改错。这个循环走得好不好，取决于两件事：<strong>工具用得对不对</strong>，以及<strong>每一步该看什么指标、看到之后怎么判断</strong>。</p>
+<p>把 NPU 算子岗 JD 里常见的几个关键词映射到本文：</p>
+<table>
+<thead>
+<tr>
+<th>JD 关键词</th>
+<th>对应的技术点</th>
+<th>本文章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>熟悉 CANN 调试调优工具链</td>
+<td>plog、<code>aclGetRecentErrMsg</code>、<code>printf</code>、<code>DumpTensor</code>、msDebug、msprof、CANN Simulator</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>精度对齐 &#x2F; 精度问题定位</td>
+<td>golden 的来源、比对结果怎么读、误差形态 → 排查方向</td>
+<td>§2</td>
+</tr>
+<tr>
+<td>性能分析与优化</td>
+<td>msprof 输出字段、Simulator 流水泳道、访存&#x2F;计算&#x2F;同步瓶颈判定</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>Tiling 设计与调优</td>
+<td>用 <code>PrintTilingParams</code> 拿真值，核数 &#x2F; UB 分块 &#x2F; baseM·baseN·baseK 三个旋钮</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>回归验证意识</td>
+<td>改完 tiling 之后必须回跑什么</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>对 transformer 算子的整体理解</td>
+<td>11 篇算子的典型问题速查表</td>
+<td>§6</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>阅读提示</b>：本文只引用仓库文档 <code>docs/zh/debug/op_debug_prof.md</code>、<code>docs/zh/debug/cann_sim.md</code> 和源码中能找到的事实。文档没有写的 msprof 指标名，本文不会编造；凡是"应该看到什么"的描述都是基于源码算法的推演，上板时请以实际采集结果为准。
+</div>
+
+<h2 id="1-工具链全景：三件工具各管一段"><a href="#1-工具链全景：三件工具各管一段" class="headerlink" title="1. 工具链全景：三件工具各管一段"></a>1. 工具链全景：三件工具各管一段</h2><h3 id="1-1-一张表看清分工"><a href="#1-1-一张表看清分工" class="headerlink" title="1.1 一张表看清分工"></a>1.1 一张表看清分工</h3><p>算子出问题时，先要回答”该用哪个工具”。仓库文档给出的工具可以按”它回答什么问题”分成三层：</p>
+<div style="overflow-x:auto;margin:8px 0;">
+<table style="border-collapse:collapse;width:100%;font-size:14px;">
+<tr style="background:#e3f2fd;">
+<th style="border:1px solid #90caf9;padding:6px 10px;text-align:left;">工具</th>
+<th style="border:1px solid #90caf9;padding:6px 10px;text-align:left;">回答什么问题</th>
+<th style="border:1px solid #90caf9;padding:6px 10px;text-align:left;">典型入口</th>
+<th style="border:1px solid #90caf9;padding:6px 10px;text-align:left;">输出在哪</th>
+<th style="border:1px solid #90caf9;padding:6px 10px;text-align:left;">适用芯片 / 限制</th>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">plog + <code>ASCEND_SLOG_PRINT_TO_STDOUT</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">Host 侧（tiling、aclnn 封装）在哪一步失败、报了什么</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>export ASCEND_SLOG_PRINT_TO_STDOUT=1</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>$HOME/ascend/log/debug/plog/plog-pid_*.log</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">通用</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>aclGetRecentErrMsg()</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">aclnn 接口为什么返回错误</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">在 <code>GetWorkspaceSize</code> 返回非 0 后立刻调用</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">标准输出，形如 <code>AclNN_Parameter_Error(EZ1001)</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">通用</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>AscendC::PRINTF</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">kernel 里某个标量（block 长度、循环次数）是多少</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">源码中插入 <code>AscendC::PRINTF("... %llu\n", x)</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">运行日志</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">只支持 Scalar 类型</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>DumpTensor</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">UB 里某个 LocalTensor 的中间结果对不对</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>DumpTensor(zLocal, 0, 128);</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">dump 文件</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">通用；可附自定义信息（如行号）</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">msDebug</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">算子卡死、GM/UB 访问越界——需要单步跟</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">见 msDebug 工具文档</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">调试器界面</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">复杂场景使用</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>msprof op</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">上板时 kernel 跑了多久、用了几个核、Cube/Vector 指令占比多少</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>msprof op ./test_aclnn_add_example</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>OPPROF_*</code> 目录，含 <code>ArithmeticUtilization</code> 文件</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">Atlas A2 / A3 系列</td>
+</tr>
+<tr>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">CANN Simulator（<code>cannsim</code>）</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">没有芯片时，精度对不对、指令流水长什么样</td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>cannsim record ./app -s Ascend950 --gen-report</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;"><code>cannsim_*/cannsim.log</code>、<code>trace_core0.json</code></td>
+<td style="border:1px solid #bbdefb;padding:6px 10px;">仅 Ascend 950PR；单卡；仅 AI Core 计算类算子</td>
+</tr>
+</table>
+</div>
+
+<p>下面把几个关键点展开。</p>
+<h3 id="1-2-Host-侧：plog-与-aclGetRecentErrMsg"><a href="#1-2-Host-侧：plog-与-aclGetRecentErrMsg" class="headerlink" title="1.2 Host 侧：plog 与 aclGetRecentErrMsg"></a>1.2 Host 侧：plog 与 aclGetRecentErrMsg</h3><p>算子在 host 侧（tiling、形状推导、aclnn 封装）失败时，不会像 CPU 程序那样直接崩，而是返回错误码并把信息写进日志。文档给了两个入口：</p>
+<ul>
+<li><p><strong>plog</strong>：程序执行结束后，host 日志默认在 <code>$HOME/ascend/log/debug/plog/plog-pid_*.log</code>（文档正文写的是”$HOME&#x2F;ascendc&#x2F;log”下，与路径块中的 <code>ascend</code> 不一致，以实际环境为准）。开发时可以打屏：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs bash"><span class="hljs-built_in">export</span> ASCEND_SLOG_PRINT_TO_STDOUT=1   <span class="hljs-comment"># 1 开启打屏，0 关闭</span><br></code></pre></td></tr></table></figure>
+</li>
+<li><p><strong>aclGetRecentErrMsg</strong>：aclnn 两段式接口的第一段 <code>GetWorkspaceSize</code> 返回非 <code>ACL_SUCCESS</code> 时，紧接着调用 <code>printf(aclGetRecentErrMsg());</code> 就能拿到类似 <code>AclNN_Parameter_Error(EZ1001): Expected a proper Tensor but got null for argument ...</code> 的信息。</p>
+</li>
+</ul>
+<p>这两个入口是”第一现场”。很多”算子跑不起来”的问题（shape 不支持、dtype 不匹配、tiling 拒绝）在这一步就能定位，根本不用到 kernel 里去找。</p>
+<h3 id="1-3-Kernel-侧：printf-与-DumpTensor"><a href="#1-3-Kernel-侧：printf-与-DumpTensor" class="headerlink" title="1.3 Kernel 侧：printf 与 DumpTensor"></a>1.3 Kernel 侧：printf 与 DumpTensor</h3><p>进入 kernel 之后，文档给的两种手段是一对：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-comment">// printf：只打标量</span><br>blockLength_ = tilingData-&gt;totalLength / AscendC::<span class="hljs-built_in">GetBlockNum</span>();<br>AscendC::<span class="hljs-built_in">PRINTF</span>(<span class="hljs-string">&quot;Tiling blockLength is %llu\n&quot;</span>, blockLength_);<br><br><span class="hljs-comment">// DumpTensor：导出一个 LocalTensor 的内容，第二个参数是自定义附加信息（比如行号）</span><br>AscendC::LocalTensor&lt;T&gt; zLocal = outputQueueZ.<span class="hljs-built_in">DeQue</span>&lt;T&gt;();<br><span class="hljs-built_in">DumpTensor</span>(zLocal, <span class="hljs-number">0</span>, <span class="hljs-number">128</span>);<br>AscendC::<span class="hljs-built_in">DataCopy</span>(outputGMZ[progress * tileLength_], zLocal, tileLength_);<br></code></pre></td></tr></table></figure>
+
+<p><code>printf</code> 回答”这个核认为自己的参数是什么”，<code>DumpTensor</code> 回答”这一步算出来的数是什么”。前者用来验证 host → device 的 TilingData 契约有没有传错（第 01 篇 §3.4），后者用来验证某条向量指令的语义是否符合预期（§2.5 会用 RoPE 的手算例子演示）。</p>
+<p>对于<strong>算子卡死、GM&#x2F;UB 访问越界</strong>这类”打印不出来”的问题，文档指向 msDebug 单步调试。</p>
+<h3 id="1-4-CANN-Simulator：无设备做功能验证的原理和限制"><a href="#1-4-CANN-Simulator：无设备做功能验证的原理和限制" class="headerlink" title="1.4 CANN Simulator：无设备做功能验证的原理和限制"></a>1.4 CANN Simulator：无设备做功能验证的原理和限制</h3><p><code>docs/zh/debug/cann_sim.md</code> 对 CANN Simulator 的定义是”面向算子开发场景的 SoC 级芯片仿真工具”，核心价值在于<strong>与板上运行二进制兼容——同一个 kernel 可同时在仿真器和 AI 处理器上执行</strong>。这意味着不需要为仿真改代码，编好的可执行文件直接跑即可。它提供两件事：</p>
+<ul>
+<li><strong>精度仿真</strong>：输出 <strong>bit 级</strong>精度结果，协助完成算子的精度验证；</li>
+<li><strong>性能仿真</strong>：输出<strong>指令流水图</strong>，协助定位性能瓶颈。</li>
+</ul>
+<p>命令形式是 <code>cannsim record [options] user_app --user_options</code>，<code>-s/--soc_version</code> 必选，<code>-g/--gen-report</code> 可选（启用后仿真完成自动解析并生成报告）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs bash">cannsim record ./test_aclnn_add_example -s Ascend950 --gen-report<br></code></pre></td></tr></table></figure>
+
+<p>结果在 <code>cannsim_{timestamp}_${user_app}/</code> 目录，日志是 <code>cannsim.log</code>，流水文件是 <code>trace_core0.json</code>——在 Chrome 打开 <code>chrome://tracing</code> 拖进去即可，W&#x2F;S 放大缩小、A&#x2F;D 左右移动。</p>
+<p><strong>限制（同样来自文档，决定了它能替代什么、不能替代什么）</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>限制</th>
+<th>对本系列意味着什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>仅支持 Ascend 950PR，处于尝鲜版本</td>
+<td>A2&#x2F;A3（910B&#x2F;910_93）上的算子不能用它做功能验证，只能上板</td>
+</tr>
+<tr>
+<td>仅支持单卡，代码中只能设 0 卡</td>
+<td>多卡 EP &#x2F; TP 场景无法仿真</td>
+</tr>
+<tr>
+<td>仅支持 AI Core 计算类算子，<strong>不支持 MC2 和 HCCL 类型的算子</strong></td>
+<td>第 10 篇的通信-计算融合算子不能仿真，通信 hang 只能上板查</td>
+</tr>
+<tr>
+<td>推荐 16 核 CPU、32 GB 以上内存</td>
+<td>仿真速度远慢于真机，适合功能验证而非吞吐测试</td>
+</tr>
+<tr>
+<td>不支持 arm 环境</td>
+<td>开发机需是 x86</td>
+</tr>
+<tr>
+<td>本工具为开发工具，不建议在生产环境使用</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>还有一点容易混淆：RoPE 的 <code>tests/ut/op_kernel</code> 用的是 <code>ICPU_RUN_KF</code>（来自 <code>tikicpulib.h</code>）在 host 侧直接调用 kernel 函数，这与 CANN Simulator 不是一回事——前者是 UT 框架的 CPU 运行方式，后者是 SoC 级仿真并带流水图。</p>
+<h3 id="1-5-msprof-op：上板看搬运-计算-同步"><a href="#1-5-msprof-op：上板看搬运-计算-同步" class="headerlink" title="1.5 msprof op：上板看搬运 &#x2F; 计算 &#x2F; 同步"></a>1.5 msprof op：上板看搬运 &#x2F; 计算 &#x2F; 同步</h3><p>针对 Atlas A2&#x2F;A3 系列，<code>docs/zh/debug/op_debug_prof.md</code> 给出的采集方式是进入算子可执行文件所在目录执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs bash">msprof op ./test_aclnn_add_example<br></code></pre></td></tr></table></figure>
+
+<p>结果在 <code>OPPROF_*</code> 目录，命令结束时打印：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs text">Op Name: AddExample_a1532827238e1555db7b997c7bce2928_high_performance_1<br>Op Type: vector<br>Task Duration(us): 97.861954<br>Block Dim: 8<br>Mix Block Dim:<br>Device Id: 0<br>Pid: 2776181<br>Current Freq: 1800<br>Rated Freq: 1800<br></code></pre></td></tr></table></figure>
+
+<p>文档明确解释了两个字段：<strong>Task Duration 是当前算子 Kernel 耗时，Block Dim 是当前算子执行核数</strong>。更细的流水指标在 <code>OPPROF_*</code> 下的 <code>ArithmeticUtilization</code> 文件，文档对它的描述是”包含了当前各项流水的占比”，对应 msProf 文档中”cube 及 vector 类型指令耗时和占比”章节。</p>
+<p>此外还有一条<strong>仿真流水图</strong>路径，用于看算子内部的流水排布：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs bash"><span class="hljs-built_in">export</span> LD_LIBRARY_PATH=<span class="hljs-variable">$&#123;INSTALL_DIR&#125;</span>/tools/simulator/Ascendxxxyy/lib:<span class="hljs-variable">$LD_LIBRARY_PATH</span><br>msprof op simulator --output=<span class="hljs-variable">$PWD</span>/pipeline_auto --kernel-name <span class="hljs-string">&quot;AddExample&quot;</span> ./test_aclnn_add_example<br></code></pre></td></tr></table></figure>
+
+<p>产物 <code>OPPROF_*/simulator/visualize_data.bin</code> 用 MindStudio Insight 打开查看。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：本文能引用的 msprof 指标名只有文档写出的这几个——<code>Op Type</code>、<code>Task Duration(us)</code>、<code>Block Dim</code>，以及 <code>ArithmeticUtilization</code> 文件中"cube 及 vector 类型指令耗时和占比"。Simulator 流水图能引用的泳道名也只有 <code>VECTOR</code>、<code>SCALAR</code>、<code>Cube</code>、<code>MTE1</code>、<code>MTE2</code>、<code>MTE3</code>、<code>FIXP</code>、<code>FLOWCTRL</code>、<code>ICACHELOAD</code>。后面所有"看什么指标"的讨论都建立在这些名字之上。
+</div>
+
+<h2 id="2-方法论一：功能正确性怎么验"><a href="#2-方法论一：功能正确性怎么验" class="headerlink" title="2. 方法论一：功能正确性怎么验"></a>2. 方法论一：功能正确性怎么验</h2><h3 id="2-1-整体流程"><a href="#2-1-整体流程" class="headerlink" title="2.1 整体流程"></a>2.1 整体流程</h3><p>把 §1 的工具串成一条定位路径：</p>
+<pre><code class=" mermaid">flowchart TD
+    A[&quot;现象: 执行失败 / 精度异常 / 性能不达标&quot;] --&gt; B&#123;&quot;哪一类问题&quot;&#125;
+    B --&gt;|&quot;执行失败或返回错误码&quot;| C[&quot;aclGetRecentErrMsg 看错误信息&quot;]
+    C --&gt; D[&quot;plog 日志: 看算子在哪一步失败&quot;]
+    D --&gt;|&quot;tiling 阶段失败&quot;| E[&quot;看 OP_LOGE 与 OP_CHECK_IF 打出的原因&quot;]
+    D --&gt;|&quot;kernel 卡死或越界&quot;| F[&quot;msDebug 单步调试&quot;]
+    B --&gt;|&quot;精度异常&quot;| G[&quot;构造输入与 golden 并比对&quot;]
+    G --&gt; H&#123;&quot;误差形态&quot;&#125;
+    H --&gt;|&quot;全错&quot;| I[&quot;tilingMode 或 tilingKey 选错: 查 PrintTilingParams&quot;]
+    H --&gt;|&quot;局部错&quot;| J[&quot;DumpTensor 导出 UB 中间结果逐步比对&quot;]
+    H --&gt;|&quot;尾部错&quot;| K[&quot;检查 ubLast 尾块与 pad 长度&quot;]
+    H --&gt;|&quot;精度漂移&quot;| L[&quot;检查是否升 fp32 计算与 Cast 位置&quot;]
+    B --&gt;|&quot;性能不达标&quot;| M[&quot;msprof op 采集 Task Duration / Block Dim / ArithmeticUtilization&quot;]
+    M --&gt; N[&quot;cannsim 看指令流水泳道&quot;]
+    N --&gt; O[&quot;判定瓶颈类型: 访存 / 计算 / 同步&quot;]
+    O --&gt; P[&quot;调整 tiling 并回归&quot;]
+</code></pre>
+
+<p>下面按”精度”这条分支讲清楚每一步怎么做。</p>
+<h3 id="2-2-golden-从哪来：先看清仓库-UT-的真实做法"><a href="#2-2-golden-从哪来：先看清仓库-UT-的真实做法" class="headerlink" title="2.2 golden 从哪来：先看清仓库 UT 的真实做法"></a>2.2 golden 从哪来：先看清仓库 UT 的真实做法</h3><p>写这一节之前，我完整读了 RoPE 和 FlashAttentionScore 的 <code>tests/ut/</code>，结论可能和直觉相反：</p>
+<p><strong>RoPE 的 kernel UT（<code>posembedding/rotary_position_embedding/tests/ut/op_kernel/test_rotary_position_embedding.cpp</code>）不做数值比对。</strong> 它的流程是：用 <code>system()</code> 调 Python 生成输入数据 → <code>ReadFile</code> 读进 <code>GmAlloc</code> 的内存 → <code>ICPU_RUN_KF</code> 跑 kernel → <code>GmFree</code>。整个文件里没有任何 <code>Compare</code>、<code>EXPECT</code> 之类的断言。再看数据生成脚本 <code>rotary_position_embedding_data/gen_data.py</code>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">gen_data_and_golden</span>(<span class="hljs-params">a, b, c, d, dtype_q</span>):<br>    data_x = np.random.uniform(-<span class="hljs-number">2</span>, <span class="hljs-number">2</span>, [<span class="hljs-built_in">int</span>(a), <span class="hljs-built_in">int</span>(b), <span class="hljs-built_in">int</span>(c), <span class="hljs-built_in">int</span>(d)]).astype(dtype_q)<br>    data_cos = np.random.uniform(-<span class="hljs-number">3</span>, <span class="hljs-number">4</span>, [<span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-built_in">int</span>(c), <span class="hljs-built_in">int</span>(d)]).astype(dtype_q)<br>    data_sin = np.random.uniform(-<span class="hljs-number">4</span>, <span class="hljs-number">5</span>, [<span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-built_in">int</span>(c), <span class="hljs-built_in">int</span>(d)]).astype(dtype_q)<br>    data_x.tofile(<span class="hljs-string">&quot;./x.bin&quot;</span>)<br>    data_cos.tofile(<span class="hljs-string">&quot;./cos.bin&quot;</span>)<br>    data_sin.tofile(<span class="hljs-string">&quot;./sin.bin&quot;</span>)<br></code></pre></td></tr></table></figure>
+
+<p>函数名叫 <code>gen_data_and_golden</code>，但只写了三个输入，<strong>没有 golden 输出</strong>；<code>gen_data_torch.py</code> 同样只保存 x&#x2F;cos&#x2F;sin&#x2F;rotate 四个 <code>.pt</code>。所以这一层 UT 的实际作用是”kernel 在 CPU 侧能跑通、不越界、不卡死”的冒烟测试。</p>
+<p><strong>FlashAttentionScore 的 aclnn UT（<code>attention/flash_attention_score/tests/ut/op_api/test_aclnn_flash_attention_score.cpp</code>）只测 workspace 推导。</strong> 它用 <code>OP_API_UT</code> 框架构造 <code>TensorDesc</code>，整个用例唯一的断言是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">uint64_t</span> workspaceSize = <span class="hljs-number">0</span>;<br>aclnnStatus aclRet = ut.<span class="hljs-built_in">TestGetWorkspaceSize</span>(&amp;workspaceSize);<br><span class="hljs-built_in">EXPECT_EQ</span>(aclRet, ACL_SUCCESS);<br></code></pre></td></tr></table></figure>
+
+<p>也就是说，它验证的是”这组参数能通过 shape&#x2F;dtype 检查并算出 workspace 大小”，不验证算出来的注意力对不对。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：仓库的 <code>tests/ut/</code> 覆盖的是"能跑"和"参数合法"，<b>不等于精度验证</b>。做精度对齐时，必须自己准备 golden——用 NumPy / PyTorch 按 README 的公式算参考值，再用比对脚本和 NPU 输出逐元素比。文档里唯一写明的比对结果格式来自 Ascend C 单算子直调框架在 <code>cannsim.log</code> 里的输出：<code>['case_name', 'wrong_num', 'total_num', 'result', 'task_duration']</code>，例如 <code>[' case001', 0, 65536, 'Success']</code>——<b>wrong_num 为 0 才算通过</b>。
+</div>
+
+<h3 id="2-3-精度比对：文档有什么、没有什么"><a href="#2-3-精度比对：文档有什么、没有什么" class="headerlink" title="2.3 精度比对：文档有什么、没有什么"></a>2.3 精度比对：文档有什么、没有什么</h3><ul>
+<li><strong>有</strong>：CANN Simulator 的”bit 级精度结果”；直调框架比对表的 <code>wrong_num / total_num / result</code> 三个字段。</li>
+<li><strong>没有</strong>：仓库文档<strong>没有给出任何误差阈值</strong>（比如相对误差 1e-3 还是 1e-2），也没有写比对用的指标（最大绝对误差、相对误差、余弦相似度等）。</li>
+</ul>
+<p>所以本篇不编造阈值。实际项目中的阈值通常取决于 dtype 与算子类型，需要在项目的测试规范里确认——这是一个明确的”待确认”项。</p>
+<h3 id="2-4-常见误差形态-→-排查方向"><a href="#2-4-常见误差形态-→-排查方向" class="headerlink" title="2.4 常见误差形态 → 排查方向"></a>2.4 常见误差形态 → 排查方向</h3><p>下面这张表是<strong>经验推断</strong>（不是文档原文），但每一行的”排查方向”都指向 RoPE 源码里真实存在的字段，所以可以当作操作清单：</p>
+<table>
+<thead>
+<tr>
+<th>误差形态</th>
+<th>典型表现</th>
+<th>优先怀疑</th>
+<th>用什么确认</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>全错</td>
+<td>输出与 golden 完全无关，或大段为 0</td>
+<td>tiling 选错路径：<code>tilingMode</code> 识别成别的布局、<code>tilingKey</code> 对应的分支不是预期实现</td>
+<td>开 DEBUG 日志看 <code>PrintTilingParams</code> 打出的 <code>&gt;&gt;&gt; tilingKey:</code> &#x2F; <code>&gt;&gt;&gt; tilingMode:</code>（§4.1）</td>
+</tr>
+<tr>
+<td>局部错（按行&#x2F;按块）</td>
+<td>前 N 行对、后面错；或某些 (b, n) 对、另一些错</td>
+<td>核间切分：<code>formerCoreNum</code> &#x2F; <code>formerSLines</code> 与 <code>GetBlockIdx()</code> 的判定不一致；<code>xCoreOffset</code> 算错</td>
+<td><code>PRINTF</code> 打印本核的 <code>coreRelativeIdx</code> 与起点偏移，与 host 侧 tiling 日志对照</td>
+</tr>
+<tr>
+<td>尾部错</td>
+<td>只有最后几行错</td>
+<td>尾块 <code>ubLast</code> 行的长度：<code>ubLastDataLength</code>（真实长度）与 <code>ubLastPadDataLength</code>（pad 后长度）混用</td>
+<td><code>DumpTensor</code> 导出最后一个 UB 块，看 pad 区是否被当成数据算</td>
+</tr>
+<tr>
+<td>符号 &#x2F; 配对错</td>
+<td>RoPE 结果像”只旋转了一半”或符号反了</td>
+<td><code>isAligned</code> 分支走错，<code>halfDPadLength</code> 定位错；或 <code>mode</code> 属性与 cos&#x2F;sin 布局不匹配</td>
+<td>用 §2.5 的 D&#x3D;2 手算例子构造输入，<code>DumpTensor</code> 看 <code>SinCompute</code> 后的 sin</td>
+</tr>
+<tr>
+<td>精度漂移</td>
+<td>数值接近但末几位不同，fp16 更明显</td>
+<td>没有升 fp32 计算，或 <code>Cast</code> 的位置&#x2F;舍入模式不对</td>
+<td>对比 fp32 路径（<code>RotateHalf&lt;float&gt;</code>）与 fp16 路径（<code>RotateHalfBf16&lt;half, float&gt;</code>）的输出差</td>
+</tr>
+</tbody></table>
+<h3 id="2-5-DumpTensor-怎么用：拿第-01-篇的手算例子当-golden"><a href="#2-5-DumpTensor-怎么用：拿第-01-篇的手算例子当-golden" class="headerlink" title="2.5 DumpTensor 怎么用：拿第 01 篇的手算例子当 golden"></a>2.5 DumpTensor 怎么用：拿第 01 篇的手算例子当 golden</h3><p>最有效的 golden 是<strong>自己手算得出的小例子</strong>。第 01 篇 §2.2 算过：D&#x3D;2，cos&#x3D;0.8，sin&#x3D;0.6，x&#x3D;[1, 2]，half 模式下 y &#x3D; [−0.4, 2.2]。中间步骤是：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>代码位置（<code>op_kernel/rotate_half_base.h</code>）</th>
+<th>左半</th>
+<th>右半</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① <code>SinCompute</code>：sin_l ← −sin_l</td>
+<td><code>Muls(sin[...], sin[...], -1.0, ...)</code></td>
+<td>sin_l &#x3D; −0.6</td>
+<td>sin_r &#x3D; 0.6</td>
+</tr>
+<tr>
+<td>② <code>XNewCopy</code>：y ← swap(x)</td>
+<td>两次 <code>DataCopy</code></td>
+<td>y_l &#x3D; x_r &#x3D; 2</td>
+<td>y_r &#x3D; x_l &#x3D; 1</td>
+</tr>
+<tr>
+<td>③ <code>ComputeInner</code>：<code>Mul(y,y,sin)</code>、<code>Mul(x,x,cos)</code>、<code>Add(y,y,x)</code></td>
+<td>三条向量指令</td>
+<td>y_l &#x3D; 2×(−0.6) + 1×0.8 &#x3D; <strong>−0.4</strong></td>
+<td>y_r &#x3D; 1×0.6 + 2×0.8 &#x3D; <strong>2.2</strong></td>
+</tr>
+</tbody></table>
+<p>做法：把这三个值手工写进 <code>x.bin / cos.bin / sin.bin</code>（而不是用随机数），然后在 <code>SinCompute</code> 之后插一行 <code>DumpTensor(sinLocal, __LINE__, 8);</code>，在 <code>ComputeInner</code> 之后插一行 <code>DumpTensor(yLocal, __LINE__, 8);</code>。dump 出来的 sin 应该是 [−0.6, 0.6]，y 应该是 [−0.4, 2.2]。哪一行对不上，问题就在它前面那一步。<code>__LINE__</code> 作为第二个参数，正好用上文档说的”支持打印自定义附加信息，比如当前行号”。</p>
+<p>这个小例子验证的是<strong>语义</strong>；语义对了，再换成 §3 的大 shape 验证<strong>切分</strong>。</p>
+<h2 id="3-方法论二：性能分析怎么看"><a href="#3-方法论二：性能分析怎么看" class="headerlink" title="3. 方法论二：性能分析怎么看"></a>3. 方法论二：性能分析怎么看</h2><p>从这一节开始，全文用同一个 shape 做”虚拟实验”。再次强调：<strong>以下耗时分布是推演，不是实测</strong>。</p>
+<h3 id="3-1-实验设定：shape-与-tiling-推演"><a href="#3-1-实验设定：shape-与-tiling-推演" class="headerlink" title="3.1 实验设定：shape 与 tiling 推演"></a>3.1 实验设定：shape 与 tiling 推演</h3><p>沿用第 01 篇和系列总览里的 RoPE 例子，取 fp16、cos&#x2F;sin 在 B、N 维广播：</p>
+<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">B=1</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">N=32</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">S=1024 → 切给 C 个核</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">D=128 → 对齐，dPadLength=128</span>
+  <span style="background:#f3e5f5;padding:4px 8px;border-radius:4px;">dtype=fp16 → tilingKey 1012</span>
+  <span style="background:#e0f2f1;padding:4px 8px;border-radius:4px;">cos/sin = [1, 1, 1024, 128] → BNSD 广播</span>
+</div>
+
+<p>按 <code>posembedding/rotary_position_embedding/op_host/rope_rotate_half_tiling.cpp</code> 的算法逐项算：</p>
+<table>
+<thead>
+<tr>
+<th>tiling 项</th>
+<th>算法（源码）</th>
+<th>本例取值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tilingMode</code></td>
+<td>cos 的 B、N 维为 1 而 x 的为 1、32 → <code>TILING_MODE_BNSD</code>（第 326–330 行）</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>tilingDtype</code></td>
+<td>fp16 → <code>TILING_DTYPE_FP16</code></td>
+<td>2</td>
+</tr>
+<tr>
+<td><code>tilingKey</code></td>
+<td><code>1000 + tilingMode × 10 + tilingDtype</code>（第 111–114 行）</td>
+<td><strong>1012</strong></td>
+</tr>
+<tr>
+<td><code>isAligned</code> &#x2F; <code>dPadLength</code></td>
+<td>D&#x2F;2 &#x3D; 64 个 fp16 &#x3D; 128 B，是 32 B 的整数倍</td>
+<td>1 &#x2F; 128</td>
+</tr>
+<tr>
+<td><code>totalSLines</code></td>
+<td>BNSD 下 &#x3D; S（第 330 行）</td>
+<td>1024</td>
+</tr>
+<tr>
+<td><code>bnSize</code></td>
+<td><code>broadcastFirstDim × broadcastSecondDim</code> &#x3D; B × N</td>
+<td>32</td>
+</tr>
+<tr>
+<td><code>CheckBnsdBlockSkip</code></td>
+<td>对齐时判 <code>B×N &gt; 8×S</code>：32 &gt; 8192？否 → 不拦截（第 37、468 行）</td>
+<td>通过</td>
+</tr>
+<tr>
+<td><code>coreNum</code></td>
+<td><code>GetCoreNumAiv()</code>（第 483 行）</td>
+<td>记作 <strong>C</strong>；下表按 C&#x3D;32 演算（系列总览的示例值，实际以 §4.1 日志为准）</td>
+</tr>
+<tr>
+<td>核切分</td>
+<td>1024 &gt; C → <code>formerCoreNum = 1024 % C</code>，<code>formerSLines = ceil(1024/C)</code>，<code>tailSLines = floor(1024/C)</code>（第 193–203 行）</td>
+<td>C&#x3D;32：former 0 核 &#x2F; tail 32 核，每核 <strong>32 行</strong></td>
+</tr>
+<tr>
+<td><code>ubNum</code></td>
+<td>fp16：<code>DOUBLE_BUFFER × UB_NUM_BF16 = 2 × 12</code>（第 275 行）</td>
+<td>24 份</td>
+</tr>
+<tr>
+<td><code>splitUbSize</code></td>
+<td><code>(ubSize − 2 KB) / ubNum</code>，ubSize 按 910B 的 192 KB 计（第 276 行）</td>
+<td>(196608 − 2048) &#x2F; 24 &#x3D; <strong>8106 B</strong></td>
+</tr>
+<tr>
+<td><code>storeSLines</code></td>
+<td><code>splitUbSize / (2 B × 128)</code>（第 277 行）</td>
+<td>8106 &#x2F; 256 &#x3D; <strong>31 行</strong></td>
+</tr>
+<tr>
+<td><code>ubLoop</code> &#x2F; <code>ubLast</code></td>
+<td><code>32 / 31</code>、<code>32 % 31</code>（第 228–232 行）</td>
+<td><strong>1 个整块 + 1 个 1 行的尾块</strong></td>
+</tr>
+</tbody></table>
+<p>把 C&#x3D;32 这一列摊开，每个核的工作是：</p>
+<table>
+<thead>
+<tr>
+<th>每核（32 行 S）</th>
+<th>数值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>x 数据量 <code>tailXDataLength</code></td>
+<td>32 × (32 × 128) &#x3D; 131,072 elem &#x3D; 262,144 B</td>
+</tr>
+<tr>
+<td>cos&#x2F;sin 数据量 <code>tailRDataLength</code></td>
+<td>32 × 128 &#x3D; 4,096 elem &#x3D; 8,192 B（各一份）</td>
+</tr>
+<tr>
+<td>UB 整块（31 行）</td>
+<td>搬入 cos 7,936 B + sin 7,936 B，然后对 32 个 (b,n) 各搬入 x 7,936 B、搬出 y 7,936 B</td>
+</tr>
+<tr>
+<td>UB 尾块（1 行）</td>
+<td>cos 256 B + sin 256 B，32 组 x&#x2F;y 各 256 B</td>
+</tr>
+</tbody></table>
+<h3 id="3-2-理论搬运量与计算量（推演）"><a href="#3-2-理论搬运量与计算量（推演）" class="headerlink" title="3.2 理论搬运量与计算量（推演）"></a>3.2 理论搬运量与计算量（推演）</h3><p><strong>搬运量</strong>。<code>SingleStepProcess</code> 的结构是”cos&#x2F;sin 搬一次 → 对每个 (b,n) 搬 x、算、搬出 y”（第 01 篇 §4.3），所以 cos&#x2F;sin 每个 S 行只从 GM 读一次，被 B×N&#x3D;32 复用：</p>
+<table>
+<thead>
+<tr>
+<th>方向</th>
+<th>组成</th>
+<th>字节数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>GM → UB</td>
+<td>cos 262,144 + sin 262,144 + x 8,388,608</td>
+<td><strong>8,912,896 B ≈ 8.5 MiB</strong></td>
+</tr>
+<tr>
+<td>UB → GM</td>
+<td>y 8,388,608</td>
+<td><strong>8,388,608 B &#x3D; 8 MiB</strong></td>
+</tr>
+<tr>
+<td>合计</td>
+<td></td>
+<td><strong>17,301,504 B ≈ 16.5 MiB</strong></td>
+</tr>
+</tbody></table>
+<p>这正好等于”每个输入字节读一次、每个输出字节写一次”的最小必要流量。它是一个很好的基线：<strong>如果实测搬运量明显大于 16.5 MiB，说明有数据被重复搬了。</strong> 最典型的错误是 cos&#x2F;sin 没有在 UB 里跨 (b,n) 复用而是每组重读——那样 cos&#x2F;sin 流量会乘 32，总流量变成 8.5 + 31 × 0.5 + 8 ≈ 32 MiB，接近两倍。</p>
+<p><strong>计算量</strong>。fp16 走的是 <code>RotateHalfBf16&lt;half, float&gt;</code>（升 fp32 计算）。对 x 的每个元素：<code>Cast</code> 入 fp32、<code>Mul(x, cos)</code>、<code>Mul(xNew, sin)</code>、<code>Add</code>、<code>Cast</code> 回 fp16，共 5 个向量元素操作；另有一次 UB 内的 <code>XNewCopy</code>（swap）。cos&#x2F;sin 的预处理（两次 <code>Cast</code> 加一次对前半的 <code>Muls</code>）每个 S 行只做一次：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>算式</th>
+<th>元素操作数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>x 主路径</td>
+<td>4,194,304 × 5</td>
+<td>≈ 21.0 M</td>
+</tr>
+<tr>
+<td>cos&#x2F;sin 预处理</td>
+<td>131,072 × 2 + 65,536</td>
+<td>≈ 0.33 M（占 1.5%）</td>
+</tr>
+<tr>
+<td>UB 内 swap 拷贝</td>
+<td>4,194,304 × 1</td>
+<td>≈ 4.2 M</td>
+</tr>
+<tr>
+<td><strong>算术强度</strong></td>
+<td>21.3 M 元素操作 &#x2F; 17.3 MB</td>
+<td><strong>≈ 1.2 元素操作 &#x2F; 字节</strong></td>
+</tr>
+</tbody></table>
+<p>每搬 4 字节的 x（2 B 读 + 2 B 写）只对应 5 个向量元素操作——这是一个<strong>典型的访存密集型 kernel</strong>。第 01 篇把”负号挪到 sin 上”称为把代价从循环内移到循环外，从算术强度看，它省下的那次 <code>Muls</code> 占比不到 2%，真正的瓶颈从来不在向量指令数上。</p>
+<h3 id="3-3-msprof-Simulator-里应该看到什么（推演）"><a href="#3-3-msprof-Simulator-里应该看到什么（推演）" class="headerlink" title="3.3 msprof &#x2F; Simulator 里应该看到什么（推演）"></a>3.3 msprof &#x2F; Simulator 里应该看到什么（推演）</h3><p>有了基线，就可以对 msprof 的输出形成预期：</p>
+<table>
+<thead>
+<tr>
+<th>msprof 字段（文档列出）</th>
+<th>预期值 &#x2F; 预期形态（推演）</th>
+<th>偏离时先查什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Op Type</code></td>
+<td><code>vector</code>（kernel 声明为 <code>KERNEL_TYPE_MIX_AIV_1_0</code>，纯向量核）</td>
+<td>若不是 vector，说明走了 rotate_matrix（Cube）路径，检查 <code>rotate</code> 可选输入是否误传</td>
+</tr>
+<tr>
+<td><code>Block Dim</code></td>
+<td>&#x3D; C（tiling 日志里的 <code>&gt;&gt;&gt; coreNum:</code>）</td>
+<td>小于预期 → <code>totalS &lt;= coreNum</code> 分支被触发（S 太小）或平台核数读错</td>
+</tr>
+<tr>
+<td><code>Task Duration(us)</code></td>
+<td>与每核约 540 KB 的搬运量（278,528 B 入 + 262,144 B 出）成比例</td>
+<td>明显偏大 → 见 §3.4</td>
+</tr>
+<tr>
+<td><code>ArithmeticUtilization</code></td>
+<td>vector 指令占比低，Cube 为 0</td>
+<td>vector 占比很高 → 多余的 <code>Cast</code>&#x2F;<code>Muls</code>，或算术强度判断有误</td>
+</tr>
+</tbody></table>
+<p>Simulator 的流水图（<code>trace_core*.json</code>）按文档表 2 的泳道语义，预期形态是：</p>
+<table>
+<thead>
+<tr>
+<th>泳道</th>
+<th>文档定义</th>
+<th>预期形态（推演）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MTE2</code></td>
+<td><code>{DDR/GM, L2} → {L1, L0A/B, UBUF}</code></td>
+<td>最长的泳道之一（8.5 MiB 入流量），且与 <code>MTE3</code> 大部分重叠（双缓冲）</td>
+</tr>
+<tr>
+<td><code>MTE3</code></td>
+<td><code>UBUF → {DDR/GM, L2, L1}</code></td>
+<td>第二长（8 MiB 出流量）</td>
+</tr>
+<tr>
+<td><code>VECTOR</code></td>
+<td>向量运算单元</td>
+<td>短，夹在 MTE 之间，有等待间隙</td>
+</tr>
+<tr>
+<td><code>Cube</code></td>
+<td>矩阵乘运算单元</td>
+<td>空闲</td>
+</tr>
+<tr>
+<td><code>ICACHELOAD</code></td>
+<td>查看未命中的 ICache</td>
+<td>少量</td>
+</tr>
+<tr>
+<td><code>FLOWCTRL</code></td>
+<td>控制流指令</td>
+<td>均匀、稀疏；密集则说明 <code>bnLoop</code> 内条件分支过多</td>
+</tr>
+</tbody></table>
+<p>注意一个前提：<code>cannsim</code> 只支持 Ascend 950PR，而 950 上 RoPE 走的是独立的 <code>arch35</code> &#x2F; regbase tiling 类，数值与上表不同；但<strong>泳道的语义和”哪条泳道长意味着什么”的判断方法是通用的</strong>。A2&#x2F;A3 上只能用 <code>msprof op</code> 的汇总指标 + <code>msprof op simulator</code> 的流水图。</p>
+<h3 id="3-4-从指标到瓶颈类型：一棵决策树"><a href="#3-4-从指标到瓶颈类型：一棵决策树" class="headerlink" title="3.4 从指标到瓶颈类型：一棵决策树"></a>3.4 从指标到瓶颈类型：一棵决策树</h3><pre><code class=" mermaid">flowchart TD
+    S[&quot;msprof op 汇总 或 Simulator 流水图&quot;] --&gt; T&#123;&quot;哪条泳道 / 哪类指令占主导&quot;&#125;
+    T --&gt;|&quot;MTE2 / MTE3 搬运泳道占主导&quot;| M[&quot;访存瓶颈&quot;]
+    T --&gt;|&quot;VECTOR / Cube 计算泳道占主导&quot;| V[&quot;计算瓶颈&quot;]
+    T --&gt;|&quot;各泳道都短 但大量空隙&quot;| G[&quot;同步或控制流瓶颈&quot;]
+    M --&gt; M1[&quot;核对 Block Dim 是否等于预期核数&quot;]
+    M1 --&gt;|&quot;核数偏少&quot;| M2[&quot;coreNum 被总行数限制 或 平台核数读取异常&quot;]
+    M1 --&gt;|&quot;核数正常&quot;| M3[&quot;核对搬运量是否接近理论值&quot;]
+    M3 --&gt;|&quot;搬运量约为理论值 2 倍&quot;| M4[&quot;cos/sin 未在 UB 复用 逐 bn 重读&quot;]
+    M3 --&gt;|&quot;搬运量正常&quot;| M5[&quot;加大 UB 分块 减少循环与尾块开销&quot;]
+    V --&gt; V1[&quot;看 ArithmeticUtilization 中 cube 与 vector 占比&quot;]
+    V1 --&gt;|&quot;vector 高&quot;| V2[&quot;减少 Cast / Muls 等多余向量指令&quot;]
+    V1 --&gt;|&quot;cube 高&quot;| V3[&quot;调整 baseM baseN baseK&quot;]
+    G --&gt; G1[&quot;看 ICACHELOAD 未命中 与 FLOWCTRL 密度&quot;]
+    G1 --&gt;|&quot;ICACHE 未命中多&quot;| G2[&quot;kernel 分支过多 拆分实现&quot;]
+    G1 --&gt;|&quot;FLOWCTRL 密集&quot;| G3[&quot;减少循环内条件分支与核间同步&quot;]
+</code></pre>
+
+<p>把它整理成对照表：</p>
+<div style="overflow-x:auto;margin:8px 0;">
+<table style="border-collapse:collapse;width:100%;font-size:14px;">
+<tr style="background:#e8f5e9;">
+<th style="border:1px solid #a5d6a7;padding:6px 10px;text-align:left;">观察到的现象</th>
+<th style="border:1px solid #a5d6a7;padding:6px 10px;text-align:left;">瓶颈类型</th>
+<th style="border:1px solid #a5d6a7;padding:6px 10px;text-align:left;">下一步看什么</th>
+<th style="border:1px solid #a5d6a7;padding:6px 10px;text-align:left;">对应的 tiling 旋钮</th>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;"><code>Block Dim</code> 小于预期</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">并行度不足</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">tiling 日志的 <code>coreNum</code>、<code>totalSLines</code>；是否触发了 <code>totalS &lt;= coreNum</code> 分支</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">切分维度（把 B×N 也切到核）</td>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">MTE2 泳道长，且搬运量 ≈ 理论值 2 倍</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">访存瓶颈（冗余搬运）</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">哪些输入被反复搬入；是否每个 (b,n) 都重读 cos/sin</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">复用策略（循环外预处理）</td>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">MTE2 / MTE3 长但搬运量正常</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">访存瓶颈（固有）</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">循环次数与尾块占比；双缓冲是否真正重叠</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;"><code>storeSLines</code>（UB 分块）、缓冲份数</td>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">VECTOR 泳道长，vector 占比高</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">计算瓶颈（向量）</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;"><code>Cast</code> 次数、repeat 循环是否按 255 行切得合理</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">减少指令数（数学等价变换）</td>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">Cube 占比高</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">计算瓶颈（矩阵乘）</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">MatMul 的 M/N/K 与分块；L1 / L0 占用</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;"><code>baseM</code> / <code>baseN</code> / <code>baseK</code></td>
+</tr>
+<tr>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">各泳道都短、空隙多，<code>ICACHELOAD</code> 未命中多</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">指令 / 控制流瓶颈</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">kernel 体积；<code>FLOWCTRL</code> 密度</td>
+<td style="border:1px solid #c8e6c9;padding:6px 10px;">拆分 tiling key 实现，减少分支</td>
+</tr>
+</table>
+</div>
+
+<h3 id="3-5-实测偏差大，说明什么"><a href="#3-5-实测偏差大，说明什么" class="headerlink" title="3.5 实测偏差大，说明什么"></a>3.5 实测偏差大，说明什么</h3><p>把 §3.2 的基线当尺子，”偏差”可以分成三种：</p>
+<ol>
+<li><strong><code>Task Duration</code> 比预期高很多，但 <code>Block Dim</code> 正常、搬运量正常。</strong> 推演中的每核有 1 个 1 行的尾块——这次迭代搬 256 B 却要付一次队列同步和 <code>FreeTensor</code> 的代价，效率是整块的 1&#x2F;31。尾块占比越高，这类”固定开销”越明显。对策在 §4.3。</li>
+<li><strong>搬运量比 16.5 MiB 大。</strong> 一定有数据被重复搬。RoPE 里最可能的是 cos&#x2F;sin；更复杂的算子里还可能是 workspace 的中间结果来回倒。</li>
+<li><strong><code>Block Dim</code> 比 tiling 日志的 <code>coreNum</code> 小，或 <code>Task Duration</code> 随 shape 几乎不随核数变化。</strong> 说明多核没有真正并行起来——要么切分维度选错（所有核挤在同一段数据上），要么核间有隐式同步。</li>
+</ol>
+<h2 id="4-方法论三：tiling-怎么调"><a href="#4-方法论三：tiling-怎么调" class="headerlink" title="4. 方法论三：tiling 怎么调"></a>4. 方法论三：tiling 怎么调</h2><h3 id="4-1-先拿到-tiling-的”真值”：PrintTilingParams-与-OP-LOGD"><a href="#4-1-先拿到-tiling-的”真值”：PrintTilingParams-与-OP-LOGD" class="headerlink" title="4.1 先拿到 tiling 的”真值”：PrintTilingParams 与 OP_LOGD"></a>4.1 先拿到 tiling 的”真值”：PrintTilingParams 与 OP_LOGD</h3><p>调 tiling 的第一步不是改代码，而是<strong>把 host 实际算出来的 tiling 打出来</strong>。ops-transformer 的做法是在 tiling 类里写一个 <code>PrintTilingParams()</code>，用 <code>OP_LOGD</code> 逐字段打印。RoPE half 模式的版本（<code>rope_rotate_half_tiling.cpp</code> 第 144–185 行）按”公共字段 → former 核 → tail 核”三组组织：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">RotateHalfTiling::PrintTilingParams</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">auto</span> nodeName = context-&gt;<span class="hljs-built_in">GetNodeName</span>();<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt; Start to print RotateHalf tiling data &lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&quot;</span>);<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; tilingKey:           %ld&quot;</span>, tilingKey);<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; coreNum:             %ld&quot;</span>, coreNum);<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; tilingMode:          %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_tilingMode</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; tilingDtype:         %ld&quot;</span>, tilingDtype);<br>    <span class="hljs-comment">// ... gmLength / broadcastFirstDim / broadcastSecondDim / dLength / halfDPadLength / isAligned ...</span><br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; totalSLines:         %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_totalSLines</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; storeSLines:         %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_storeSLines</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; storePadDataLength:  %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_storePadDataLength</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;       former core tiling data      &lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&quot;</span>);<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; formerCoreNum:             %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_formerCoreNum</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; formerSLines:              %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_formerSLines</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; formerUbLoop:              %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_formerUbLoop</span>());<br>    <span class="hljs-built_in">OP_LOGD</span>(nodeName, <span class="hljs-string">&quot;&gt;&gt;&gt; formerUbLast:              %ld&quot;</span>, tilingData_.<span class="hljs-built_in">get_formerUbLast</span>());<br>    <span class="hljs-comment">// ... tail 核同样一组 ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>它在 <code>DoRotateHalfTiling()</code> 的末尾、<code>SetTilingKey</code> 之前被调用（第 561 行），所以每次 tiling 都会打印。interleave 模式（<code>rope_interleaved_tiling.cpp</code> 第 74–93 行）用的是另一种风格——不封装函数，直接在 <code>DoOpTiling</code> 里逐行 <code>OP_LOGD</code>，最后再打一行 <code>[tilingKey]: %ld</code>。两种风格都可以，关键是<strong>字段名和 <code>TilingData</code> 的字段一一对应</strong>，便于和 device 侧 <code>GET_TILING_DATA</code> 解出来的值对照。</p>
+<p>对走 Cube 的路径，日志里还会出现 MatMul 的分块参数（<code>rope_rotate_matrix_tiling.cpp</code> 第 421–426 行）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs cpp">mm_.<span class="hljs-built_in">SetFixSplit</span>(baseM, baseN, baseK);<br><span class="hljs-keyword">if</span> (mm_.<span class="hljs-built_in">GetTiling</span>(tilingData_.matmulTiling) == <span class="hljs-number">-1</span>) &#123;<br>    <span class="hljs-built_in">OP_LOGE</span>(context-&gt;<span class="hljs-built_in">GetNodeName</span>(), <span class="hljs-string">&quot;RotaryPositionEmbedding Get Tiling Failed!&quot;</span>);<br>    <span class="hljs-keyword">return</span> ge::GRAPH_FAILED;<br>&#125;<br><span class="hljs-built_in">OP_LOGD</span>(context-&gt;<span class="hljs-built_in">GetNodeName</span>(), <span class="hljs-string">&quot;ROPE_tiling: baseM is %d, baseK is %d, baseN is %d.&quot;</span>, baseM, baseK, baseN);<br></code></pre></td></tr></table></figure>
+
+<p>这一行就是 §3.4 里”调整 baseM &#x2F; baseN &#x2F; baseK”的入手点：先看日志里当前是多大，再结合 <code>ArithmeticUtilization</code> 中 Cube 的占比决定往哪个方向调。</p>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：<code>OP_LOGD</code> 是 DEBUG 级别日志。仓库文档只给出了打屏开关 <code>ASCEND_SLOG_PRINT_TO_STDOUT</code> 和 plog 路径，<b>没有说明 DEBUG 级别默认是否落盘、以及如何调整日志级别</b>。如果在 plog 里找不到 <code>&gt;&gt;&gt; coreNum:</code>，应先确认日志级别配置（具体环境变量待查阅《环境变量参考》）。
+</div>
+
+<h3 id="4-2-三个旋钮"><a href="#4-2-三个旋钮" class="headerlink" title="4.2 三个旋钮"></a>4.2 三个旋钮</h3><table>
+<thead>
+<tr>
+<th>旋钮</th>
+<th>在 RoPE 中的字段</th>
+<th>影响</th>
+<th>调整依据（来自 §3.4 的哪一行）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>核数 &#x2F; 切分维度</strong></td>
+<td><code>coreNum</code>、<code>totalSLines</code>、<code>broadcastFirstDim/SecondDim</code></td>
+<td>并行度；每核分到多少行</td>
+<td><code>Block Dim</code> 小于预期</td>
+</tr>
+<tr>
+<td><strong>UB 分块</strong></td>
+<td><code>ubNum</code>（份数）、<code>storeSLines</code>、<code>ubLoop</code> &#x2F; <code>ubLast</code></td>
+<td>每次搬多少、循环几次、尾块多大</td>
+<td>MTE 泳道长但搬运量正常；尾块占比高</td>
+</tr>
+<tr>
+<td><strong>Cube 分块</strong>（仅 MatMul 类路径）</td>
+<td><code>baseM</code> &#x2F; <code>baseN</code> &#x2F; <code>baseK</code></td>
+<td>Cube 利用率、L1 &#x2F; L0 占用</td>
+<td>Cube 占比高</td>
+</tr>
+</tbody></table>
+<h3 id="4-3-用示例算一遍”如果调-storeSLines”"><a href="#4-3-用示例算一遍”如果调-storeSLines”" class="headerlink" title="4.3 用示例算一遍”如果调 storeSLines”"></a>4.3 用示例算一遍”如果调 storeSLines”</h3><p>§3.1 算出每核 32 行、<code>storeSLines</code> &#x3D; 31，于是 <code>ubLoop = 1</code>、<code>ubLast = 1</code>。如果想消除那个 1 行的尾块，有两条路：</p>
+<p><strong>路 A：让 <code>storeSLines</code> 恰好整除每核行数（32）。</strong> <code>storeSLines = floor(splitUbSize / 256)</code>，要得到 32 需要 <code>splitUbSize ≥ 32 × 256 = 8192 B</code>，即 <code>ubNum ≤ floor(194560 / 8192) = 23</code>。当前是 24 份（2 × 12），意味着要把 fp16 路径的 UB 份数从 12 降到 11.5 以下——实际上 12 份里有 4 份是 fp32 中间结果（第 01 篇 §4.6），要减份数就得复用其中某个 fp32 buffer，<strong>这是用精度路径的复杂度换尾块的消失</strong>。</p>
+<p><strong>路 B：让 <code>storeSLines</code> 更小，使尾块相对变大。</strong> 若 <code>storeSLines</code> &#x3D; 16，则 <code>ubLoop = 2</code>、<code>ubLast = 0</code>，每核恰好两个整块，双缓冲能完全展开。但注意 16 不会从当前公式里自动得到（公式算出的是 31），需要在 <code>GetStoreLines</code> 里显式对齐到能整除每核行数的值。代价是每次搬运变小、循环次数变多，固定开销上升。</p>
+<p>这两条路说明一个通用事实：<strong><code>storeSLines</code> 不是孤立参数，它由 UB 份数和每份大小反推出来，牵一发动全身</strong>。所以 §4.1 强调先把当前值打出来——不知道现在是 31，就谈不上”调到 32 还是 16”。</p>
+<p>至于核数，本例 C&#x3D;32 时每核恰好 32 行、没有 former&#x2F;tail 之分。如果实际 <code>GetCoreNumAiv()</code> 返回的 C 不能整除 1024，就会出现 <code>formerCoreNum = 1024 % C</code> 个多一行 的核和其余少一行 的核——这是 §2.4 “局部错”里核间切分问题的来源，也是性能上”有的核先闲下来”的原因。此时可考虑把 B×N 也纳入切分维度，让总任务数远大于 C，使 former&#x2F;tail 的差异被摊薄。</p>
+<h3 id="4-4-迭代循环"><a href="#4-4-迭代循环" class="headerlink" title="4.4 迭代循环"></a>4.4 迭代循环</h3><pre><code class=" mermaid">flowchart LR
+    A[&quot;PrintTilingParams 打印当前 tiling&quot;] --&gt; B[&quot;按 shape 算理论搬运量与计算量&quot;]
+    B --&gt; C[&quot;msprof op 采集 Task Duration 与 Block Dim&quot;]
+    C --&gt; D&#123;&quot;实测与理论的偏差&quot;&#125;
+    D --&gt;|&quot;核数不符&quot;| E[&quot;调 coreNum 或切分维度&quot;]
+    D --&gt;|&quot;搬运量偏大&quot;| F[&quot;调 UB 分块 或 复用策略&quot;]
+    D --&gt;|&quot;计算占比高&quot;| G[&quot;调 baseM baseN baseK 或减少 Cast&quot;]
+    D --&gt;|&quot;符合预期&quot;| H[&quot;记录为性能基线&quot;]
+    E --&gt; I[&quot;回归: UT 三层 + aclnn 调用 + 精度比对&quot;]
+    F --&gt; I
+    G --&gt; I
+    I --&gt; J[&quot;再次 msprof 对比 Task Duration&quot;]
+    J --&gt; A
+</code></pre>
+
+<p>注意循环里有一条”符合预期 → 记录基线”的出口。调优最忌讳没有基线：每次改动都要有改动前的 <code>Task Duration</code>、<code>Block Dim</code> 和精度比对结果作参照，否则无法判断改动是否有效、是否引入了精度回退。</p>
+<h2 id="5-回归验证：改完之后必须回跑什么"><a href="#5-回归验证：改完之后必须回跑什么" class="headerlink" title="5. 回归验证：改完之后必须回跑什么"></a>5. 回归验证：改完之后必须回跑什么</h2><p>tiling 改动同时影响 host 和 device 两侧的契约，所以回归至少覆盖四层：</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>做什么</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>op_host UT</strong></td>
+<td>跑 <code>tests/ut/op_host/</code> 的 tiling &#x2F; infershape 用例，确认 tiling key、block dim、各字段的断言仍成立</td>
+<td><code>docs/zh/develop/aicore_develop_guide.md</code>“算子验证”一节：可通过 UT 验证（如 Tiling）快速验证</td>
+</tr>
+<tr>
+<td><strong>op_kernel UT</strong></td>
+<td>跑 <code>tests/ut/op_kernel/</code> 用例，确认 kernel 在 CPU 侧仍能跑通（冒烟）</td>
+<td>§2.2：这一层不做数值比对，所以不能止步于此</td>
+</tr>
+<tr>
+<td><strong>aclnn 调用验证</strong></td>
+<td>重新 <code>bash build.sh --pkg --soc=... --ops=...</code> 打包、安装 <code>.run</code>，设置 <code>LD_LIBRARY_PATH=${ASCEND_HOME_PATH}/opp/vendors/${vendor_name}_transformer/op_api/lib</code>，跑 <code>examples/</code> 里的端到端示例</td>
+<td>同上文档”编译部署”与”算子验证”两节</td>
+</tr>
+<tr>
+<td><strong>精度比对</strong></td>
+<td>用 §2 的 golden 重新比对，确认 <code>wrong_num</code> 仍为 0；重点看 §2.4 里与本轮改动相关的误差形态（改了切分就看”局部错”，改了 UB 分块就看”尾部错”）</td>
+<td>§2.3</td>
+</tr>
+<tr>
+<td><strong>性能对比</strong></td>
+<td>再跑一次 <code>msprof op</code>，与 §4.4 记录的基线对比 <code>Task Duration</code> 与 <code>Block Dim</code></td>
+<td>§1.5</td>
+</tr>
+</tbody></table>
+<p>对本篇的 shape（B&#x3D;1, N&#x3D;32, S&#x3D;1024, D&#x3D;128, fp16），回归时至少还应加两组邻近 shape：一组让 S 不被 C 整除（触发 former&#x2F;tail 分支），一组让 D 不对齐（触发 <code>isAligned=0</code> 的 <code>DataCopyPad</code> 路径）。这两条分支是 RoPE 里最容易在改 tiling 时被忽略的。</p>
+<h2 id="6-全系列典型问题速查"><a href="#6-全系列典型问题速查" class="headerlink" title="6. 全系列典型问题速查"></a>6. 全系列典型问题速查</h2><p>把前 10 篇和本篇放在一起，每个算子类别最可能遇到的问题与排查方向如下。<strong>“典型问题”一列是基于各篇算子结构的推断，”排查方向”一列指向本文介绍的工具与方法。</strong></p>
+<table>
+<thead>
+<tr>
+<th>篇</th>
+<th>算子</th>
+<th>典型问题</th>
+<th>排查方向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>01</td>
+<td>RoPE</td>
+<td>布局识别错（<code>tilingMode</code> 误判）、D 不对齐走错分支</td>
+<td><code>PrintTilingParams</code> 看 <code>tilingMode</code> &#x2F; <code>isAligned</code>；§2.5 的 D&#x3D;2 手算例子 + <code>DumpTensor</code></td>
+</tr>
+<tr>
+<td>02</td>
+<td>FFN</td>
+<td>MatMul 分块不合理，L1 &#x2F; L0 占用超限</td>
+<td>tiling 日志里的 <code>baseM/baseN/baseK</code>；<code>msprof op</code> 看 <code>ArithmeticUtilization</code> 的 cube 占比</td>
+</tr>
+<tr>
+<td>03</td>
+<td>FlashAttention</td>
+<td>online softmax 精度（<code>max</code>&#x2F;<code>sum</code> 溢出、<code>exp</code> 近似）、GQA 广播错、mask 位置错</td>
+<td>用单 block、小 S 构造 golden；<code>DumpTensor</code> 导出单个 KV block 的 <code>m/l</code> 与 <code>exp</code> 结果逐块比对</td>
+</tr>
+<tr>
+<td>04</td>
+<td>MoE 门控与路由</td>
+<td>TopK 索引越界、renorm 顺序错、排序不稳定</td>
+<td>小 tokens 数复现；<code>DumpTensor</code> 导出专家索引与行偏移；<code>PRINTF</code> 打印每核处理的 token 区间</td>
+</tr>
+<tr>
+<td>05</td>
+<td>GroupedMatMul</td>
+<td>各组 M 不等导致负载不均、尾块浪费</td>
+<td><code>msprof op</code> 看各核 <code>Task Duration</code> 分布；tiling 日志看每组切块数与尾块</td>
+</tr>
+<tr>
+<td>06</td>
+<td>推理注意力 &#x2F; KV Cache</td>
+<td>分页 block 表错位、decode 场景访存瓶颈</td>
+<td><code>DumpTensor</code> 导出 block 表；<code>msprof op</code> 看 <code>Block Dim</code> 与搬运量是否随 S_kv 线性增长</td>
+</tr>
+<tr>
+<td>07</td>
+<td>MLA &#x2F; 稀疏注意力</td>
+<td>top-k 索引越界、压缩 KV 的 stride 算错</td>
+<td>小 <code>kv_lora_rank</code> 构造 golden；<code>DumpTensor</code> 导出索引与压缩 KV 的首元素</td>
+</tr>
+<tr>
+<td>08</td>
+<td>MoE 重排与合并</td>
+<td>permute &#x2F; unpermute 对不上、散射聚集冲突</td>
+<td>与 04 相同：小规模复现 + <code>DumpTensor</code> 导出重排前后的 token 序号</td>
+</tr>
+<tr>
+<td>09</td>
+<td>MoE 量化与 SwiGLU</td>
+<td>scale 的 shape 不对、dequant 位置错、INT8 溢出饱和</td>
+<td>精度比对看误差形态（§2.4”精度漂移”与”局部错”）；对比 fp16 与 INT8 路径输出差</td>
+</tr>
+<tr>
+<td>10</td>
+<td>通信-计算融合</td>
+<td>通信 hang（rank 间 shape &#x2F; dtype 不一致）、通信与计算未重叠</td>
+<td><strong>Simulator 不支持 MC2&#x2F;HCCL，只能上板</strong>；plog 看 HCCL 报错；<code>msprof op</code> 看通信与计算的时间重叠</td>
+</tr>
+<tr>
+<td>11</td>
+<td>本文</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #43a047;background:#f1f8e9;padding:8px 12px;margin:10px 0;">
+<b>关键结论</b>：本系列 11 篇里反复出现的调试动作其实只有四个——<b>看 host 日志</b>（plog / <code>aclGetRecentErrMsg</code> / <code>PrintTilingParams</code>）、<b>dump 中间结果</b>（<code>DumpTensor</code> 配手算 golden）、<b>采集性能指标</b>（<code>msprof op</code> / <code>cannsim</code>）、<b>回归</b>（UT 三层 + aclnn + 精度比对）。把它们固化成习惯，比记住任何一个算子的细节更重要。
+</div>
+
+<h2 id="7-面试与工作中怎么讲”调试调优”"><a href="#7-面试与工作中怎么讲”调试调优”" class="headerlink" title="7. 面试与工作中怎么讲”调试调优”"></a>7. 面试与工作中怎么讲”调试调优”</h2><p><strong>Q1：没有昇腾设备，你能对算子做哪些验证？</strong></p>
+<p>要点：区分三种”无设备”手段——<code>tests/ut/op_host</code> 的 tiling &#x2F; infershape 用例完全在 host 侧跑；<code>tests/ut/op_kernel</code> 用 <code>ICPU_RUN_KF</code> 在 CPU 侧执行 kernel 做冒烟；CANN Simulator 做 SoC 级仿真，给出 bit 级精度结果和指令流水图，但仅支持 950PR、单卡、AI Core 计算类算子，不支持 MC2&#x2F;HCCL。精度验证要自己准备 golden，仓库 UT 不做数值比对。</p>
+<p><strong>Q2：算子精度不对，你的定位步骤是什么？</strong></p>
+<p>要点：先看误差形态（全错 &#x2F; 局部错 &#x2F; 尾部错 &#x2F; 漂移），再选工具——全错先查 <code>PrintTilingParams</code> 的 <code>tilingKey</code> &#x2F; <code>tilingMode</code>；局部错查核间切分（<code>formerCoreNum</code>、<code>xCoreOffset</code>）并用 <code>PRINTF</code> 打印本核偏移；尾部错 <code>DumpTensor</code> 最后一个 UB 块看 pad 区；漂移查 fp32 升精度与 <code>Cast</code> 位置。强调用一个手算的小例子（D&#x3D;2）做 golden 逐个指令验证语义。</p>
+<p><strong>Q3：拿到一份 msprof 结果，你先看什么？</strong></p>
+<p>要点：先看 <code>Op Type</code> 和 <code>Block Dim</code> 确认走对了路径、用满了核；再看 <code>Task Duration</code> 与按 shape 算出的理论搬运量是否成比例；然后看 <code>ArithmeticUtilization</code> 里 cube &#x2F; vector 的占比。有流水图时看 MTE2 &#x2F; MTE3 &#x2F; VECTOR 哪条泳道长、空隙多不多，据此分为访存、计算、同步三类瓶颈，再对应到核数、UB 分块、baseM&#x2F;baseN&#x2F;baseK 三个旋钮。</p>
+<p><strong>Q4：改了 tiling 之后怎么确认没有引入新问题？</strong></p>
+<p>要点：四层回归——op_host UT（tiling 字段断言）、op_kernel UT（冒烟）、aclnn 端到端示例（重新打包安装后跑 <code>examples/</code>）、golden 精度比对（<code>wrong_num</code> 为 0）；再加一轮 <code>msprof op</code> 与改动前基线对比。并补跑能触发 former&#x2F;tail 分支和 <code>isAligned=0</code> 分支的邻近 shape。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库调试调优文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/debug/op_debug_prof.md">算子调试调优</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/debug/cann_sim.md">CANN Simulator</a></li>
+<li>开发与验证流程：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/develop/aicore_develop_guide.md">AI Core 算子开发指南</a>（”编译部署”、”算子验证”两节）</li>
+<li>本文引用的源码：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/op_host/rope_rotate_half_tiling.cpp">rope_rotate_half_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/op_host/rope_rotate_matrix_tiling.cpp">rope_rotate_matrix_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/op_host/rope_interleaved_tiling.cpp">rope_interleaved_tiling.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/tests/ut/op_kernel/test_rotary_position_embedding.cpp">test_rotary_position_embedding.cpp</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/tests/ut/op_kernel/rotary_position_embedding_data/gen_data.py">gen_data.py</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/attention/flash_attention_score/tests/ut/op_api/test_aclnn_flash_attention_score.cpp">test_aclnn_flash_attention_score.cpp</a></li>
+<li>外部工具文档（仓库文档中的链接）：<a target="_blank" rel="noopener" href="https://www.hiascend.com/document/redirect/CannCommunityToolMsprof">msProf</a> · <a target="_blank" rel="noopener" href="https://www.hiascend.com/document/redirect/CannCommunityToolMsdebug">msDebug</a> · <a target="_blank" rel="noopener" href="https://www.hiascend.com/document/redirect/MindStudioInsight">MindStudio Insight</a> · <a target="_blank" rel="noopener" href="https://www.hiascend.com/document/redirect/CannCommunityAscendCApi">Ascend C API（printf &#x2F; DumpTensor）</a></li>
+<li>本系列前篇：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">00 总览</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/posembedding/rotary_position_embedding/README.md">01 RoPE</a>（本篇虚拟实验所用 tiling 算法的出处）</li>
+</ul>
+<!-- 事实核对记录
+以下断言均已在仓库 /home/z00802863/ops-transformer（分支 9.0.0）中用 grep / read 回查：
+1. 环境变量 ASCEND_SLOG_PRINT_TO_STDOUT 与 plog 路径 $HOME/ascend/log/debug/plog/plog-pid_*.log —— docs/zh/debug/op_debug_prof.md:12-22
+2. msprof op 命令、输出字段 "Task Duration(us)" / "Block Dim"、结果目录 OPPROF_* 与 ArithmeticUtilization 文件 —— docs/zh/debug/op_debug_prof.md:86-105
+3. cannsim record / cannsim report 命令、-s Ascend950、--gen-report、trace_core0.json、比对表 ['case_name','wrong_num','total_num','result','task_duration'] —— docs/zh/debug/cann_sim.md:51, 90-102, 145-155, 129-132
+4. Simulator 约束：仅 Ascend950PR、单卡、不支持 MC2 和 HCCL 类型算子、bit 级精度结果、与板上运行二进制兼容 —— docs/zh/debug/cann_sim.md:3, 7-9, 22-24
+5. RotateHalfTiling::PrintTilingParams 用 OP_LOGD 打印 tilingKey / coreNum / storeSLines / formerUbLoop 等字段，并在 DoRotateHalfTiling 中调用 —— posembedding/rotary_position_embedding/op_host/rope_rotate_half_tiling.cpp:144-185, 561
+6. rotate_matrix tiling 的 OP_LOGD "ROPE_tiling: baseM is %d, baseK is %d, baseN is %d." 与 mm_.SetFixSplit(baseM, baseN, baseK) —— posembedding/rotary_position_embedding/op_host/rope_rotate_matrix_tiling.cpp:421-426
+7. tiling 常量 UB_NUM=4、UB_NUM_BF16=3*4、DOUBLE_BUFFER=2、UB_RESERVE_SIZE=2*1024、BNSD_ALIGNED_BLOCK_S_SCALE=8、GetTilingKey=1000+mode*10+dtype —— rope_rotate_half_tiling.cpp:37-48, 111-114
+8. BNSD 下 totalSLines=xThirdDim、broadcastFirstDim=xFirstDim、broadcastSecondDim=xSecondDim；GetCoreNumAiv() 取核数；GetStoreLines 公式 —— rope_rotate_half_tiling.cpp:326-330, 483, 272-281
+9. RoPE kernel UT 无数值比对：gen_data.py 只写 x.bin/cos.bin/sin.bin；测试文件仅 ICPU_RUN_KF 后 GmFree —— posembedding/rotary_position_embedding/tests/ut/op_kernel/rotary_position_embedding_data/gen_data.py:15-21；test_rotary_position_embedding.cpp:76-86
+10. FlashAttentionScore aclnn UT 仅断言 EXPECT_EQ(aclRet, ACL_SUCCESS) —— attention/flash_attention_score/tests/ut/op_api/test_aclnn_flash_attention_score.cpp:97-99
+11. 开发指南"算子验证"：UT 验证（如 Tiling）、aclnn 调用验证、LD_LIBRARY_PATH 设置 —— docs/zh/develop/aicore_develop_guide.md:444-458
+待确认项：(a) 仓库文档未给出任何精度比对阈值；(b) OP_LOGD（DEBUG 级别）是否默认落盘及如何调整日志级别，文档未说明；(c) op_debug_prof.md 正文中 "$HOME/ascendc/log" 与路径块 "$HOME/ascend/log" 不一致；(d) 910B 的 GetCoreNumAiv() 具体数值未在仓库文档中找到，文中以 C 表示并以 C=32 作示例。
+-->
+
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/msprof/" class="print-no-link">#msprof</a>
+      
+        <a href="/tags/%E8%B0%83%E8%AF%95/" class="print-no-link">#调试</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/%E7%B2%BE%E5%BA%A6%E5%AF%B9%E9%BD%90/" class="print-no-link">#精度对齐</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-11-debug-prof-methodology/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-00-overview-jd-skill-map/" title="ops-transformer 算子精读（00）：从岗位 JD 到算子技能地图——系列总览">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（00）：从岗位 JD 到算子技能地图——系列总览</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/" title="ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计">
+                        <span class="hidden-mobile">ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

@@ -1,0 +1,1720 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。两个算子合计超过一万行，本文只讲主路径：Host 侧 tiling + 各一条代表性 kernel，其余路径用表格概括。  0. 为什么讲这两个算子（岗位视角）RoPE 那一篇我们看">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/14/ops-transformer-04-moe-gating-routing/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。两个算子合计超过一万行，本文只讲主路径：Host 侧 tiling + 各一条代表性 kernel，其余路径用表格概括。  0. 为什么讲这两个算子（岗位视角）RoPE 那一篇我们看">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-14T03:53:09.113Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Ascend C">
+<meta property="article:tag" content="CANN">
+<meta property="article:tag" content="MoE">
+<meta property="article:tag" content="Routing">
+<meta property="article:tag" content="TopK">
+<meta property="article:tag" content="ops-transformer">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-14 12:00" pubdate>
+          2026年12月14日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          32k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          265 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>基于 <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> 分支 <code>9.0.0</code>（commit <code>a138580d</code>）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。两个算子合计超过一万行，本文只讲主路径：Host 侧 tiling + 各一条代表性 kernel，其余路径用表格概括。</p>
+</blockquote>
+<h2 id="0-为什么讲这两个算子（岗位视角）"><a href="#0-为什么讲这两个算子（岗位视角）" class="headerlink" title="0. 为什么讲这两个算子（岗位视角）"></a>0. 为什么讲这两个算子（岗位视角）</h2><p>RoPE 那一篇我们看的是一个”纯计算”的融合算子：搬运、乘加、写回，数据布局从头到尾不变。MoE 的门控与路由则完全不同——它们的输出<strong>改变了数据的排列方式</strong>：1024 个 token 经过门控选出专家后，要被重排成”按专家分组”的 2048 行，供后面的 GroupedMatMul 按组做矩阵乘。这意味着算子内部会出现 RoPE 没有的东西：<strong>排序（Sort）、按键值归并（MergeSort）、散射（Scatter）、多核同步</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>岗位 JD 关键词</th>
+<th>本算子对应的技术点</th>
+<th>本文章节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>熟悉 MoE 模型结构 &#x2F; 专家并行</td>
+<td>gating → topk → routing → grouped matmul 的数据流，<code>renorm</code> 两种门控语义</td>
+<td>§1.2</td>
+</tr>
+<tr>
+<td>熟悉 Ascend C 向量指令</td>
+<td><code>BlockReduceMax</code>、<code>Brcb</code>、<code>Sort32</code>、<code>MrgSort</code>、<code>GatherMask</code>、<code>Extract</code></td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>Tiling 设计能力</td>
+<td>按”专家数能否整除 8 &#x2F; k 是否 ≤ 8”选模板；<code>former / tail</code> 核切分；UB 预算反推每核行数</td>
+<td>§3</td>
+</tr>
+<tr>
+<td>排序与归约在 NPU 上的实现</td>
+<td>32 元素硬件排序 + 多路归并；取负把降序变升序的技巧</td>
+<td>§4.3</td>
+</tr>
+<tr>
+<td>多核同步与性能权衡</td>
+<td>通用模板的 4 步 <code>SyncAll</code> vs. 全加载模板的”冗余计算换同步”</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>算子精度与确定性</td>
+<td>fp16&#x2F;bf16 升 fp32 计算 softmax；<code>-inf</code> 填充参与排序不影响结果</td>
+<td>§4.3、§4.5</td>
+</tr>
+</tbody></table>
+<p>先把 MoE 层的整体数据流画出来，本篇的两个算子就是图中的前两个方框：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph SG[&quot;MoE 层的一次前向（以 tokens=1024, E=8, k=2 为例）&quot;]
+        X[&quot;GM: x [1024, 1024] token 特征&quot;]
+        G[&quot;门控网络 MatMul x · W_g [1024, 8]&quot;]
+        A[&quot;moe_gating_top_k_softmax_v2 本文算子 1&quot;]
+        R[&quot;moe_init_routing_v2 本文算子 2&quot;]
+        M[&quot;GroupedMatMul 按专家分组做 FFN&quot;]
+        F[&quot;moe_finalize_routing 加权合并 top-k 输出&quot;]
+        X --&gt; G
+        G --&gt;|&quot;logits [1024, 8]&quot;| A
+        A --&gt;|&quot;y [1024, 2], expert_idx [1024, 2]&quot;| R
+        X --&gt;|&quot;按 expert_idx 复制&quot;| R
+        R --&gt;|&quot;expanded_x [2048, 1024], expert_tokens_count_or_cumsum [8]&quot;| M
+        M --&gt;|&quot;expert_out [2048, 1024]&quot;| F
+        A --&gt;|&quot;y 作为权重&quot;| F
+        F --&gt;|&quot;out [1024, 1024]&quot;| OUT[&quot;GM: 输出&quot;]
+    end
+</code></pre>
+
+<p>两步的分工一句话概括：<strong>gating 决定”每个 token 去哪几个专家、权重多少”（只算 1024×8 的小矩阵，几乎不搬数据）；routing 决定”把这些 token 按专家重新摆好”（要搬 2 MB 的 x，是真正的带宽大户）</strong>。</p>
+<h2 id="1-算子是什么"><a href="#1-算子是什么" class="headerlink" title="1. 算子是什么"></a>1. 算子是什么</h2><h3 id="1-1-基本信息"><a href="#1-1-基本信息" class="headerlink" title="1.1 基本信息"></a>1.1 基本信息</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th><code>moe_gating_top_k_softmax_v2</code></th>
+<th><code>moe_init_routing_v2</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>类别</td>
+<td><code>moe/</code> 门控</td>
+<td><code>moe/</code> 路由</td>
+</tr>
+<tr>
+<td>输入</td>
+<td><code>x</code>（float16&#x2F;bf16&#x2F;float32，2D 或 3D）、<code>finished</code>（可选，bool）</td>
+<td><code>x</code>（float16&#x2F;bf16&#x2F;float32，2D）、<code>expert_idx</code>（int32，2D）</td>
+</tr>
+<tr>
+<td>属性</td>
+<td><code>k</code>（必选）、<code>renorm</code>（默认 0）、<code>output_softmax_result_flag</code>（默认 false）</td>
+<td><code>active_num</code>、<code>expert_capacity</code>、<code>expert_num</code>、<code>drop_pad_mode</code>、<code>expert_tokens_count_or_cumsum_flag</code>、<code>expert_tokens_before_capacity_flag</code>，全部可选且默认 0 &#x2F; false</td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>y</code>（同 x dtype）、<code>expert_idx</code>（int32）、<code>softmax_result</code>（可选，float32）</td>
+<td><code>expanded_x</code>、<code>expanded_row_idx</code>（int32）、<code>expert_tokens_count_or_cumsum</code>（可选）、<code>expert_tokens_before_capacity</code>（可选）</td>
+</tr>
+<tr>
+<td>芯片</td>
+<td>Ascend 950PR&#x2F;950DT、A3、A2（950 用独立的 <code>_apt</code> 入口 + <code>arch35/</code> 实现）</td>
+<td>同左，另有 310P 配置（<code>__CCE_AICORE__ == 200</code> 分支）</td>
+</tr>
+<tr>
+<td>核类型</td>
+<td><code>KERNEL_TYPE_MIX_AIV_1_0</code>，纯向量核，Cube 核直接 <code>return</code></td>
+<td>同左</td>
+</tr>
+</tbody></table>
+<p>来源：两个算子的 <code>README.md</code> 与 <code>op_host/*_def.cpp</code>。</p>
+<h3 id="1-2-数学定义"><a href="#1-2-数学定义" class="headerlink" title="1.2 数学定义"></a>1.2 数学定义</h3><p><strong>门控算子</strong>只有两个公式，由 <code>renorm</code> 切换（<code>moe/moe_gating_top_k_softmax_v2/README.md</code>）：</p>
+<p>renorm &#x3D; 0，先 softmax 再 topk：</p>
+<p>$$ \mathrm{softmaxResult} &#x3D; \mathrm{softmax}(x, \mathrm{axis}&#x3D;-1) $$</p>
+<p>$$ y, \mathrm{expertIdx} &#x3D; \mathrm{topK}(\mathrm{softmaxResult}, k) $$</p>
+<p>renorm &#x3D; 1，先 topk 再对选出的 k 个做 softmax：</p>
+<p>$$ \mathrm{topkOut}, \mathrm{expertIdx} &#x3D; \mathrm{topK}(x, k) $$</p>
+<p>$$ y &#x3D; \mathrm{softmax}(\mathrm{topkOut}, \mathrm{axis}&#x3D;-1) $$</p>
+<p>两者的差别不只是顺序：renorm&#x3D;0 时 y 是”全部 8 个专家上的概率中最大的 k 个”，一行 y 之和<strong>小于 1</strong>；renorm&#x3D;1 时 y 是”被选中专家之间的归一化权重”，一行 y 之和<strong>等于 1</strong>。另外若某行 <code>finished[i] = true</code>（decode 结束的 slot），该行的 <code>expert_idx</code> 直接填 <code>num_experts</code>（即 x 最后一维的大小），下游据此丢弃。</p>
+<p><strong>路由算子</strong>是 5 步（<code>moe/moe_init_routing_v2/README.md</code>），记 <code>numRows</code> 为 token 数、<code>expertIdx</code> 展平后长度为 <code>numRows × k</code>：</p>
+<p>$$ \mathrm{sortedExpertIdx}, \mathrm{sortedRowIdx} &#x3D; \mathrm{keyValueSort}(\mathrm{expertIdx}) $$</p>
+<p>$$ \mathrm{expandedRowIdxOut}[\mathrm{sortedRowIdx}[i]] &#x3D; i $$</p>
+<p>$$ \mathrm{expandedXOut}[i] &#x3D; x[\mathrm{sortedRowIdx}[i] \bmod numRows] $$</p>
+<p>$$ \mathrm{expertTokensCountOrCumsumOut}[i] &#x3D; \mathrm{Cumsum}(\mathrm{Histogram}(\mathrm{sortedExpertIdx})) $$</p>
+<p>$$ \mathrm{expertTokensBeforeCapacityOut}[i] &#x3D; \mathrm{Histogram}(\mathrm{sortedExpertIdx}) $$</p>
+<p>用一个小例子把两步串起来手算一遍。取 numRows&#x3D;2、E&#x3D;4、k&#x3D;2，门控输入 x 的两行分别是 <code>[1.0, 2.0, 3.0, 0.5]</code> 和 <code>[0.0, 1.0, 0.0, 2.0]</code>：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>token 0</th>
+<th>token 1</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>softmax（全部 4 个专家）</td>
+<td>exp &#x3D; [2.718, 7.389, 20.09, 1.649]，和 31.84 → <strong>[0.085, 0.232, 0.631, 0.052]</strong></td>
+<td>exp &#x3D; [1, 2.718, 1, 7.389]，和 12.11 → <strong>[0.083, 0.224, 0.083, 0.610]</strong></td>
+</tr>
+<tr>
+<td>top-2（renorm&#x3D;0）</td>
+<td>expert_idx &#x3D; <strong>[2, 1]</strong>，y &#x3D; <strong>[0.631, 0.232]</strong>（和 0.863）</td>
+<td>expert_idx &#x3D; <strong>[3, 1]</strong>，y &#x3D; <strong>[0.610, 0.224]</strong>（和 0.834）</td>
+</tr>
+<tr>
+<td>若 renorm&#x3D;1</td>
+<td>top-2 原始值 [3.0, 2.0] → softmax → y &#x3D; <strong>[0.731, 0.269]</strong></td>
+<td>[2.0, 1.0] → <strong>[0.731, 0.269]</strong></td>
+</tr>
+</tbody></table>
+<p>接着把 <code>expert_idx</code> 送进路由算子。展平成 <code>[2, 1, 3, 1]</code>（token 0 的两个 slot 在前）：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>结果</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>keyValueSort</td>
+<td>sortedExpertIdx &#x3D; <strong>[1, 1, 2, 3]</strong>，sortedRowIdx &#x3D; <strong>[1, 3, 0, 2]</strong></td>
+<td>按专家号升序；值是原 slot 的下标</td>
+</tr>
+<tr>
+<td>位置映射</td>
+<td>expandedRowIdx &#x3D; <strong>[2, 0, 3, 1]</strong></td>
+<td><code>expandedRowIdx[1]=0, [3]=1, [0]=2, [2]=3</code></td>
+</tr>
+<tr>
+<td>取 x</td>
+<td>expandedX &#x3D; <strong>[x₀, x₁, x₀, x₁]</strong></td>
+<td>sortedRowIdx mod 2 &#x3D; [0, 1, 0, 1]</td>
+</tr>
+<tr>
+<td>直方图 &#x2F; cumsum</td>
+<td>count &#x3D; <strong>[0, 2, 1, 1]</strong>，cumsum &#x3D; <strong>[0, 2, 3, 4]</strong></td>
+<td>专家 0 没分到 token</td>
+</tr>
+</tbody></table>
+<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">slot 0 → 专家 2</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">slot 1 → 专家 1</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">slot 2 → 专家 3</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">slot 3 → 专家 1</span>
+  <span style="padding:0 6px;">⇒ 排序后</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;border:2px solid #43a047;">slot 1</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;border:2px solid #43a047;">slot 3</span>
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;border:2px solid #43a047;">slot 0</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;border:2px solid #43a047;">slot 2</span>
+</div>
+
+<p>也就是说 <code>expanded_x</code> 的第 0、1 行来自专家 1 的两个 token，第 2 行来自专家 2，第 3 行来自专家 3；后面 GroupedMatMul 用 cumsum <code>[0, 2, 3, 4]</code> 就知道每个专家该处理 <code>[cumsum[e], cumsum[e+1])</code> 这一段。</p>
+<p><strong>模型配置如何映射到参数</strong>（只写仓库文档能确认的部分）：Mixtral 一类”8 专家、top-2、softmax 门控”的配置，对应本算子 <code>x</code> 的最后一维 &#x3D; 8（专家数）、<code>k = 2</code>、路由算子 <code>expert_num = 8</code>；门控若实现为”先 softmax 再选”，用 <code>renorm = 0</code>，若实现为”先选再在选中专家间归一化”，用 <code>renorm = 1</code>——具体某个模型采用哪一种，仓库文档没有说明，<strong>待确认</strong>。DeepSeek 系列常见的 sigmoid 门控和分组路由（<code>n_group</code> &#x2F; <code>group_topk</code>）<strong>不在 v2 算子里</strong>：<code>moe_gating_top_k_softmax_v2</code> 的 README、def 和 kernel 中都没有 sigmoid 或分组相关的属性，sigmoid 激活出现在 <code>moe_gating_top_k</code> &#x2F; <code>moe_fused_topk</code>，分组参数出现在 <code>moe_fused_topk</code> 的文档中（本篇不展开）。</p>
+<div style="border-left:4px solid #f57c00;background:#fff8e1;padding:8px 12px;margin:10px 0;">
+<b>注意</b>：<code>moe_gating_top_k_softmax_v2</code> 只支持 softmax 一种激活、没有分组 top-k。面试里若被问到 DeepSeek 的 group-wise routing 在昇腾上怎么做，答案不是这个算子，而是 <code>moe_fused_topk</code>（其细节本文未读，待确认）。
+</div>
+
+<h3 id="1-3-贯穿全文的-shape-例子"><a href="#1-3-贯穿全文的-shape-例子" class="headerlink" title="1.3 贯穿全文的 shape 例子"></a>1.3 贯穿全文的 shape 例子</h3><p>后文所有 tiling、UB、循环次数都用这一组数字算。平台按 UT 里的 Ascend910B 配置：40 个向量核、UB 192 KB（<code>tests/ut/op_host/test_moe_gating_top_k_softmax_v2_tiling.cpp:33-36</code>）。</p>
+<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:8px 0;">
+  <span style="background:#e3f2fd;padding:4px 8px;border-radius:4px;">tokens = 1024</span>
+  <span style="background:#e8f5e9;padding:4px 8px;border-radius:4px;">num_experts = 8</span>
+  <span style="background:#fff3e0;padding:4px 8px;border-radius:4px;">topk k = 2</span>
+  <span style="background:#fce4ec;padding:4px 8px;border-radius:4px;">hidden = 1024</span>
+  <span style="background:#f3e5f5;padding:4px 8px;border-radius:4px;">门控 x 为 fp32，路由 x 为 bf16</span>
+  <span style="background:#eceff1;padding:4px 8px;border-radius:4px;">40 核 / UB 192 KB</span>
+</div>
+
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>shape</th>
+<th>字节</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>门控输入 x</td>
+<td>[1024, 8] fp32</td>
+<td>1024 × 8 × 4 &#x3D; <strong>32 KB</strong></td>
+<td>门控网络的输出 logits</td>
+</tr>
+<tr>
+<td>门控输出 y &#x2F; expert_idx</td>
+<td>[1024, 2]</td>
+<td>各 8 KB</td>
+<td>expert_idx 为 int32</td>
+</tr>
+<tr>
+<td>门控可选输出 softmax_result</td>
+<td>[1024, 8] fp32</td>
+<td>32 KB</td>
+<td>仅 <code>output_softmax_result_flag = true</code> 时写出</td>
+</tr>
+<tr>
+<td>路由输入 x</td>
+<td>[1024, 1024] bf16</td>
+<td>1024 × 1024 × 2 &#x3D; <strong>2 MB</strong></td>
+<td>真正的大张量</td>
+</tr>
+<tr>
+<td>路由输入 expert_idx</td>
+<td>[1024, 2] int32</td>
+<td>8 KB</td>
+<td>就是上面门控的 expert_idx</td>
+</tr>
+<tr>
+<td>expanded_x</td>
+<td>[2048, 1024] bf16</td>
+<td>2048 × 1024 × 2 &#x3D; <strong>4 MB</strong></td>
+<td>每个 token 复制 k&#x3D;2 份</td>
+</tr>
+<tr>
+<td>expanded_row_idx</td>
+<td>[2048] int32</td>
+<td>8 KB</td>
+<td>长度 &#x3D; tokens × k</td>
+</tr>
+<tr>
+<td>expert_tokens_count_or_cumsum</td>
+<td>[8] int32</td>
+<td>32 B</td>
+<td>每专家一行；平均每专家 2048 &#x2F; 8 &#x3D; <strong>256</strong> 个 token</td>
+</tr>
+</tbody></table>
+<h2 id="2-工程结构"><a href="#2-工程结构" class="headerlink" title="2. 工程结构"></a>2. 工程结构</h2><h3 id="2-1-目录结构（只列关键文件）"><a href="#2-1-目录结构（只列关键文件）" class="headerlink" title="2.1 目录结构（只列关键文件）"></a>2.1 目录结构（只列关键文件）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><code class="hljs text">moe/moe_gating_top_k_softmax_v2/<br>├── op_host/<br>│   ├── moe_gating_top_k_softmax_v2_def.cpp          # 算子定义；950 用 _apt 入口<br>│   ├── moe_gating_top_k_softmax_v2_tiling.h         # 4 套 TilingData + key 常量 + Base 类<br>│   ├── moe_gating_top_k_softmax_v2_tiling_base.cpp  # shape/attr 校验，row/col/k 归一化<br>│   ├── moe_gating_top_k_softmax_v2_tiling_perf.cpp  # Perf 模板（优先级 1000）<br>│   ├── moe_gating_top_k_softmax_v2_tiling_ek_fullload.cpp  # E、K 全加载模板（10000）<br>│   ├── moe_gating_top_k_softmax_v2_tiling_k_fullload.cpp   # K 全加载模板（20000）<br>│   └── moe_gating_top_k_softmax_v2_tiling_k_renorm.cpp     # K 全加载 + renorm 模板（20001）<br>├── op_kernel/<br>│   ├── moe_gating_top_k_softmax_v2.cpp              # 入口，按 36 个 key 分发<br>│   ├── moe_gating_top_k_softmax_v2_perf.h           # Perf kernel（本文精读）<br>│   ├── moe_gating_top_k_softmax_v2_ek_fullload.h    # 调用高阶 API SoftMax/TopK 的通用 kernel<br>│   └── arch35/…                                     # 950 专属实现<br>└── tests/ut/&#123;op_host,op_kernel&#125;/…<br><br>moe/moe_init_routing_v2/<br>├── op_host/moe_init_routing_v2_tiling.cpp           # 单一 tiling 类，5 个子 TilingData<br>├── op_kernel/<br>│   ├── moe_init_routing_v2.cpp                      # 入口：20000 / 1000x / 1001x 分发<br>│   ├── moe_v2_init_routing_fullload.h               # 全加载性能模板（本文精读）<br>│   ├── moe_v2_sort_one_core.h / moe_v2_sort_multi_core.h  # 通用模板：排序<br>│   ├── moe_v2_expert_token_out.h                   # 通用模板：每专家 token 统计<br>│   ├── moe_v2_src_to_dst_op.h                      # 通用模板：sortedRowIdx → expandedRowIdx<br>│   └── moe_v2_gather_out.h                         # 通用模板：写 expanded_x<br>└── docs/MoeInitRoutingV2算子设计介绍.md             # 设计文档<br></code></pre></td></tr></table></figure>
+
+<h3 id="2-2-调用链路"><a href="#2-2-调用链路" class="headerlink" title="2.2 调用链路"></a>2.2 调用链路</h3><pre><code class=" mermaid">flowchart TD
+    subgraph HOST[&quot;Host 侧（CPU）&quot;]
+        T1[&quot;gating tiling: TilingRegistry 按优先级询问 Perf 1000 → EK 10000 → K 20000&quot;]
+        T2[&quot;routing tiling: IsFullLoad 判断 → key 20000 或 1000x&quot;]
+        K1[&quot;SetTilingKey + SetBlockDim + SaveToBuffer&quot;]
+    end
+    subgraph DEV[&quot;Device 侧（AI Core 向量核）&quot;]
+        E1[&quot;moe_gating_top_k_softmax_v2 入口 TILING_KEY_IS 分发&quot;]
+        E2[&quot;moe_init_routing_v2 入口 TILING_KEY_IS 分发&quot;]
+        C1[&quot;MoeGatingTopKSoftmaxV2Perf.Init / Process&quot;]
+        C2[&quot;MoeV2FullLoad.Init / Process&quot;]
+    end
+    U[&quot;用户 aclnnXxxGetWorkspaceSize&quot;] --&gt; T1
+    U --&gt; T2
+    T1 --&gt; K1
+    T2 --&gt; K1
+    K1 --&gt; E1
+    K1 --&gt; E2
+    E1 --&gt;|&quot;key 103011&quot;| C1
+    E2 --&gt;|&quot;key 20000&quot;| C2
+</code></pre>
+
+<p>两个算子都沿用第 01 篇讲的”入口只做分发、实现走 <code>Init() → Process()</code>“的写法。区别在 Host：gating 用 <strong>Tiling 模板注册表</strong>（<code>REGISTER_OPS_TILING_TEMPLATE</code> + 优先级，和 RoPE 一样），routing 只有一个 tiling 类，由类内部的 <code>GetTilingKey()</code> 直接决定路径。</p>
+<h3 id="2-3-Host-与-Device-的契约：TilingData-TilingKey"><a href="#2-3-Host-与-Device-的契约：TilingData-TilingKey" class="headerlink" title="2.3 Host 与 Device 的契约：TilingData + TilingKey"></a>2.3 Host 与 Device 的契约：TilingData + TilingKey</h3><p><strong>gating 的 key 是一个六位十进制编码</strong>（<code>moe_gating_top_k_softmax_v2_tiling.h:170-178</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_ALL = <span class="hljs-number">100000</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_SCENE = <span class="hljs-number">1000</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_RENORM = <span class="hljs-number">100</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_DTYPE = <span class="hljs-number">10</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_HALF = <span class="hljs-number">2</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_BF16 = <span class="hljs-number">3</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_COL_SMALLER_THAN_8 = <span class="hljs-number">1</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_COL_FROM_8_TO_64 = <span class="hljs-number">2</span>;<br><span class="hljs-type">const</span> <span class="hljs-type">int</span> TOPK_SOFTMAX_TILING_KEY_BASE_COL_BIGGER_THAN_64 = <span class="hljs-number">3</span>;<br></code></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>位</th>
+<th>含义</th>
+<th>取值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>万位</td>
+<td>场景</td>
+<td>1 &#x3D; EK 全加载，2 &#x3D; K 全加载，3 &#x3D; Perf</td>
+</tr>
+<tr>
+<td>百位</td>
+<td>renorm</td>
+<td>0 &#x2F; 1</td>
+</tr>
+<tr>
+<td>十位</td>
+<td>dtype</td>
+<td>1 &#x3D; fp32，2 &#x3D; fp16，3 &#x3D; bf16</td>
+</tr>
+<tr>
+<td>个位</td>
+<td>路径相关</td>
+<td>EK：双缓冲标志 0&#x2F;1；Perf：<code>colNumKey</code>（1 &#x3D; col ≤ 8，2 &#x3D; 8 &lt; col ≤ 64，3 &#x3D; col &gt; 64）</td>
+</tr>
+</tbody></table>
+<p>所以 <strong>103011 &#x3D; Perf + renorm 0 + fp32 + col ≤ 8</strong>，101031 &#x3D; EK 全加载 + renorm 0 + bf16 + 双缓冲，102111 &#x3D; K 全加载 + renorm 1 + fp32（实际走 <code>MoeGatingTopKSoftmaxV2Renorm</code> 类）。注意个位在 EK 与 Perf 两条路径上语义不同，这是读 key 时容易踩的坑。</p>
+<p><strong>routing 的 key 是五位的”查表式”编码</strong>（<code>moe_init_routing_v2_tiling.cpp:19-27</code>）：万位 1 &#x3D; 功能模板、2 &#x3D; 性能模板；十位 0 &#x3D; dropless、1 &#x3D; drop&amp;pad；个位 1 &#x3D; 单核排序、2 &#x3D; 多核排序；千位 1 额外表示 950 上”直方图用 regbase 指令”的变体（11001 等）。于是 10001 &#x3D; dropless + 单核排序，10012 &#x3D; drop&amp;pad + 多核排序，<strong>20000 &#x3D; 全加载性能模板</strong>。</p>
+<h2 id="3-Host-侧：Tiling-设计"><a href="#3-Host-侧：Tiling-设计" class="headerlink" title="3. Host 侧：Tiling 设计"></a>3. Host 侧：Tiling 设计</h2><h3 id="3-1-算子定义（def-cpp-节选）"><a href="#3-1-算子定义（def-cpp-节选）" class="headerlink" title="3.1 算子定义（def.cpp 节选）"></a>3.1 算子定义（def.cpp 节选）</h3><p>gating 的定义很短，值得看的是三个属性的类型和默认值（<code>moe/moe_gating_top_k_softmax_v2/op_host/moe_gating_top_k_softmax_v2_def.cpp:50-65</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;k&quot;</span>).<span class="hljs-built_in">AttrType</span>(REQUIRED).<span class="hljs-built_in">Int</span>();<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;renorm&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Int</span>(<span class="hljs-number">0</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">Attr</span>(<span class="hljs-string">&quot;output_softmax_result_flag&quot;</span>).<span class="hljs-built_in">AttrType</span>(OPTIONAL).<span class="hljs-built_in">Bool</span>(<span class="hljs-literal">false</span>);<br>OpAICoreConfig membaseCfg;<br>membaseCfg.<span class="hljs-built_in">DynamicCompileStaticFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">DynamicRankSupportFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">DynamicShapeSupportFlag</span>(<span class="hljs-literal">true</span>)<br>    .<span class="hljs-built_in">ExtendCfgInfo</span>(<span class="hljs-string">&quot;opFile.value&quot;</span>, <span class="hljs-string">&quot;moe_gating_top_k_softmax_v2&quot;</span>);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910b&quot;</span>, membaseCfg);<br><span class="hljs-keyword">this</span>-&gt;<span class="hljs-built_in">AICore</span>().<span class="hljs-built_in">AddConfig</span>(<span class="hljs-string">&quot;ascend910_93&quot;</span>, membaseCfg);<br><span class="hljs-comment">// ... ascend950 的 opFile.value 为 &quot;moe_gating_top_k_softmax_v2_apt&quot;</span><br></code></pre></td></tr></table></figure>
+
+<p>routing 的属性全部 OPTIONAL 且默认 0 &#x2F; false（<code>moe/moe_init_routing_v2/op_host/moe_init_routing_v2_def.cpp:54-59</code>）：<code>active_num</code>、<code>expert_capacity</code>、<code>expert_num</code>、<code>drop_pad_mode</code>、<code>expert_tokens_count_or_cumsum_flag</code>、<code>expert_tokens_before_capacity_flag</code>。Tiling 会根据 <code>drop_pad_mode</code> 把互斥的开关强制清零：dropless 场景不输出 <code>expert_tokens_before_capacity</code>，drop&amp;pad 场景不输出 <code>expert_tokens_count_or_cumsum</code>（<code>moe_init_routing_v2_tiling.cpp:246-252</code>）。</p>
+<h3 id="3-2-Tiling-模板划分表"><a href="#3-2-Tiling-模板划分表" class="headerlink" title="3.2 Tiling 模板划分表"></a>3.2 Tiling 模板划分表</h3><p><strong>gating</strong>：注册表是 <code>std::map&lt;int32_t, TilingClassCase&gt;</code>，按 key 升序遍历，第一个 <code>DoTiling()</code> 不返回 <code>GRAPH_PARAM_INVALID</code> 的类胜出（<code>common/include/tiling_base/tiling_templates_registry.h:97-125</code>）。</p>
+<table>
+<thead>
+<tr>
+<th>优先级</th>
+<th>tiling 类</th>
+<th>触发条件（<code>IsCapable</code>）</th>
+<th>实现类</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>999</td>
+<td><code>PerfRegbase</code></td>
+<td>950 且 col ≤ 1024、col % 8 &#x3D;&#x3D; 0、k ≤ 8（或 col &lt; 8）</td>
+<td><code>arch35/moe_gating_top_k_softmax_v2_perf.h</code></td>
+</tr>
+<tr>
+<td>1000</td>
+<td><code>Perf</code></td>
+<td>非 950 且 col ≤ 1024、col % 8 &#x3D;&#x3D; 0、k ≤ 8（或 col &lt; 8）</td>
+<td><code>MoeGatingTopKSoftmaxV2Perf</code></td>
+</tr>
+<tr>
+<td>10000</td>
+<td><code>EKFullLoad</code></td>
+<td>col ≤ 8160 且 UB 能装下一行 E 个专家 + k 个输出</td>
+<td><code>MoeGatingTopKSoftmaxV2EKFullLoad</code></td>
+</tr>
+<tr>
+<td>20000</td>
+<td><code>KFullLoad</code></td>
+<td>renorm &#x3D; 0，UB 能装下 k 个输出</td>
+<td><code>MoeGatingTopKSoftmaxV2KFullLoad</code></td>
+</tr>
+<tr>
+<td>20001</td>
+<td><code>KRenorm</code></td>
+<td>renorm &#x3D; 1，同上</td>
+<td><code>MoeGatingTopKSoftmaxV2Renorm</code></td>
+</tr>
+</tbody></table>
+<p><code>Perf::IsCapable</code> 的原文（<code>moe_gating_top_k_softmax_v2_tiling_perf.cpp:91-100</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">MoeGatingTopKSoftmaxV2PerfTiling::IsCapable</span><span class="hljs-params">()</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">if</span> (Ops::Transformer::OpTiling::<span class="hljs-built_in">IsRegbaseSocVersion</span>(context_)) &#123;<br>        <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;<br>    &#125;<br>    <span class="hljs-keyword">if</span> ((col &lt;= MAX_COL &amp;&amp; col % CONSTANT_EIGHT == <span class="hljs-number">0</span> &amp;&amp; k &lt;= CONSTANT_EIGHT) || (col &lt; CONSTANT_EIGHT)) &#123;<br>        <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span>;<br>    &#125;<br>    <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>为什么 Perf 要求 col 是 8 的倍数且 k ≤ 8？读完 §4.3 就明白：Perf kernel 用硬件 <code>Sort32</code> 对”补齐到 32 个元素的一行”排序，再用一个 32 位的 <code>GatherMask</code> 掩码同时挑出 k 个值和 k 个下标；k ≤ 8 时 2k 个位置才装得进一个掩码。</p>
+<p><strong>routing</strong>：只有一个 <code>MoeInitRoutingV2TilingBase</code>，由 <code>GetTilingKey()</code> 选路（<code>moe_init_routing_v2_tiling.cpp:388-413</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function"><span class="hljs-type">uint64_t</span> <span class="hljs-title">MoeInitRoutingV2TilingBase::GetTilingKey</span><span class="hljs-params">()</span> <span class="hljs-type">const</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">if</span> (isFullLoad) &#123;<br>        <span class="hljs-keyword">return</span> TILING_KEY_HIGH_PERFORMANCE;          <span class="hljs-comment">// 20000</span><br>    &#125;<br>    context_-&gt;<span class="hljs-built_in">SetScheduleMode</span>(<span class="hljs-number">1</span>);<br>    <span class="hljs-type">bool</span> histWithRegBase = regBase &amp;&amp; expertNum &lt;= HIST_REGBASE_MAX_EXPERT_NUM;<br>    <span class="hljs-keyword">if</span> (dropPadMode == <span class="hljs-number">0</span>) &#123;<br>        <span class="hljs-keyword">if</span> (totalLength &lt;= sortLoopMaxElement) &#123; <span class="hljs-comment">// 排序只用到一个核排序</span><br>            <span class="hljs-keyword">return</span> histWithRegBase ? TILING_KEY_DROPLESS_HIST_REGBASE_SORT_ONE_CORE : TILING_KEY_DROPLESS_SORT_ONE_CORE;<br>        &#125; <span class="hljs-keyword">else</span> &#123;<br>            <span class="hljs-keyword">return</span> histWithRegBase ? TILING_KEY_DROPLESS_HIST_REGBASE_SORT_MULTI_CORE : TILING_KEY_DROPLESS_SORT_MULTI_CORE;<br>        &#125;<br>    &#125; <span class="hljs-comment">// ... dropPadMode == 1 时对称地返回 10011 / 10012</span><br>    <span class="hljs-keyword">return</span> tilingKey_;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>条件</th>
+<th>kernel 流程</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>20000</td>
+<td><code>IsFullLoad()</code>：totalLength ≤ 单核排序上限、cols ≤ 16376、dropless、UB 装得下</td>
+<td><code>MoeV2FullLoad</code>：每核冗余排序，无多核同步</td>
+</tr>
+<tr>
+<td>10001 &#x2F; 10002</td>
+<td>dropless，按 totalLength 是否超过 <code>sortLoopMaxElement</code> 分单核 &#x2F; 多核</td>
+<td>Sort → ExpertTokenOut → SrcToDst → GatherOut，每步之间 <code>SyncAll</code></td>
+</tr>
+<tr>
+<td>10011 &#x2F; 10012</td>
+<td>drop&amp;pad，同上</td>
+<td>Sort → ExpertTokenOut → SrcToDstWithCapacity → GatherOut</td>
+</tr>
+<tr>
+<td>11001 … 11012</td>
+<td>950 且 expertNum ≤ 256</td>
+<td>直方图改用 regbase 指令的变体</td>
+</tr>
+</tbody></table>
+<h3 id="3-3-用-§1-3-的-shape-算一遍-tiling"><a href="#3-3-用-§1-3-的-shape-算一遍-tiling" class="headerlink" title="3.3 用 §1.3 的 shape 算一遍 tiling"></a>3.3 用 §1.3 的 shape 算一遍 tiling</h3><p><strong>gating（row &#x3D; 1024，col &#x3D; 8，k &#x3D; 2，fp32，renorm &#x3D; 0）</strong></p>
+<ol>
+<li>选路：col &#x3D; 8 ≤ 1024，8 % 8 &#x3D;&#x3D; 0，k &#x3D; 2 ≤ 8，非 950 → <strong>Perf</strong>，key &#x3D; 100000 + 3×1000 + 0 + 1×10 + colNumKey(8) &#x3D; 100000 + 3000 + 10 + 1 &#x3D; <strong>103011</strong>（renorm &#x3D; 1 则为 103111）。</li>
+<li>对齐：<code>gatingAlignCol = CeilDiv(8, 32) × 32 = 32</code>（TopK 要求一行 32 个元素对齐）；<code>colBytesAlign = CeilDiv(8, 8) × 8 = 8</code>（softmax 只要求 32 字节对齐，8 个 fp32 正好 32 B）；<code>kAlign = CeilDiv(2, 8) × 8 = 8</code>。</li>
+<li>每核行数：<code>calcMaxRowInUb</code> 从 <code>blockRow = CeilDiv(1024, 40) = 26</code> 开始试，<code>isBufferSizeEnough(26, …)</code> 需要 96 + 2×32 + 26×32×4×(6 + 1) &#x3D; 26784 B ≤ 192 KB → 一次就够，<strong>maxRow &#x3D; 26</strong>，<code>bufferElemSize = max(26 × 32, 64) = 832</code>。</li>
+<li>核切分（<code>moe_gating_top_k_softmax_v2_tiling_perf.cpp:116-118</code>）：<code>blockFormer = 26</code>，<code>blockNum = CeilDiv(1024, 26) = 40</code>，<code>blockTail = 1024 − 39 × 26 = 10</code>。前 39 个核各 26 行，最后一个核 10 行；<code>ubLoopOfFormerBlock = CeilDiv(26, 26) = 1</code>，即每个核一次 UB 循环就处理完。</li>
+<li>掩码：<code>topKValuesMask = GenValuesMask(2) = 0b0101</code>，<code>topKIndicesMask = GenIndicesMask(2) = 0b1010</code>。</li>
+</ol>
+<div style="display:flex;gap:3px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:90%;">
+  <span style="background:#e8f5e9;padding:3px 6px;border-radius:3px;">核 0：26 行</span>
+  <span style="background:#e8f5e9;padding:3px 6px;border-radius:3px;">核 1：26 行</span>
+  <span style="background:#f1f8e9;padding:3px 6px;border-radius:3px;">…</span>
+  <span style="background:#e8f5e9;padding:3px 6px;border-radius:3px;">核 38：26 行</span>
+  <span style="background:#fff3e0;padding:3px 6px;border-radius:3px;">核 39：10 行（tail）</span>
+  <span style="padding:0 6px;">共 40 核，每核 1 次 UB 循环</span>
+</div>
+
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>值</th>
+<th>算式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>row</code> &#x2F; <code>col</code> &#x2F; <code>k</code></td>
+<td>1024 &#x2F; 8 &#x2F; 2</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>colAlign</code> &#x2F; <code>colBytesAlign</code> &#x2F; <code>kAlign</code></td>
+<td>32 &#x2F; 8 &#x2F; 8</td>
+<td>见上</td>
+</tr>
+<tr>
+<td><code>blockNum</code> &#x2F; <code>blockFormer</code> &#x2F; <code>blockTail</code></td>
+<td>40 &#x2F; 26 &#x2F; 10</td>
+<td>CeilDiv(1024, 40)</td>
+</tr>
+<tr>
+<td><code>ubFormer</code> &#x2F; <code>ubTailOfFormerBlock</code> &#x2F; <code>ubTailOfTailBlock</code></td>
+<td>26 &#x2F; 26 &#x2F; 10</td>
+<td>一次装下</td>
+</tr>
+<tr>
+<td><code>bufferElemSize</code></td>
+<td>832</td>
+<td>26 × 32</td>
+</tr>
+<tr>
+<td><code>topKValuesMask</code> &#x2F; <code>topKIndicesMask</code></td>
+<td>5 &#x2F; 10</td>
+<td>0b0101 &#x2F; 0b1010</td>
+</tr>
+</tbody></table>
+<p><strong>routing（n &#x3D; 1024，k &#x3D; 2，cols &#x3D; 1024，expertNum &#x3D; 8，dropless，bf16）</strong></p>
+<ol>
+<li><code>totalLength = n × k = 2048</code>；<code>activateNum = min(2048, active_num=2048) = 2048</code>（<code>active_num</code> 传 0 时取全长）。</li>
+<li>单核排序上限：<code>sortLoopMaxElement = 196608 / (4 × 2 × 4) / 32 × 32 = 6144</code>（一个排序元素要 value + index 两份 int32，再乘 4 份工作区，见 §3.3 常量 <code>NUM_TWO * NUM_FOUR</code>）。</li>
+<li><code>IsFullLoad()</code>（<code>moe_init_routing_v2_tiling.cpp:694-715</code>）：2048 ≤ 6144 ✓，1024 ≤ 16376 ✓，dropless ✓；再算 UB：sortSpace &#x3D; 2048 × 4 × 6 &#x3D; 49152，otherSpace &#x3D; 2048 × 4 × 3 &#x3D; 24576，expertSpace &#x3D; 32，每核 x 行数 &#x3D; ⌊1024 &#x2F; 40⌋ + 2 &#x3D; 27（余数 24 &gt; 1 故加 2），gatherSpace &#x3D; 2048 B × 27 &#x3D; 55296；剩余 196608 − 49152 − 24576 − 32 − 55296 &#x3D; <strong>67552 B &gt; 0</strong> → <strong>全加载，key &#x3D; 20000</strong>。</li>
+<li>子 tiling：<code>vbsComputeParamsOp.needCoreNum = 1</code>（排序本身一个核就够）；<code>vmsMiddleComputeParamsOp.needCoreNum = 0</code>（无需中间归并）；<code>sortOutComputeParamsOp.oneLoopMaxElements = 2040</code>；<code>gatherOutComputeParamsOp</code>：<code>needCoreNum = 40</code>，<code>perCoreRows = CeilDiv(2048, 40) = 52</code>，<code>lastCoreRows = 2048 − 39 × 52 = 20</code>，<code>perCorePerLoopRows = 52</code>，<code>perLoopCols = 1024</code>，<code>colLoops = 1</code>。</li>
+</ol>
+<h3 id="3-4-workspace-大小"><a href="#3-4-workspace-大小" class="headerlink" title="3.4 workspace 大小"></a>3.4 workspace 大小</h3><p>gating 只申请系统 workspace：<code>SYSTEM_WORKSPACE = 16 MB</code>（<code>moe_gating_top_k_softmax_v2_tiling_perf.cpp:155-159</code>），UT 断言 16777216。</p>
+<p>routing 除 16 MB 外还要三块（<code>moe_init_routing_v2_tiling.cpp:415-433</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">size_t</span> expertTokenFlagSize = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(aivNum) * <span class="hljs-number">2U</span> * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int32_t</span>);<br><span class="hljs-type">size_t</span> scatterWorkspaceSize = <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(totalLength * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int32_t</span>) * NUM_TWO);<br>sortWorkspaceSize =<br>    is310P ? <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(totalLength * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>) * REGIONP_ROPOSAL_SIZE * NUM_THREE + SYNC_WORKSPACE) :<br>             <span class="hljs-keyword">static_cast</span>&lt;<span class="hljs-type">size_t</span>&gt;(totalLength * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>) * NUM_TWO * NUM_THREE);<br></code></pre></td></tr></table></figure>
+
+<p>代入：排序工作区 2048 × 4 × 2 × 3 &#x3D; 49152 B，散射工作区 2048 × 4 × 2 &#x3D; 16384 B，核同步标志 40 × 2 × 4 &#x3D; 320 B，合计 16777216 + 65856 &#x3D; <strong>16843072 B ≈ 16.06 MB</strong>。即使走 20000 不用这些中间区，tiling 仍按通用模板申请——workspace 多申请不浪费多少，少申请会出错。</p>
+<h2 id="4-Device-侧：Kernel-设计"><a href="#4-Device-侧：Kernel-设计" class="headerlink" title="4. Device 侧：Kernel 设计"></a>4. Device 侧：Kernel 设计</h2><h3 id="4-1-kernel-入口与按-key-分发"><a href="#4-1-kernel-入口与按-key-分发" class="headerlink" title="4.1 kernel 入口与按 key 分发"></a>4.1 kernel 入口与按 key 分发</h3><p>gating 入口是一棵 36 个分支的 if 树（<code>moe/moe_gating_top_k_softmax_v2/op_kernel/moe_gating_top_k_softmax_v2.cpp:59-72, 122-124</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">extern</span> <span class="hljs-string">&quot;C&quot;</span> <span class="hljs-function">__global__ __aicore__ <span class="hljs-type">void</span> <span class="hljs-title">moe_gating_top_k_softmax_v2</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    GM_ADDR gating, GM_ADDR finished, GM_ADDR out, GM_ADDR indicesOut, GM_ADDR softmaxOut, GM_ADDR workspace,</span></span><br><span class="hljs-params"><span class="hljs-function">    GM_ADDR tiling)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">KERNEL_TASK_TYPE_DEFAULT</span>(KERNEL_TYPE_MIX_AIV_1_0);<br>    <span class="hljs-keyword">if</span> (g_coreType == AIC) &#123;<br>        <span class="hljs-keyword">return</span>;<br>    &#125;<br>    <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">101010</span>)) &#123;<br>        <span class="hljs-built_in">MOE_GATING_TOP_K_SOFTMAX_V2_EK_FULL_LOAD_IMPL</span>(<span class="hljs-type">float</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>);   <span class="hljs-comment">// &lt;dtype, 缓冲数, renorm&gt;</span><br>        <span class="hljs-keyword">return</span>;<br>    &#125; <span class="hljs-comment">// ...</span><br>    <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">103011</span>)) &#123;<br>        <span class="hljs-built_in">MOE_GATING_TOP_K_SOFTMAX_V2_PERF_IMPL</span>(<span class="hljs-type">float</span>, <span class="hljs-number">0</span>, ColRangeEnum::SMALLER_THAN_8);<br>        <span class="hljs-keyword">return</span>;<br>    &#125; <span class="hljs-comment">// ...</span><br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>宏 <code>MOE_GATING_TOP_K_SOFTMAX_V2_PERF_IMPL</code> 展开后是 <code>GET_TILING_DATA_WITH_STRUCT</code> + <code>MoeGatingTopKSoftmaxV2Perf&lt;INPUT_TYPE, RENORM, COL_RANGE&gt;</code> 的 <code>Init/Process</code>。三个模板参数把 dtype、renorm、col 范围变成 <code>if constexpr</code>，同一段源码为不同 key 编译出不同的指令序列——这是第 01 篇讲的”<code>TILING_KEY_IS</code> 按键独立编译”在 MoE 里的用法。</p>
+<p>routing 入口对 950（<code>__NPU_ARCH__ == 3510</code>）、310P（<code>__CCE_AICORE__ == 200</code>）和其余平台分别写了三段，A2&#x2F;A3 走最后一段（<code>moe/moe_init_routing_v2/op_kernel/moe_init_routing_v2.cpp:188-195</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-keyword">if</span> (<span class="hljs-built_in">TILING_KEY_IS</span>(<span class="hljs-number">20000</span>)) &#123;<br>    TPipe sortPipe;<br>    MoeV2FullLoad&lt;DTYPE_X&gt; op;<br>    op.<span class="hljs-built_in">Init</span>(x, expertIdx, expandedX, expandedRowIdx, expertTokensCountOrCumsum, userWS, t, &amp;sortPipe);<br>    op.<span class="hljs-built_in">Process</span>();<br>    sortPipe.<span class="hljs-built_in">Destroy</span>();<br>    <span class="hljs-keyword">return</span>;<br>&#125;<br><span class="hljs-comment">// 以下是 10001/10011 → MoeV2SortOneCore，10002/10012 → MoeV2SortMultiCore，</span><br><span class="hljs-comment">// 再接 MoeV2ExpertTokenOut / MoeV2SrcToDstOp / MoeV2GatherOut 的通用流程</span><br></code></pre></td></tr></table></figure>
+
+<h3 id="4-2-数据流"><a href="#4-2-数据流" class="headerlink" title="4.2 数据流"></a>4.2 数据流</h3><p>gating 的 Perf kernel，以 renorm &#x3D; 0、fp32 为例：</p>
+<pre><code class=" mermaid">flowchart LR
+    subgraph CORE[&quot;每个向量核（本核 26 行）&quot;]
+        GM[&quot;GM gating 26×8 fp32 = 832 B&quot;]
+        Q1[&quot;gatingQueue 双缓冲&quot;]
+        SM[&quot;SoftmaxFP32Perf: ReduceMax → Sub → Exp → ReduceSum → Div&quot;]
+        SO[&quot;softmaxResultOutQueue 26×8 fp32&quot;]
+        RR[&quot;Rearrange 8 → 32 元素对齐&quot;]
+        PD[&quot;DuplicatePad 补 -inf 到 32 个&quot;]
+        IX[&quot;InitIndex 0..31&quot;]
+        S32[&quot;Sort32 26 次 repeat&quot;]
+        GMK[&quot;GatherMask 掩码 0101 / 1010 取 top-2 值与下标&quot;]
+        TQ[&quot;topKOutsQueue 值 26×2 + 下标 26×2&quot;]
+        OUT[&quot;GM y / expert_idx 各 208 B&quot;]
+        GM --&gt;|&quot;CopyIn DataCopyPad&quot;| Q1
+        Q1 --&gt; SM --&gt; SO
+        SO --&gt;|&quot;softmaxFlag=1 时 CopyOutSoftmax 832 B&quot;| GM2[&quot;GM softmax_result&quot;]
+        SO --&gt; RR --&gt; PD --&gt; IX --&gt; S32 --&gt; GMK --&gt; TQ
+        TQ --&gt;|&quot;CopyOutPhase0&quot;| OUT
+    end
+</code></pre>
+
+<p>routing 的全加载 kernel：</p>
+<pre><code class=" mermaid">flowchart TD
+    subgraph ALL[&quot;40 个核各自冗余执行（blockIdx 小于 40）&quot;]
+        CI[&quot;CopyIn: expert_idx 2048×int32 + ArithProgression 0..2047&quot;]
+        NEG1[&quot;Cast fp32 → 乘 -1&quot;]
+        S1[&quot;Sort 64 次 repeat（每 32 个元素一次）&quot;]
+        EX1[&quot;Extract → sortedExpertIdx, sortedRowIdx&quot;]
+        NEG2[&quot;sortedRowIdx 乘 -1，值改为 0..2047&quot;]
+        S2[&quot;再 Sort 一次&quot;]
+        EX2[&quot;Extract → expandedRowIdx = [2, 0, 3, 1] 这种&quot;]
+    end
+    C0[&quot;仅核 0：CopyOutIdx 写 expanded_row_idx 8 KB&quot;]
+    C39[&quot;仅核 39：标量循环统计每专家 token 数 → cumsum [8]&quot;]
+    CX[&quot;每核 CopyOutX：读 x 的 26 行，按 expandedRowIdx 写出 52 行&quot;]
+    CI --&gt; NEG1 --&gt; S1 --&gt; EX1 --&gt; NEG2 --&gt; S2 --&gt; EX2
+    EX2 --&gt; C0
+    EX1 --&gt; C39
+    EX2 --&gt; CX
+</code></pre>
+
+<p>两张图放在一起能看出两种截然不同的并行哲学：gating 的 40 个核<strong>各管一段互不相干的行</strong>，没有同步；routing 的排序结果是全局的（第 i 行该去哪取决于所有 token 的专家号），通用模板只能”一个核排序 → 同步 → 所有核读结果”，而全加载模板干脆让<strong>每个核都把 2048 个元素排一遍</strong>，省掉同步。</p>
+<h3 id="4-3-核心计算步骤"><a href="#4-3-核心计算步骤" class="headerlink" title="4.3 核心计算步骤"></a>4.3 核心计算步骤</h3><h4 id="4-3-1-gating：四步-softmax，全程-fp32"><a href="#4-3-1-gating：四步-softmax，全程-fp32" class="headerlink" title="4.3.1 gating：四步 softmax，全程 fp32"></a>4.3.1 gating：四步 softmax，全程 fp32</h4><p><code>SoftmaxFP32Perf</code>（<code>moe_gating_top_k_softmax_v2_perf.h:364-375</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">SoftmaxFP32Perf</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; dst, <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; src, <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; tmpBuffer0,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; tmpBuffer1, <span class="hljs-type">const</span> <span class="hljs-type">int32_t</span> curRowsNum, <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> colBytesAlign,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> col)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-built_in">ReduceMaxFP32Perf</span>(tmpBuffer0, src, tmpBuffer1, curRowsNum, colBytesAlign, col);<br>    <span class="hljs-built_in">SubInlineBrcFP32Perf</span>(dst, src, tmpBuffer0, tmpBuffer1, curRowsNum, colBytesAlign);<br>    <span class="hljs-built_in">Exp</span>(dst, dst, curRowsNum * colBytesAlign);<br>    <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    <span class="hljs-built_in">ReduceSumFP32Perf</span>(tmpBuffer0, dst, tmpBuffer1, curRowsNum, colBytesAlign, col);<br>    <span class="hljs-built_in">DivInlineBrcFP32Perf</span>(dst, dst, tmpBuffer0, tmpBuffer1, curRowsNum, colBytesAlign);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>就是标准的”减最大值 → exp → 除以和”。两个细节：<code>Brcb</code> 把每行一个标量（最大值 &#x2F; 和）广播成 8 个，再按行做 <code>Sub</code> &#x2F; <code>Div</code>；<code>DuplicatePadValue</code> 在做 <code>ReduceMax</code> 之前把补齐位置填 <code>-inf</code>、做 <code>ReduceSum</code> 之前填 0，这样 padding 不参与归约。对 §1.3 的 col &#x3D; 8，走的是 <code>colRange == SMALLER_THAN_8</code> 分支：一行 8 个 fp32 正好 32 字节 &#x3D; 1 个 block，一条带 counter 掩码的 <code>BlockReduceMaxIntrinsicsImpl</code>（掩码 26 × 8 &#x3D; 208 个元素）就把 26 行的最大值一次算完。fp16 &#x2F; bf16 输入先 <code>Cast</code> 成 fp32 再进这个函数（<code>ComputePhase1</code> 的 <code>else</code> 分支），最后用 <code>CAST_RINT</code> 转回原类型。</p>
+<h4 id="4-3-2-gating：TopK-在-NPU-上怎么做——排序-掩码抽取"><a href="#4-3-2-gating：TopK-在-NPU-上怎么做——排序-掩码抽取" class="headerlink" title="4.3.2 gating：TopK 在 NPU 上怎么做——排序 + 掩码抽取"></a>4.3.2 gating：TopK 在 NPU 上怎么做——排序 + 掩码抽取</h4><p><code>TopKFP32Perf</code>（<code>moe_gating_top_k_softmax_v2_perf.h:639-662</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function">__aicore__ <span class="hljs-keyword">inline</span> <span class="hljs-type">void</span> <span class="hljs-title">TopKFP32Perf</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; dstValues, <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">int32_t</span>&gt;&amp; dstIndices, <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; src,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">uint32_t</span>&gt;&amp; pattern, <span class="hljs-type">const</span> LocalTensor&lt;<span class="hljs-type">float</span>&gt;&amp; tmpBuffer, <span class="hljs-type">const</span> <span class="hljs-type">int32_t</span> curRowsNum,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> MoeGatingTopKSoftmaxV2PerfTilingData* __restrict tilingData)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-keyword">if</span> (tilingData-&gt;k == <span class="hljs-number">1</span> &amp;&amp; tilingData-&gt;colBytesAlign &lt;= REDUCE_MAX_SIZE) &#123;<br>        <span class="hljs-built_in">WholeReduceMax</span>(<br>            tmpBuffer, src, tilingData-&gt;colBytesAlign, curRowsNum, BLOCK_BYTES, <span class="hljs-number">1</span>,<br>            tilingData-&gt;colBytesAlign / CONSTANT_EIGHT, ReduceOrder::ORDER_VALUE_INDEX);<br>        <span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-built_in">Rearrange</span>(dstValues, src, curRowsNum, tilingData);       <span class="hljs-comment">// 32 字节对齐 → 32 元素对齐</span><br>        <span class="hljs-built_in">DuplicatePad</span>(dstValues, curRowsNum, tilingData);         <span class="hljs-comment">// 补 -inf</span><br>        <span class="hljs-built_in">InitIndex</span>(dstIndices, curRowsNum, tilingData);           <span class="hljs-comment">// 0, 1, ..., 31</span><br>        <span class="hljs-built_in">SortFP32Perf</span>(tmpBuffer, dstValues, dstIndices, curRowsNum, tilingData);<br>        <span class="hljs-keyword">if</span> (tilingData-&gt;colAlign &gt; SORT_UNIT) &#123;<br>            <span class="hljs-built_in">MergeSortFP32Perf</span>(tmpBuffer, tmpBuffer, dstValues, curRowsNum, tilingData);<br>        &#125;<br>    &#125;<br>    <span class="hljs-built_in">ExtractKFP32Perf</span>(dstValues, dstIndices, tmpBuffer.<span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(), pattern, curRowsNum, tilingData);<br>    <span class="hljs-keyword">if</span> (exitFinished) &#123;<br>        <span class="hljs-built_in">UpdateIndices</span>(dstIndices, tmpBuffer.<span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">int32_t</span>&gt;(), pattern, curRowsNum, tilingData);<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>把它拆开看：</p>
+<ol>
+<li><strong>k &#x3D; 1 且 col ≤ 64 时根本不排序</strong>：<code>WholeReduceMax(…, ORDER_VALUE_INDEX)</code> 一条指令同时返回最大值和它的下标。</li>
+<li><strong>否则排序</strong>。<code>SortFP32Perf</code> 调用硬件指令 <code>Sort32(dst, src0, src1, colAlign × curRowsNum / 32)</code>，每次 repeat 对 32 个 (key, index) 对排序。对本例 colAlign &#x3D; 32，一行正好一个 repeat，共 26 次。</li>
+<li><strong>col &gt; 32 时多路归并</strong>：<code>MergeSortFP32Perf</code> 先把每 32 个的排序结果用 <code>MrgSort</code> 四路归并（<code>MERGE_LIST_MAX_NUM = 4</code>），最多支持 128 个专家；超过 128 再分段归并、最后两路合一。这就是 Perf 要求 col ≤ 1024 的来源。</li>
+<li><strong>用掩码抽取 top-k</strong>：<code>ExtractKFP32Perf</code> 对排好的结果做两次 <code>GatherMask</code>，一次用 <code>topKValuesMask</code>，一次用 <code>topKIndicesMask</code>。掩码由 Host 端生成（<code>moe_gating_top_k_softmax_v2_tiling_perf.cpp:42-58</code>）：</li>
+</ol>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> <span class="hljs-title">GenIndicesMask</span><span class="hljs-params">(<span class="hljs-type">int64_t</span> k)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint32_t</span> mask = TWO; <span class="hljs-comment">// 10</span><br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt; k; ++i) &#123;<br>        mask = (mask &lt;&lt; TWO) | TWO;<br>    &#125;<br>    <span class="hljs-keyword">return</span> mask;<br>&#125;<br><span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> <span class="hljs-title">GenValuesMask</span><span class="hljs-params">(<span class="hljs-type">int64_t</span> k)</span></span><br><span class="hljs-function"></span>&#123;<br>    <span class="hljs-type">uint32_t</span> mask = <span class="hljs-number">1</span>; <span class="hljs-comment">// 01</span><br>    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt; k; ++i) &#123;<br>        mask = (mask &lt;&lt; TWO) | <span class="hljs-number">1</span>;<br>    &#125;<br>    <span class="hljs-keyword">return</span> mask;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>k &#x3D; 2 时值掩码是 <code>0b0101</code>、下标掩码是 <code>0b1010</code>——奇偶位各取一半。这说明 <code>Sort32</code> 的输出布局是 <strong>(key₀, idx₀, key₁, idx₁, …) 交错</strong>的 64 个元素，<code>GatherMask</code> 的 64 位掩码（两个 uint32）从中一次性挑出 k 个值和 k 个下标并压紧。代码注释写明了 k ≤ 8 的原因：”only k &lt;&#x3D; 8 is supported in this class, so one uint32 number is enough to do GatherMask”。</p>
+<ol start="5">
+<li><strong>finished 处理</strong>：<code>UpdateIndices</code> 把 finished 标志转成 int32、乘 col、广播到 k 份，再与下标取 <code>Max</code>——下标总小于 col，所以 finished 行的下标被”顶”成 col，即 num_experts。</li>
+</ol>
+<h4 id="4-3-3-routing：两次排序，取负把降序变升序"><a href="#4-3-3-routing：两次排序，取负把降序变升序" class="headerlink" title="4.3.3 routing：两次排序，取负把降序变升序"></a>4.3.3 routing：两次排序，取负把降序变升序</h4><p><code>SortCompute</code>（<code>moe_v2_init_routing_fullload.h:92-131</code>，有删节）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs cpp">LocalTensor&lt;<span class="hljs-type">int32_t</span>&gt; inLocal = sortDataCopyInQueue.<span class="hljs-built_in">DeQue</span>&lt;<span class="hljs-type">int32_t</span>&gt;();<br>LocalTensor&lt;<span class="hljs-type">int32_t</span>&gt; expertIdxLocal = inLocal[<span class="hljs-number">0</span>];<br>LocalTensor&lt;<span class="hljs-type">float</span>&gt; expertIdxLocalFp32 = expertIdxLocal.<span class="hljs-built_in">ReinterpretCast</span>&lt;<span class="hljs-type">float</span>&gt;();<br><span class="hljs-built_in">Cast</span>(expertIdxLocalFp32, expertIdxLocal, RoundMode::CAST_ROUND, <span class="hljs-keyword">this</span>-&gt;totalLength);<br><span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br><span class="hljs-built_in">Muls</span>(expertIdxLocalFp32, expertIdxLocalFp32, (<span class="hljs-type">float</span>)<span class="hljs-number">-1</span>, <span class="hljs-keyword">this</span>-&gt;totalLength);     <span class="hljs-comment">// 取负</span><br><span class="hljs-comment">// ... 尾部不足 32 个的部分用 MIN_FP32 补齐 ...</span><br><span class="hljs-built_in">ArithProgression</span>&lt;<span class="hljs-type">int32_t</span>&gt;(inLocal[<span class="hljs-keyword">this</span>-&gt;sortNum_], <span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-keyword">this</span>-&gt;totalLength);    <span class="hljs-comment">// 值 = 0..N-1</span><br>LocalTensor&lt;<span class="hljs-type">float</span>&gt; sortedLocal = sortedBuffer.<span class="hljs-built_in">Get</span>&lt;<span class="hljs-type">float</span>&gt;(<span class="hljs-built_in">GetSortLen</span>&lt;<span class="hljs-type">float</span>&gt;(<span class="hljs-keyword">this</span>-&gt;sortNum_));<br><span class="hljs-built_in">Sort</span>&lt;<span class="hljs-type">float</span>, <span class="hljs-literal">true</span>&gt;(sortedLocal, concatLocal, rowIdxLocal, tempTensor, <span class="hljs-keyword">this</span>-&gt;sortNum_ / ONE_REPEAT_SORT_NUM);<br><span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br>LocalTensor&lt;<span class="hljs-type">float</span>&gt; expandedExpertIdxLocal = expandedExpertIdxCopyOutQueue_.<span class="hljs-built_in">AllocTensor</span>&lt;<span class="hljs-type">float</span>&gt;();<br>LocalTensor&lt;<span class="hljs-type">uint32_t</span>&gt; expandDstToSrcRowLocal = expandDstToSrcRowQueue_.<span class="hljs-built_in">AllocTensor</span>&lt;<span class="hljs-type">uint32_t</span>&gt;();<br><span class="hljs-built_in">Extract</span>(expandedExpertIdxLocal, expandDstToSrcRowLocal, sortedLocal, <span class="hljs-keyword">this</span>-&gt;sortNum_ / ONE_REPEAT_SORT_NUM);<br><span class="hljs-built_in">PipeBarrier</span>&lt;PIPE_V&gt;();<br><span class="hljs-comment">// ... 取回正的专家号：expandedExpertIdxLocal 乘 -1 再 Cast 回 int32 ...</span><br></code></pre></td></tr></table></figure>
+
+<p>这段里有三个值得记住的技巧：</p>
+<ul>
+<li><strong>取负</strong>：<code>Sort&lt;float, true&gt;</code> 的输出按 key <strong>降序</strong>排（从两次取负和 gating 里 <code>-inf</code> 补在尾部可以反推），先对专家号乘 −1，降序排 −x 就等于升序排 x，专家 0 的 token 自然排在最前。</li>
+<li><strong>int32 当 float 排</strong>：专家号和行号都是非负整数，<code>Cast</code> 到 fp32 后比较大小与整数比较一致（totalLength ≤ 6144 远小于 fp32 的 2²⁴ 精确整数范围），这样能复用 fp32 的排序指令。</li>
+<li><strong>排序即位置映射</strong>：第二次排序把第一次得到的 <code>sortedRowIdx</code> 取负后作 key、用 <code>0..N−1</code> 作值，降序排完再 <code>Extract</code>，得到的值序列正好是 <code>expandedRowIdx</code>——一次排序代替了 N 次”按位置散写”。拿 §1.2 的例子验证：sortedRowIdx &#x3D; [1, 3, 0, 2]，取负 [−1, −3, 0, −2] 降序 → [0, −1, −2, −3]，对应的值 [2, 0, 3, 1]，与手算一致。</li>
+</ul>
+<p><code>sortNum_ / ONE_REPEAT_SORT_NUM</code> &#x3D; 2048 &#x2F; 32 &#x3D; 64 次 repeat，每次排 32 对。通用模板里 <code>MoeV2SortOneCore</code> &#x2F; <code>MoeV2SortMultiCore</code> 做的是同样的排序，只是超过 6144 个元素时先按核切分、各核排完再由一个核用 <code>MrgSort</code> 归并（<code>moe_v2_mrgsort.h</code>），而且结果写到 workspace 供所有核读取。</p>
+<h4 id="4-3-4-routing：每专家-token-数怎么统计"><a href="#4-3-4-routing：每专家-token-数怎么统计" class="headerlink" title="4.3.4 routing：每专家 token 数怎么统计"></a>4.3.4 routing：每专家 token 数怎么统计</h4><p>README 写的是”直方图再 cumsum”，kernel 里并没有显式的直方图指令，而是利用<strong>排好序后相同专家号连续</strong>这一事实，用一个标量循环做游程统计（<code>moe_v2_init_routing_fullload.h:204-231</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">int32_t</span> lastExpertId = expandedExpertIdx.<span class="hljs-built_in">GetValue</span>(<span class="hljs-number">0</span>);<br><span class="hljs-type">int64_t</span> tokenCount = <span class="hljs-number">0</span>;<br><span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-keyword">this</span>-&gt;totalLength; i++) &#123;<br>    <span class="hljs-type">int32_t</span> curExpertId = expandedExpertIdx.<span class="hljs-built_in">GetValue</span>(i);<br>    tokenCount++;<br>    <span class="hljs-keyword">while</span> (lastExpertId &lt; curExpertId) &#123;<br>        expertTokensCount.<span class="hljs-built_in">SetValue</span>(lastExpertId, tokenCount - <span class="hljs-number">1</span>);<br>        <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;expertTokensCountOrCumsumFlag == EXERPT_TOKENS_COUNT) &#123;<br>            tokenCount = <span class="hljs-number">1</span>;                       <span class="hljs-comment">// 要 count：每换一个专家就重新计数</span><br>        &#125;<br>        lastExpertId++;<br>    &#125;<br>&#125;<br>expertTokensCount.<span class="hljs-built_in">SetValue</span>(lastExpertId, tokenCount);<br><span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span>-&gt;expertTokensCountOrCumsumFlag == EXERPT_TOKENS_CUMSUM) &#123;<br>    lastExpertId++;<br>    <span class="hljs-keyword">while</span> (lastExpertId &lt; <span class="hljs-keyword">this</span>-&gt;expertNum) &#123;     <span class="hljs-comment">// 要 cumsum：后面的专家沿用累计值</span><br>        expertTokensCount.<span class="hljs-built_in">SetValue</span>(lastExpertId, tokenCount);<br>        lastExpertId++;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>循环走一遍 2048 个元素，<code>tokenCount</code> 一直是累计值：遇到专家号跳变就把当前累计值写给上一个专家，这就是 cumsum；若 flag 要求 count，就在跳变时把计数器重置为 1。没有 token 的专家（如 §1.2 的专家 0）靠 <code>while (lastExpertId &lt; curExpertId)</code> 补 0。<code>GetValue / SetValue</code> 是逐元素的标量访问，2048 次循环在向量核上很慢，但排序本身才是瓶颈，这一步只在最后一个排序核上做一次。</p>
+<h4 id="4-3-5-routing：scatter-写出-expanded-x"><a href="#4-3-5-routing：scatter-写出-expanded-x" class="headerlink" title="4.3.5 routing：scatter 写出 expanded_x"></a>4.3.5 routing：scatter 写出 expanded_x</h4><p><code>CopyOutX</code>（<code>moe_v2_init_routing_fullload.h:245-284</code>，有删节）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-type">int64_t</span> curRowsStart = <span class="hljs-keyword">this</span>-&gt;blockIdx_ * <span class="hljs-keyword">this</span>-&gt;perCoreRows_;<br><span class="hljs-type">int64_t</span> startXRow = curRowsStart / <span class="hljs-keyword">this</span>-&gt;k_;<br><span class="hljs-type">int64_t</span> endXRow = (curRowsStart + <span class="hljs-keyword">this</span>-&gt;coreRows_ - <span class="hljs-number">1</span>) / <span class="hljs-keyword">this</span>-&gt;k_;<br><span class="hljs-built_in">DataCopyPad</span>(xLocal, xGm_[startXRow * <span class="hljs-keyword">this</span>-&gt;cols_], dataXCopyParams, dataXCopyPadParams);   <span class="hljs-comment">// 一次搬入本核要用的 x 行</span><br><span class="hljs-built_in">SetWaitFlag</span>&lt;HardEvent::MTE2_S&gt;(HardEvent::MTE2_S);<br><span class="hljs-type">int64_t</span> k = <span class="hljs-number">0</span>;<br><span class="hljs-keyword">for</span> (<span class="hljs-type">int64_t</span> i = startXRow; i &lt;= endXRow; i++) &#123;                     <span class="hljs-comment">// 按 x 的行（token）遍历</span><br>    <span class="hljs-keyword">for</span> (; k &lt; <span class="hljs-keyword">this</span>-&gt;perCoreRows_ &amp;&amp; curRowsStart / <span class="hljs-keyword">this</span>-&gt;k_ == i; curRowsStart++, k++) &#123;<br>        <span class="hljs-type">int32_t</span> outIndex = expandedRowIdx.<span class="hljs-built_in">GetValue</span>(curRowsStart);     <span class="hljs-comment">// 这个 slot 在 expanded_x 里的目标行</span><br>        <span class="hljs-keyword">if</span> (outIndex &lt; <span class="hljs-keyword">this</span>-&gt;activateRows_) &#123;<br>            <span class="hljs-built_in">DataCopyPad</span>(expandedXGm_[outIndex * <span class="hljs-keyword">this</span>-&gt;cols_], xLocal[(i - startXRow) * inFactor], intriParams);<br>        &#125;<br>    &#125;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>这是**散射（Scatter）**而不是聚合：按源 slot 的顺序遍历，每个 token 的 x 行只从 GM 读一次，再写到 <code>expanded_row_idx</code> 指定的目标行。读是顺序的、写是随机的，但每次写都是一整行 2 KB 的连续块，对 HBM 依然友好。通用模板的 <code>MoeV2GatherOut::CopyOut</code>（<code>moe_v2_gather_out.h:87-137</code>）逻辑相同，只是下标来自 workspace 且多了 drop&amp;pad 时 <code>outIndex == -1</code> 跳过的判断。</p>
+<h3 id="4-4-用-§1-3-的-shape-走一遍单个核"><a href="#4-4-用-§1-3-的-shape-走一遍单个核" class="headerlink" title="4.4 用 §1.3 的 shape 走一遍单个核"></a>4.4 用 §1.3 的 shape 走一遍单个核</h3><p><strong>gating 的核 0（Perf，key 103011）</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>数据量</th>
+<th>指令 &#x2F; 次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CopyIn</code></td>
+<td>gating 26 行 × 8 × 4 B &#x3D; <strong>832 B</strong>（<code>colBytesAlign == col</code>，一条 <code>DataCopyPad</code> 搬 1 块）</td>
+<td>1 次 MTE2</td>
+</tr>
+<tr>
+<td><code>SoftmaxFP32Perf</code></td>
+<td>26 × 8 &#x3D; 208 个 fp32</td>
+<td>BlockReduceMax 1 条（counter 掩码 208）、Sub &#x2F; Exp &#x2F; BlockReduceSum &#x2F; Div 各 1 条</td>
+</tr>
+<tr>
+<td><code>CopyOutSoftmax</code>（flag &#x3D; true）</td>
+<td>26 × 8 × 4 &#x3D; <strong>832 B</strong></td>
+<td>1 次 MTE3</td>
+</tr>
+<tr>
+<td><code>Rearrange</code> + <code>DuplicatePad</code> + <code>InitIndex</code></td>
+<td>26 行 × 32 元素</td>
+<td>DataCopy 1 条、Duplicate 1 条、ArithProgression + Copy 若干</td>
+</tr>
+<tr>
+<td><code>Sort32</code></td>
+<td>26 × 32 对</td>
+<td><strong>26 次 repeat</strong></td>
+</tr>
+<tr>
+<td><code>GatherMask</code> × 2</td>
+<td>每行取 2 个</td>
+<td>各 26 次 repeat</td>
+</tr>
+<tr>
+<td><code>CopyOutPhase0</code></td>
+<td>expert_idx 26 × 2 × 4 &#x3D; <strong>208 B</strong>，y <strong>208 B</strong></td>
+<td>2 次 MTE3</td>
+</tr>
+</tbody></table>
+<p>核 39 只处理 10 行，各步骤同理乘以 10 &#x2F; 26。40 个核合计读 32 KB、写 8 KB + 8 KB + 32 KB，整个算子的数据量还不到一次 L2 缓存的大小——门控算子的耗时几乎全是指发射和同步开销，这也是为什么 Perf 模板要尽量减少指令条数。</p>
+<p><strong>routing 的核 0（全加载，key 20000）</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>数据量</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CopyIn</code></td>
+<td>expert_idx 2048 × 4 &#x3D; <strong>8 KB</strong> + 生成 0..2047</td>
+<td>每个核都搬一份</td>
+</tr>
+<tr>
+<td>第一次 <code>Sort</code></td>
+<td>2048 对</td>
+<td><strong>64 次 repeat</strong></td>
+</tr>
+<tr>
+<td>第二次 <code>Sort</code></td>
+<td>2048 对</td>
+<td>64 次 repeat</td>
+</tr>
+<tr>
+<td><code>CopyOutIdx</code></td>
+<td>expanded_row_idx 8 KB</td>
+<td>只有核 0 写</td>
+</tr>
+<tr>
+<td><code>ComputeExpertTokenCountOrCumsum</code></td>
+<td>2048 次标量读 + 8 次写</td>
+<td>只有核 39 做</td>
+</tr>
+<tr>
+<td><code>CopyOutX</code></td>
+<td>读 x 第 0–25 行 &#x3D; 26 × 2 KB &#x3D; <strong>52 KB</strong>；写 expanded_x 第 0–51 行 &#x3D; 52 × 2 KB &#x3D; <strong>104 KB</strong></td>
+<td>每核一次搬入 x，52 次 <code>DataCopyPad</code> 写出</td>
+</tr>
+</tbody></table>
+<p>40 个核合计读 x 2 MB（每行恰被一个核读一次）、写 expanded_x 4 MB；核 39 只处理 20 个 slot，读 10 行 x、写 20 行。排序部分每个核重复做了 2048 元素的两次排序，总计算量是通用模板的 40 倍，但省掉了 3 次全核 <code>SyncAll</code>——在 2048 这种规模下，排序本身只有 128 次 repeat，同步才是大头。</p>
+<h3 id="4-5-内存管理与-UB-容量验证"><a href="#4-5-内存管理与-UB-容量验证" class="headerlink" title="4.5 内存管理与 UB 容量验证"></a>4.5 内存管理与 UB 容量验证</h3><p><strong>gating Perf kernel 的 UB 分配</strong>（<code>moe_gating_top_k_softmax_v2_perf.h:80-89</code>，<code>bufferElemSize = 832</code>，fp32）：</p>
+<table>
+<thead>
+<tr>
+<th>缓冲区</th>
+<th>份数</th>
+<th>每份</th>
+<th>字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>gatingQueue</code>（输入，双缓冲）</td>
+<td>2</td>
+<td>832 × 4</td>
+<td>6656</td>
+</tr>
+<tr>
+<td><code>finishedQueue</code>（有 finished 时）</td>
+<td>2</td>
+<td>⌈26 × 1 &#x2F; 32⌉ × 32 &#x3D; 32</td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>topKOutsQueue</code>（值 + 下标）</td>
+<td>1</td>
+<td>832 × 4 × 2</td>
+<td>6656</td>
+</tr>
+<tr>
+<td><code>patternTensor</code>（3 个掩码）</td>
+<td>1</td>
+<td>96</td>
+<td>96</td>
+</tr>
+<tr>
+<td><code>tmpTensor</code>（排序 &#x2F; 归约临时）</td>
+<td>1</td>
+<td>832 × 4 × 2</td>
+<td>6656</td>
+</tr>
+<tr>
+<td><code>softmaxResultOutQueue</code></td>
+<td>1</td>
+<td>832 × 4</td>
+<td>3328</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td></td>
+<td><strong>23456 B ≈ 22.9 KB ≤ 192 KB</strong></td>
+</tr>
+</tbody></table>
+<p><strong>routing 全加载 kernel 的 UB 分配</strong>（<code>moe_v2_init_routing_fullload.h:335-355</code>，<code>buffSize = sortNum_ × 4 = 8192</code>，bf16）：</p>
+<table>
+<thead>
+<tr>
+<th>缓冲区</th>
+<th>字节</th>
+<th>算式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>xCopyInQueue_</code></td>
+<td>53248</td>
+<td>AlignBytes(1024, 2) × 26 行</td>
+</tr>
+<tr>
+<td><code>expandedRowIdxCopyOutQueue_</code> &#x2F; <code>expandedExpertIdxCopyOutQueue_</code> &#x2F; <code>expandDstToSrcRowQueue_</code></td>
+<td>8192 × 3</td>
+<td>2048 × 4</td>
+</tr>
+<tr>
+<td><code>expertTokensCopyOutQueue_</code></td>
+<td>32</td>
+<td>AlignBytes(8, 4)</td>
+</tr>
+<tr>
+<td><code>sortDataCopyInQueue_</code>（key + value）</td>
+<td>16384</td>
+<td>8192 × 2</td>
+</tr>
+<tr>
+<td><code>tempBuffer</code> &#x2F; <code>sortedBuffer</code></td>
+<td>16384 × 2</td>
+<td>8192 × 2</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td><strong>127008 B &#x3D; 124 KB ≤ 192 KB</strong></td>
+<td></td>
+</tr>
+</tbody></table>
+<p>Host 端 <code>IsFullLoad()</code> 里的预算（§3.3）比 kernel 实际分配保守一些——它按 6 份排序缓冲计算，而 kernel 实际是 key&#x2F;value 2 份 + temp + sorted 共 4 份，加上 x 的行数按 27 而非 26 估。这种”host 多估一点、device 不越界”的余量是写 tiling 时的常规做法。</p>
+<h2 id="5-性能设计"><a href="#5-性能设计" class="headerlink" title="5. 性能设计"></a>5. 性能设计</h2><p><strong>gating</strong>：</p>
+<ul>
+<li><strong>软件流水</strong>：<code>Process()</code> 先 <code>CopyIn(0)</code>，然后循环体是”算第 i 块 → 搬第 i + 1 块 → 写第 i 块”，配合 <code>gatingQueue</code> 的双缓冲，让 MTE2 搬运与向量计算重叠（<code>moe_gating_top_k_softmax_v2_perf.h:92-108</code>）。本例只有 1 次循环，流水退化为”预取 → 算 → 写”，但 tokens 更多、每核需要多次 UB 循环时就能体现。</li>
+<li><strong>按 col 范围选归约指令</strong>：col ≤ 8 用一条 <code>BlockReduceMax</code>（一行正好一个 block），8 &lt; col ≤ 64 用 <code>WholeReduceMax</code>，col &gt; 64 先按 64 个元素分段再用 <code>Max</code> 归并——三种 <code>colRange</code> 都由 <code>if constexpr</code> 在编译期选定。</li>
+<li><strong>k &#x3D; 1 免排序</strong>：<code>WholeReduceMax(ORDER_VALUE_INDEX)</code> 直接拿到 argmax。</li>
+<li><strong>掩码代替逐元素挑选</strong>：<code>GatherMask</code> 一条指令完成 top-k 的抽取与压紧，不需要标量循环。</li>
+</ul>
+<p><strong>routing</strong>：</p>
+<ul>
+<li><strong>冗余计算换同步</strong>：通用模板 Sort → ExpertTokenOut → SrcToDst → GatherOut 四步之间各要一次 <code>SyncAll</code>（<code>moe_v2_sort_one_core.h:219-221</code>），因为每步都要占用整块 UB、必须等上一步写回 workspace。全加载模板让 40 个核各自把 2048 个元素排两遍，之后各核直接用自己 UB 里的 <code>expandedRowIdx</code> 做 scatter，<strong>一次同步都不需要</strong>。设计文档把这个取舍写得很清楚：”在算子输入 shape 较小的场景，操作间的多核同步时间占比较高，成为性能瓶颈”。</li>
+<li><strong>scatter 而非 gather</strong>：按源 token 顺序读 x，每个 token 行只读一次；若反过来按 expanded_x 的行去 gather，x 的同一行会被不同专家重复读取。</li>
+<li><strong>int32 复用 fp32 排序</strong>：避免为整数单独写一套比较逻辑。</li>
+<li><strong>多核排序时归并树取 4 的幂</strong>：<code>Tiling4VBSMultiCoreCompute</code> 把参与排序的核数向上取到 4^x（<code>moe_init_routing_v2_tiling.cpp:463-467</code>），这样中间归并（<code>Tiling4VMSMiddleCompute</code>）能用满四路 <code>MrgSort</code>。</li>
+</ul>
+<h2 id="6-调用与测试"><a href="#6-调用与测试" class="headerlink" title="6. 调用与测试"></a>6. 调用与测试</h2><p>两个算子都是 aclnn 两段式接口。gating 的第一段（<code>docs/aclnnMoeGatingTopKSoftmaxV2.md</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs cpp"><span class="hljs-function">aclnnStatus <span class="hljs-title">aclnnMoeGatingTopKSoftmaxV2GetWorkspaceSize</span><span class="hljs-params">(</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *x, <span class="hljs-type">const</span> aclTensor *finishedOptional, <span class="hljs-type">int64_t</span> k, <span class="hljs-type">int64_t</span> renorm,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">bool</span> outputSoftmaxResultFlag, <span class="hljs-type">const</span> aclTensor *yOut, <span class="hljs-type">const</span> aclTensor *expertIdxOut,</span></span><br><span class="hljs-params"><span class="hljs-function">    <span class="hljs-type">const</span> aclTensor *softmaxResultOutOptional, <span class="hljs-type">uint64_t</span> *workspaceSize, aclOpExecutor **executor)</span></span>;<br></code></pre></td></tr></table></figure>
+
+<p>routing 的第一段多出六个属性（<code>op_host/op_api/aclnn_moe_init_routing_v2.h</code>），示例程序 <code>examples/test_aclnn_moe_init_routing_v2.cpp</code> 的调用顺序与第 01 篇一致：初始化 → 建 aclTensor → <code>GetWorkspaceSize</code> → 按 <code>workspaceSize</code> 申请显存 → 执行 → 同步 → 拷回。</p>
+<p>UT 的组织：</p>
+<table>
+<thead>
+<tr>
+<th>目录</th>
+<th>文件</th>
+<th>测什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>moe_gating_top_k_softmax_v2/tests/ut/op_host/</code></td>
+<td><code>test_moe_gating_top_k_softmax_v2_tiling.cpp</code></td>
+<td>用 <code>TilingContextPara</code> 构造 shape &#x2F; dtype &#x2F; 属性，断言 key、block dim、workspace。例如 <code>[1, 256, 16]</code> bf16、k &#x3D; 16 → 101031（k &gt; 8 所以走 EK 全加载）；同 shape 加 <code>renorm = 1</code> → 101111</td>
+</tr>
+<tr>
+<td><code>moe_gating_top_k_softmax_v2/tests/ut/op_kernel/</code></td>
+<td><code>test_moe_gating_top_k_softmax_v2.cpp</code></td>
+<td>用 <code>ICPU_SET_TILING_KEY</code> 指定 key、手工填 TilingData，在 Simulator 或真机上跑 kernel 与 golden 比对</td>
+</tr>
+<tr>
+<td><code>moe_init_routing_v2/tests/ut/op_host/</code></td>
+<td><code>test_moe_init_routing_v2_tiling.cpp</code></td>
+<td><code>RunMoeInitRoutingV2Case(N, H, K, activeNum, C, E, dropPadMode, countFlag, …)</code> 参数化构造用例，断言整串 TilingData。例如 N &#x3D; 8、H &#x3D; 30、K &#x3D; 6、dropless → 20000；同参数 drop&amp;pad → 10011</td>
+</tr>
+<tr>
+<td><code>moe_init_routing_v2/tests/ut/op_kernel/</code></td>
+<td><code>test_moe_init_routing_v2.cpp</code> + <code>gen_data.py</code> &#x2F; <code>gen_tiling.py</code></td>
+<td>Python 生成 golden 与 tiling 二进制，C++ 侧跑 kernel 比对</td>
+</tr>
+</tbody></table>
+<p>两个 tiling UT 都验证了 §3 的选路逻辑：k 超过 8 时 gating 自动从 Perf 退到 EK 全加载；routing 在 dropless 且数据量小时走 20000，drop&amp;pad 时即使数据量小也只能走 10011。</p>
+<h2 id="7-面试与工作中怎么讲这两个算子"><a href="#7-面试与工作中怎么讲这两个算子" class="headerlink" title="7. 面试与工作中怎么讲这两个算子"></a>7. 面试与工作中怎么讲这两个算子</h2><p><strong>Q1：softmax 和 topk 的顺序能交换吗？<code>renorm</code> 到底改变了什么？</strong></p>
+<p>不能简单交换。先 softmax 再 topk（renorm &#x3D; 0）得到的是全专家分布上的前 k 个概率，一行权重和小于 1；先 topk 再 softmax（renorm &#x3D; 1）是在选中的 k 个专家上重新归一化，一行权重和等于 1。两者选出的专家集合相同（softmax 单调），但权重不同，对应模型里两种不同的门控实现。v2 算子用 <code>renorm</code> 属性区分，tiling key 的百位就是它。</p>
+<p><strong>Q2：TopK 在向量核上怎么实现？一定要全排序吗？</strong></p>
+<p>不一定。k &#x3D; 1 且列数不超过 64 时，一条 <code>WholeReduceMax(ORDER_VALUE_INDEX)</code> 就能拿到最大值和下标。一般情况用硬件 <code>Sort32</code> 对每 32 个 (key, index) 对排序，超过 32 个专家再用 <code>MrgSort</code> 四路归并，最后用 <code>GatherMask</code> 的位掩码一次性抽出前 k 个值和下标。Perf 模板要求专家数是 8 的倍数、k ≤ 8，就是为了让一行能落在一个排序单元里、掩码能用一个 uint32 表示。</p>
+<p><strong>Q3：routing 算子里排序做了两次，第二次为什么有必要？</strong></p>
+<p>第一次排序得到”按专家分组后，每组第 i 个位置来自哪个原 slot”（sortedRowIdx）。但下游写 expanded_x 时需要的是反函数——“原 slot j 应该写到 expanded_x 的第几行”（expandedRowIdx）。第二次以 sortedRowIdx 为 key、以位置 0..N−1 为值再排一次，输出正好是这个反映射，一次排序代替了 N 次散写。两次排序前都对 key 乘 −1，因为 <code>Sort</code> 指令是降序的。</p>
+<p><strong>Q4：为什么 routing 要有”全加载”模板？每个核重复排序不是浪费吗？</strong></p>
+<p>通用模板的四个步骤之间需要三次全核 <code>SyncAll</code>，因为排序结果是全局的、每一步又要占满 UB。当 totalLength 不超过单核排序上限（A2 上 6144 个元素）且 x 的一行能放进 UB 时，让每个核把整个 expert_idx 排一遍，就不再需要把中间结果写回 GM 再同步。2048 个元素排两次只要 128 次 repeat，比三次同步便宜得多。代价是核数越多重复计算越多，所以 tiling 用 <code>IsFullLoad()</code> 严格限定触发条件。</p>
+<p><strong>Q5：每专家的 token 数是怎么算的？为什么不用直方图指令？</strong></p>
+<p>排序后相同专家号是连续的，所以一次线性扫描就能同时得到 count 和 cumsum：维护一个累计计数器，专家号跳变时写出累计值就是 cumsum；若要 count 则在跳变时重置。它只在最后一个排序核上执行一次，2048 次标量访问相对排序可以忽略。950 上另有 <code>MoeV2ExpertTokenOutRegBase</code> 等变体（本文未读，待确认其是否用了专用指令）。</p>
+<p><strong>Q6：<code>expanded_x</code> 的 shape 为什么是 [tokens × k, hidden] 而不是 [tokens, k, hidden]？</strong></p>
+<p>因为下游 GroupedMatMul 需要按专家把 token 分成连续的段做矩阵乘，二维布局 <code>[2048, 1024]</code> 配合 cumsum <code>[8]</code> 就能切出每段的行范围；三维 <code>[1024, 2, 1024]</code> 里同一个专家的 token 是分散的。tiling 的 <code>CheckOutShape</code> 对 dropless 场景强制 expanded_x 为二维、第一维等于 <code>n × k</code>（或 <code>active_num</code>），drop&amp;pad 场景则是三维 <code>[expertNum, expertCapacity, cols]</code>（<code>moe_init_routing_v2_tiling.cpp:143-165</code>）。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>仓库与文档：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer">gitcode.com&#x2F;cann&#x2F;ops-transformer</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/op_list.md">算子列表</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/docs/zh/develop/aicore_develop_guide.md">算子开发指南</a></li>
+<li>门控算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_gating_top_k_softmax_v2/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_gating_top_k_softmax_v2/docs/aclnnMoeGatingTopKSoftmaxV2.md">aclnn 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_gating_top_k_softmax_v2/op_kernel/moe_gating_top_k_softmax_v2.cpp">kernel 入口</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_gating_top_k_softmax_v2/op_kernel/moe_gating_top_k_softmax_v2_perf.h">Perf kernel</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_gating_top_k_softmax_v2/op_host/moe_gating_top_k_softmax_v2_tiling_perf.cpp">Perf tiling</a></li>
+<li>路由算子：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_v2/README.md">README</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_v2/docs/MoeInitRoutingV2%E7%AE%97%E5%AD%90%E8%AE%BE%E8%AE%A1%E4%BB%8B%E7%BB%8D.md">设计介绍</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_v2/docs/aclnnMoeInitRoutingV2.md">aclnn 接口文档</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_v2/op_host/moe_init_routing_v2_tiling.cpp">tiling</a> · <a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_v2/op_kernel/moe_v2_init_routing_fullload.h">全加载 kernel</a></li>
+<li>相关联的算子（本文未精读）：<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_fused_topk/README.md">moe_fused_topk</a>（sigmoid 门控与分组路由）、<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_init_routing_quant_v2/README.md">moe_init_routing_quant_v2</a>、<a target="_blank" rel="noopener" href="https://gitcode.com/cann/ops-transformer/blob/9.0.0/moe/moe_finalize_routing_v2/README.md">moe_finalize_routing_v2</a></li>
+<li>Ascend C 文档：<a target="_blank" rel="noopener" href="https://hiascend.com/document/redirect/CannCommunityOpdevAscendC">《Ascend C 算子开发》</a>（重点看 Sort &#x2F; MergeSort &#x2F; GatherMask 等向量指令章节）</li>
+</ul>
+<!-- 事实核对记录 -->
+<!-- 以下断言均已用 grep 在仓库 /home/z00802863/ops-transformer（9.0.0, a138580d）中回查：
+1. 属性名 renorm / output_softmax_result_flag 及默认值：moe/moe_gating_top_k_softmax_v2/op_host/moe_gating_top_k_softmax_v2_def.cpp:51-52（Attr("renorm").Int(0)，Attr("output_softmax_result_flag").Bool(false)）
+2. tiling key 常量与公式：moe_gating_top_k_softmax_v2_tiling.h:170-178（BASE_ALL=100000, SCENE=1000, RENORM=100, DTYPE=10）；Perf 的 GetTilingKey 见 moe_gating_top_k_softmax_v2_tiling_perf.cpp:145-152；入口 TILING_KEY_IS(103011) 见 op_kernel/moe_gating_top_k_softmax_v2.cpp:122
+3. Perf IsCapable 条件 col <= 1024 && col % 8 == 0 && k <= 8：moe_gating_top_k_softmax_v2_tiling_perf.cpp:40,96-97；注册优先级 1000 / 999 / 10000 / 20000 / 20001：*_perf.cpp:227, *_regbase_tiling_perf.cpp:229, *_ek_fullload.cpp:281, *_k_fullload.cpp:210, *_k_renorm.cpp:204；注册表为 std::map 升序遍历：common/include/tiling_base/tiling_templates_registry.h:53,97-125
+4. gating kernel 关键函数名 SoftmaxFP32Perf / TopKFP32Perf / ExtractKFP32Perf / GatherMask / Sort32 / MrgSort：moe_gating_top_k_softmax_v2_perf.h:364,639,587,598-599,454,498；GenValuesMask / GenIndicesMask：moe_gating_top_k_softmax_v2_tiling_perf.cpp:42-58
+5. routing 输出张量名 expanded_x / expanded_row_idx / expert_tokens_count_or_cumsum / expert_tokens_before_capacity 与属性 active_num / expert_capacity / expert_num / drop_pad_mode：moe_init_routing_v2_def.cpp:34-59；shape 约束（dropless 二维 n*k，drop&pad 三维 [expertNum, expertCapacity, cols]）：moe_init_routing_v2_tiling.cpp:143-165
+6. routing key 常量 10001/10002/10011/10012/11001…/20000：moe_init_routing_v2_tiling.cpp:19-27；GetTilingKey：388-413；入口 TILING_KEY_IS(20000) → MoeV2FullLoad：op_kernel/moe_init_routing_v2.cpp:188-195
+7. IsFullLoad 条件（totalLength <= sortLoopMaxElement, cols <= MAX_COLS_ONE_LOOP=16376, dropPadMode == 0, remainUbAfterSort > 0）：moe_init_routing_v2_tiling.cpp:40,694-715；sortLoopMaxElement 公式：358-361
+8. 全加载 kernel 的两次 Sort 与取负 Muls(-1)：moe_v2_init_routing_fullload.h:103,125,150,165；ONE_REPEAT_SORT_NUM = 32：moe_v2_common.h:30；标量统计 expertTokensCount 循环：moe_v2_init_routing_fullload.h:204-231；scatter 写出 CopyOutX：245-284
+9. v2 算子不含 sigmoid / n_group / group_topk：grep -rl 在 moe/moe_gating_top_k_softmax_v2/ 下无命中；sigmoid 出现在 moe_fused_topk/README.md:19-21；n_group/group_topk 字样出现在 moe_fused_topk/docs/*.md
+10. UT 平台参数 coreNum=40, ubSize=196608：tests/ut/op_host/test_moe_gating_top_k_softmax_v2_tiling.cpp:33-36；workspace 16777216：同文件:48
+未能在源码中直接确认、文中已标注"待确认"的点：Sort 指令"降序"是由两次取负和 -inf 尾部填充反推的，未查到指令文档原文；Mixtral/DeepSeek/Qwen 具体采用哪种 renorm 以及 moe_fused_topk 的分组路由语义，仓库文档未说明；950 上 MoeV2ExpertTokenOutRegBase 的实现细节未读。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Ascend-C/" class="print-no-link">#Ascend C</a>
+      
+        <a href="/tags/CANN/" class="print-no-link">#CANN</a>
+      
+        <a href="/tags/ops-transformer/" class="print-no-link">#ops-transformer</a>
+      
+        <a href="/tags/MoE/" class="print-no-link">#MoE</a>
+      
+        <a href="/tags/TopK/" class="print-no-link">#TopK</a>
+      
+        <a href="/tags/Routing/" class="print-no-link">#Routing</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现</div>
+      <div>https://jonusa4.github.io/2026/12/14/ops-transformer-04-moe-gating-routing/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月14日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-05-grouped-matmul/" title="ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-03-flash-attention-score/" title="ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作">
+                        <span class="hidden-mobile">ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
