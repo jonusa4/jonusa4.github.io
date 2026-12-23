@@ -1,0 +1,1872 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Applying Graph Explanation to Operator Fusion（Keith G. Mills、Mohammad Fetrat Qharabagh、Weichen Qiu、Fred X. Han、Mohammad Salameh、Wei Lu、Shangling Jui、Di Niu &#x2F; 阿尔伯塔大学电子与计算机工程系、华为 Technologies（埃">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（03）：用图解释定位&quot;谁让融合组失效&quot;——Graph Explanation for Operator Fusion">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-03-graph-explanation-operator-fusion/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Applying Graph Explanation to Operator Fusion（Keith G. Mills、Mohammad Fetrat Qharabagh、Weichen Qiu、Fred X. Han、Mohammad Salameh、Wei Lu、Shangling Jui、Di Niu &#x2F; 阿尔伯塔大学电子与计算机工程系、华为 Technologies（埃">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T02:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:33:08.275Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="CNN">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 10:00" pubdate>
+          2026年12月23日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          30k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          248 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Applying Graph Explanation to Operator Fusion（Keith G. Mills、Mohammad Fetrat Qharabagh、Weichen Qiu、Fred X. Han、Mohammad Salameh、Wei Lu、Shangling Jui、Di Niu &#x2F; 阿尔伯塔大学电子与计算机工程系、华为 Technologies（埃德蒙顿）、华为麒麟解决方案（上海）；任务资料标注为 DAC 2023 WIP，arXiv v1 为 2024-12-31）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.00636">arXiv:2501.00636</a> · 论文未给出官方代码链接 · 本文约 13000 字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（短篇，含 Algorithm 1 与全部表格；论文无附录）。<br>标注约定：<strong>【原文】</strong>&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；<strong>【推导】</strong>&#x3D; 本文明示的推导或解释；<strong>【推演】</strong>&#x3D; 本文作者的工程推演；<strong>【假设】</strong>&#x3D; 待验证假设。</p>
+</blockquote>
+<blockquote>
+<p>说明：这是一篇短篇工作（WIP），论文<strong>没有</strong>给出缓冲需求函数 $F_\beta$ 与 DRAM 代价函数 $F_D$ 的具体公式，只说明它们与融合类型相关并指向原始文献（LBDF 见 [4]，BRR 即 Optimus [2]）。因此本文 §4 的无效条件与 §7 的手推实例中的所有数值都基于一个明确标注的【推演】代价模型，用于展示算法流程，不代表论文原始数据。arXiv HTML 版在 Algorithm 1 与 Eq. 2 的不等号处有截断，本文按 §III-D 正文的分类定义补全。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>Applying Graph Explanation to Operator Fusion</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Keith G. Mills、Mohammad Fetrat Qharabagh、Weichen Qiu、Di Niu（阿尔伯塔大学 ECE）；Fred X. Han、Mohammad Salameh、Wei Lu（华为 Technologies，埃德蒙顿）；Shangling Jui（华为麒麟解决方案，上海）【原文，作者脚注；作者顺序按 arXiv 页面】</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>任务资料：DAC 2023 WIP；arXiv v1 2024-12-31（[cs.LG]）。arXiv 正文未注明会议【原文】</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.00636">arXiv:2501.00636</a>；论文未提供代码链接</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>算子融合（层融合）的图划分搜索；可解释 AI（图解释技术 GET）在编译器优化中的应用</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>CNN 推理加速器上的两类层融合执行方式——LBDF（Line-Buffer Depth-First）与 BRR（Buffer Requirement Reduction）；片上缓冲 128 KB–2 MB；网络包括 ResNet、MobileNetV2&#x2F;V3、EfficientNet-B0&#x2F;B3、SqueezeNet、VGG16、DeepLabV3+MobileNetV3</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：DAG &#x2F; 计算图、层融合的基本动机、图神经网络（GNN）分类的基本概念、模拟退火 &#x2F; 进化算法的常识</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>PyTorch Geometric 风格的 k-GNN 训练（4 层、隐层 128）；ONNX 计算图；OpenBox 实现 NSGA-II；论文未开放代码，$F_\beta$ 与 $F_D$ 需按 [2][4] 自行实现</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：把”一个融合组为什么会超出片上缓冲”建模为 GNN 的二分类问题，再用图解释技术（GNNExplainer、PGExplainer、RG-Explainer）找出”最该为此负责”的边，沿着这些边把无效融合组贪心、递归地切开，从而让随机搜索、局部搜索、NSGA-II 在相同预算下找到 DRAM 访问更低的融合划分。【原文，§I、§III】</p>
+<ul>
+<li><strong>原来有什么问题</strong>：整网融合受片上缓冲硬约束限制，必须切成多个融合组；搜索算法会提出大量<strong>无效</strong>的融合组（超缓冲），传统做法要么丢弃整个划分、要么随机切开，二者都浪费搜索预算且不顾 DRAM 代价。【原文，§I、§III 开头】</li>
+<li><strong>作者发现了什么</strong>：无效融合组的”责任”集中在少数几条边上（例如 SE 模块的 Conv→Matmul 跳连与 padding 操作，Fig. 4），这些边可以用 GNN 的解释子图定位；把二分类器 $F_\beta$ 的判定过程交给 GNN 模仿后，就能用现成的 GET 得到可解释的边集合。【原文，§III-A、§IV-C】</li>
+<li><strong>提出了什么</strong>：(1) 用 GNN 模仿有效性检查（Eq. 3）并用 GET 返回候选切边集合（Eq. 4）；(2) 处理跳连的”多边切除”规则（§III-C）；(3) 贪心树状递归拆分算法（Algorithm 1），把候选解分为三类并优先选择”两边都有效”的切法。【原文，§III】</li>
+<li><strong>效果如何</strong>：在 256 KB 缓冲、5k 预算下，EfficientNet-B3 的 DRAM 访问从 NSGA-II 的 77.334 MB 降到 61.265 MB（−20.8%，NSGA-II+GNNE），从局部搜索的 90.500 MB 降到 73.569 MB（−18.7%，LS+PG）；ResNet-152 降低 5–19 MB；GET 与 1k 预算可胜过基线 4k 预算（Fig. 5(b)）；MBv2 上矫正率 GNNE 83.1%、PG 59.1%、RG 94.0%（局部搜索）。【原文，§IV】</li>
+<li><strong>有哪些限制</strong>：只报告可融合算子之间的 DRAM 访问（不可融合的大算子被预先剔除）；BRR 不适用于含 SE 模块的 MobileNetV3 &#x2F; EfficientNet；GNN 需要 &gt;54k 样本训练且每种融合类型各训一个；随机搜索下有个别配置 GET 变体反而略差（Table IV，ResNet-50 BRR）。【原文，§IV；最后一点为【推导】】</li>
+</ul>
+<p><strong>全文阅读地图</strong>：§I 动机与贡献 → §II-A 融合划分的形式化（DAG、划分方案 $\Phi$、弱连通）→ §II-B 三种 GET 的原理 → §III 方法：代价模型粒度、用 GNN 模仿有效性、跳连的多边切除、贪心树状递归 → §IV 实验：GNN 训练数据与精度、三种搜索算法、大网络结果、跨融合类型与网络的比较、预算曲线、矫正率与时间 → §V 结论。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进的五个问题"><a href="#3-1-技术演进的五个问题" class="headerlink" title="3.1 技术演进的五个问题"></a>3.1 技术演进的五个问题</h3><p><strong>1. 最原始的方案是什么？</strong> 逐层执行：每个算子的输出写回 DRAM，下一个算子再读出。简单、通用，但每条边都是一次写 + 一次读。【原文，§II-A：”每个节点自成一组”的划分方案需要对 $\mathcal{V}_\Phi$ 中每条边做一次 DRAM-缓冲事务】】</p>
+<p><strong>2. 传统方案的数据流与复杂度？</strong> 把 DNN 表示为计算图 $G$（节点 &#x3D; 算子，边 &#x3D; 前向数据流），融合优化就是找一个划分方案 $\Phi$——若干互不相交、各自弱连通的融合子图，加上连接它们的边子集 $\mathcal{V}<em>\Phi$。只有跨越 $\mathcal{V}</em>\Phi$ 的张量需要进出 DRAM。【原文，§II-A】</p>
+<p><strong>3. 规模或硬件变化时出现什么瓶颈？</strong> 现代网络有几百层，全部融合不可能；每个融合组有一个最小内存需求，而片上缓冲 $\beta$ 固定，超限即不可执行。于是问题变成带硬约束的组合优化，搜索空间随层数指数增长。【原文，§I】</p>
+<p><strong>4. 之前的改进解决了什么、遗留了什么？</strong> 两类执行范式解决了”怎么融合才省缓冲”：LBDF（Shi 等，JETCAS 2021）用行缓冲让堆叠卷积按行深度优先执行，代价是所有权重必须同时驻留；BRR（Optimus，LCTES 2021）允许把权重分块顺序加载，代价是要处理分支路径的共驻激活。搜索算法（EA、LS、RS、NSGA-II）解决了”怎么找划分”。遗留：所有搜索算法都会撞上无效解，而处理无效解的方式（丢弃或随机切分）与 DRAM 代价脱钩。【原文，§I、§II】</p>
+<p><strong>5. 本文处于哪个位置？</strong> 它不提出新的融合执行方式，也不提出新的搜索算法，而是给现有搜索算法加一个”无效融合组修复器”：用 GET 定位责任边，用贪心树状递归选择代价最低的切法。在本系列中，它回答的是 LoopTree 与 SoMa 都搁置的问题——“融合集合（DRAM Cut &#x2F; FLC 的位置）到底该怎么选，当选错时如何低成本地纠正”。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>(a) 计算图与划分方案</strong>【原文，§II-A】：$G&#x3D;(\mathcal{E}<em>G,\mathcal{V}<em>G)$；划分 $\Phi$ 含 $N$ 个不相交融合组 $\mathcal{E}</em>\Phi&#x3D;{\phi_0,\dots,\phi</em>{N-1}}$ 与边子集 $\mathcal{V}_\Phi\subseteq\mathcal{V}<em>G$；$\Phi$ 也是 DAG；每个 $\phi_n$ 必须弱连通（底层无向图连通）。最小例子：三个串联算子 $a\to b\to c$，$\Phi&#x3D;{{a,b},{c}}$，$\mathcal{V}</em>\Phi&#x3D;{(b,c)}$——只有 $b$ 的输出需要写回 DRAM 再读出。</p>
+<p><strong>(b) LBDF（Line-Buffer Depth-First）</strong>【原文，§II、Fig. 1】：对一个由堆叠卷积组成的融合组，按行滑动窗口执行——为产生最后一层的一行输出，只需加载输入 fmap 的若干行并保留中间 fmap 的若干行；但组内<strong>所有</strong>卷积的权重必须在整段执行期间驻留片上。若某个算子的权重张量本身大于缓冲，该算子不能用 LBDF。<strong>最小例子</strong>：两个 3×3 卷积串联，输出一行需要输入 3 行、中间 fmap 3 行（Fig. 1 的红框）。</p>
+<p><strong>(c) BRR（Buffer Requirement Reduction）</strong>【原文，§II】：放宽”权重全部驻留”，允许把权重切成子组顺序加载（参数引入的 DRAM 访问），因此适合包含分支路径、共享中间值的融合组；但为经典 CNN 设计，对 SE（Squeeze-and-Excite）模块不友好。</p>
+<p><strong>(d) 有效性检查 $F_\beta$ 与代价 $F_D$</strong>【原文，§III 开头】：$F_\beta(\phi)$ 查询融合组的缓冲需求，$F_D(\phi)$ 计算执行该融合组的 DRAM 访问代价。优化目标 Eq. 2：$\min_\Phi\sum_{\phi_n\in\Phi}F_D(\phi_n)$，s.t. 对所有 $\phi_n$，$F_\beta(\phi_n)\le\beta$。论文未给出二者的解析式。</p>
+<p><strong>(e) 图解释技术（GET）</strong>【原文，§II-B】：给定 GNN 参数 $\theta$ 与输入图 $G$，GNN 输出类别分布 $p(G|\theta)$；GET 找出一个对预测影响最大的子图 $G^*\subseteq G$。GNNExplainer（GNNE）用互信息度量重要性（Eq. 1）；PGExplainer（PG）在 GNN 之上预训练一个 MLP，把每条边两端节点嵌入拼接后映射到预测，从而快速选边；RG-Explainer（RG）用强化学习生成<strong>连通</strong>的解释子图（选起点 → 迭代加入邻居 → 终止动作，奖励为交叉熵差并惩罚半径与节点数）。GNNE 每个图都要从头解释，PG 最快，RG 略慢于 PG。</p>
+<p>GNNE 与 PG 按节点 &#x2F; 边的独立重要性选边，解释子图<strong>不保证连通</strong>；RG 用 RL 生成连通解释（§II-B）。对本篇而言，连通性影响的是切分后的结果：沿一条孤立边切分通常能得到恰好两段弱连通子图，而沿一个不连通解释的多条边同时切分，可能得到三段以上的片段或切出非弱连通的组（§II-A 要求每个融合组弱连通），需要 Algorithm 1 之外的处理。</p>
+<p><strong>(f) 三种搜索算法</strong>【原文，§IV-B】：随机搜索（RS）每步随机生成划分；局部搜索（LS）维护 top-$K$（$K&#x3D;10$）划分，每轮对每个方案做一次单点变异（移动算子、合并或拆分组）；NSGA-II 在 top-$K$ 上加入交叉与变异，用 OpenBox 实现。预算 &#x3D; 可生成的划分方案数。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>丢弃无效划分</td>
+<td>重新采样</td>
+<td>简单</td>
+<td>浪费预算，可能丢掉方案中优质的融合组</td>
+<td>只切无效组，保留其余</td>
+</tr>
+<tr>
+<td>随机切分无效组</td>
+<td>随机切成更小的组</td>
+<td>总能得到可执行方案</td>
+<td>不顾 DRAM 代价，可能切得过碎</td>
+<td>沿解释边、按代价贪心切</td>
+</tr>
+<tr>
+<td>LBDF（[4]）</td>
+<td>行缓冲深度优先，权重全驻留</td>
+<td>激活占用极小</td>
+<td>权重超限即不可用；跳连不友好</td>
+<td>作为两种执行范式之一纳入搜索</td>
+</tr>
+<tr>
+<td>BRR &#x2F; Optimus（[2]）</td>
+<td>权重分块加载，降低缓冲需求</td>
+<td>可融合带分支的组</td>
+<td>不适配 SE 模块</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>直接解释 $F_\beta$ 的公式</td>
+<td>从解析式找责任</td>
+<td>精确</td>
+<td>公式随融合类型变化，不通用，且无法用 GET</td>
+<td>用 GNN 模仿 $F_\beta$，再对 GNN 用 GET</td>
+</tr>
+<tr>
+<td>本文（GET + 贪心树状递归）</td>
+<td>定位责任边后代价感知地切分</td>
+<td>三种搜索算法、两种融合类型均改进</td>
+<td>需训练 GNN；WIP 篇幅，公式与细节有限</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-形式化的问题"><a href="#4-1-形式化的问题" class="headerlink" title="4.1 形式化的问题"></a>4.1 形式化的问题</h3><ul>
+<li><strong>输入</strong>：计算图 $G$（由 ONNX 模型转换）；片上缓冲容量 $\beta$；融合执行方式（LBDF 或 BRR）；搜索预算。</li>
+<li><strong>输出</strong>：划分方案 $\Phi$（互不相交、弱连通的融合组集合）。</li>
+<li><strong>目标</strong>：Eq. 2，$\min_\Phi\sum_{\phi_n}F_D(\phi_n)$。</li>
+<li><strong>硬约束</strong>：$\forall\phi_n,\ F_\beta(\phi_n)\le\beta$；每个 $\phi_n$ 弱连通；不可融合算子（如 ResNet-101 中权重超限的大卷积）在优化前剔除，不计入报告的 DRAM 访问。【原文，§II-A、§IV-B】</li>
+<li><strong>子问题（本文核心）</strong>：给定搜索算法产生的一个无效融合组 $\phi_n$，如何把它切成若干有效融合组，使新增的 DRAM 访问最小、且对 $F_\beta$、$F_D$ 的查询次数尽量少。【原文，§III-D 末段】</li>
+</ul>
+<p><strong>核心张力</strong>【推导】：跨组边子集 $\mathcal{V}<em>\Phi$ 越小、其上流动的张量越小，DRAM 访问越少，这倾向于把组做大；而组越大，$F</em>\beta$ 越容易超过 $\beta$，这迫使把组切小。两类融合范式只是改变了”大”的方向——LBDF 怕权重多、BRR 怕激活共驻多——张力本身不变。</p>
+<p><strong>目标、约束与评价指标的区分</strong>：DRAM 访问（MB）是目标；缓冲容量是约束；最大缓冲占用（MBU）是诊断指标——“越高越好但不能超过 $\beta$”（Table II 脚注 3）；矫正率与搜索时间是算法效率指标。搜索预算固定时，本文方法改善的是<strong>同一预算下找到的解的质量</strong>，而不是运行时的计算量。【推导】</p>
+<h3 id="4-2-两类融合的无效条件"><a href="#4-2-两类融合的无效条件" class="headerlink" title="4.2 两类融合的无效条件"></a>4.2 两类融合的无效条件</h3><p>论文没有写出 $F_\beta$ 的公式，但明确给出了两类融合的内存行为。据此可以把无效条件归纳如下【推导，基于 §I、§II 的陈述】：</p>
+<p><strong>LBDF 的无效条件</strong></p>
+<ol>
+<li><strong>权重条件</strong>：组内所有卷积的权重之和超过 $\beta$，即 $\sum_{i\in\phi}|W_i|&gt;\beta$。由于权重必须整段驻留，这是最直接的条件。单算子 $|W_i|&gt;\beta$ 时该算子”不可融合”，应在搜索前剔除（§III-D 末段、§IV-B）。</li>
+<li><strong>行缓冲条件</strong>：为产生最后一层一行输出所需的输入行、各中间 fmap 行，加上权重和输出行，总和超过 $\beta$。行数由累计 halo 决定（本系列第 01 篇：需要输出行 $[a,b]$ → 输入行 $[\sigma a,\sigma b+R-1]$）。</li>
+<li><strong>跳连 &#x2F; 算子类型条件</strong>（定性）：跨分辨率的残差跳连破坏行对齐，使跳连张量需要整张驻留（§II 引 [4] 用 ReLU 压缩与 tiling 缓解）；SE 模块的 Conv→Matmul 跳连对 LBDF 不友好（§IV-C 对 Fig. 4 的讨论）。</li>
+</ol>
+<p><strong>BRR 的无效条件</strong></p>
+<ol>
+<li><strong>激活共驻条件</strong>：BRR 按层顺序执行、权重分块流式加载，缓冲由激活主导；在任一执行步，所有”已产生且仍有消费者”的激活张量之和加当前权重块超过 $\beta$ 即无效。分支路径在汇合点前需要多条分支输出同时驻留（§II “branching operation paths”），是最典型的触发场景。</li>
+<li><strong>SE 模块条件</strong>：全局池化 → 全连接 → 逐通道缩放使整张 fmap 的生命周期贯穿整个块，无法按层释放，BRR 对其”不友好”（§II）；因此论文不为 MobileNetV3 与 EfficientNet 训练 BRR 的 GNN（Fig. 3 说明）。</li>
+</ol>
+<h3 id="4-3-最小反例"><a href="#4-3-最小反例" class="headerlink" title="4.3 最小反例"></a>4.3 最小反例</h3><p><strong>LBDF 反例（权重条件）</strong>【推演】：两个串联的 3×3 卷积，256 输入通道、256 输出通道，INT8。每个权重 $3\cdot3\cdot256\cdot256&#x3D;589{,}824$ B ≈ 576 KB；两个共 1.18 MB。取 $\beta&#x3D;1$ MB：整组无效（权重和超限）；切成两个单层组，各 576 KB 有效。这说明 LBDF 下”堆叠越多越省 DRAM”的直觉在通道数大时被权重条件直接否决。</p>
+<p><strong>BRR 反例（激活共驻条件）</strong>【推演】：MobileNetV2 的倒残差块在 56×56 分辨率、输入 24 通道、扩展 6 倍：输入 75.3 KB，扩展后的中间 fmap 451.6 KB，1×1 卷积极少（24×144×1 B &#x3D; 3.4 KB）。执行扩展层时输入与输出共驻 &#x3D; 526.9 KB。取 $\beta&#x3D;512$ KB：该层<strong>单独</strong>就无法用 BRR 执行，与权重无关；而同一层用 LBDF 只需 3.4 KB 权重 + 一行输入 + 一行输出（约 9.5 KB）。两类融合的有效域互补：LBDF 适合激活大、权重小的层（深度卷积、移动端网络前段），BRR 适合权重大、激活小的层（后段 1×1 卷积、全连接）。</p>
+<h3 id="4-4-根因：无效解处理的代价"><a href="#4-4-根因：无效解处理的代价" class="headerlink" title="4.4 根因：无效解处理的代价"></a>4.4 根因：无效解处理的代价</h3><p><strong>【原文，§I】</strong> 搜索以固定预算运行；若算法频繁产生无效划分或次优融合组，预算被浪费。两种简单处理都有缺陷：丢弃整个划分会连带丢掉其中优质的融合组；随机切分不顾 DRAM 代价。<strong>【推导】</strong> 根因在于：有效性检查 $F_\beta$ 是黑盒数值函数，只告诉”超了多少”，不告诉”是哪些边导致的超限”；而 GET 恰好能把黑盒分类器的判责以子图形式暴露出来——前提是分类器是一个 GNN。这就是本文把 $F_\beta$ 包一层 GNN 的根本原因（§III-A）。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：把有效性检查包装成-GNN-二分类，从而可以解释"><a href="#5-1-创新一：把有效性检查包装成-GNN-二分类，从而可以解释" class="headerlink" title="5.1 创新一：把有效性检查包装成 GNN 二分类，从而可以解释"></a>5.1 创新一：把有效性检查包装成 GNN 二分类，从而可以解释</h3><ul>
+<li><strong>观察到什么</strong>：$F_\beta$ 的公式随融合类型而异、不通用，且 GET 只能作用于 GNN（需要节点 &#x2F; 边的 latent 表示才能避免穷举）。</li>
+<li><strong>为什么可以利用</strong>：GNN 可以以 &gt;95% 的精度模仿 $F_\beta$（§IV-A）；一旦分类器是 GNN，三类现成 GET 都能直接用。</li>
+<li><strong>改变了哪一步</strong>：原来”数值函数 → 超限 → 随机切”变成”数值函数 → 训练 GNN 模仿 → GET 给边 → 代价感知地切”。</li>
+<li><strong>收益</strong>：解释边集合通常远小于全部内部边，减少 $F_\beta$、$F_D$ 查询；切分点更有可能一次得到有效组（矫正率 50.7%–94.0%，Table V）。</li>
+<li><strong>代价</strong>：每种融合类型训练一个 GNN（几分钟）加 PG&#x2F;RG 的预训练参数（数小时）；需要 &gt;54k 样本。</li>
+<li><strong>去掉会怎样</strong>：退回随机切分，Table II–IV 的基线列即为其结果。</li>
+</ul>
+<h3 id="5-2-创新二：跳连下的多边切除规则"><a href="#5-2-创新二：跳连下的多边切除规则" class="headerlink" title="5.2 创新二：跳连下的多边切除规则"></a>5.2 创新二：跳连下的多边切除规则</h3><ul>
+<li><strong>观察</strong>：残差、SE 等结构使删一条边不足以把融合组分成两个不连通子图。</li>
+<li><strong>设计</strong>【原文，§III-C】：先对全图拓扑排序并给节点升序编号（输入为 0，输出为 $|\mathcal{E}|-1$，边满足 $i&lt;j$）。若删 $(i,j)$ 不能分离，分两种情况：(a) $(i,j)$ 本身是跳连，且 $\phi^i$ 与 $\phi^j$ 之间还有其他边——逐一尝试追加删除，仍连通则为嵌套跳连（SE 模块），递归追加；(b) $(i,j)$ 被至少一条跳连包围——找出并一并删除。对重叠的边集保持最小解集合（Fig. 2(c) 的解释最终只产生三个解）。</li>
+<li><strong>代价</strong>：候选解数量可能增长，需去重与最小化。</li>
+</ul>
+<h3 id="5-3-创新三：贪心树状递归拆分"><a href="#5-3-创新三：贪心树状递归拆分" class="headerlink" title="5.3 创新三：贪心树状递归拆分"></a>5.3 创新三：贪心树状递归拆分</h3><ul>
+<li><strong>观察</strong>：候选切法可以按”产生多少个有效组”粗分为三类；优先级应是”两边都有效” &gt; “一边有效” &gt; “两边都无效”。</li>
+<li><strong>设计</strong>【原文，Algorithm 1】：对每条解释边 $(i,j)$ 切分并检查：Cat.1 两边都有效 → 收入 $\mathcal{S}_1$；否则（且 $\mathcal{S}_1$ 为空时）一边有效 → $\mathcal{S}_2$，两边无效 → $\mathcal{S}_3$。若 $\mathcal{S}_1\neq\emptyset$，返回其中 $F_D$ 最小者；否则若 $\mathcal{S}_2\neq\emptyset$，取<strong>有效组节点数最多</strong>的解，对无效组递归；否则对所有 $\mathcal{S}_3$ 中的两边分别递归，返回总 $F_D$ 最小者。</li>
+<li><strong>收益</strong>：Cat.1 一步到位；Cat.2 的贪心让已确定有效的部分尽量大，减少递归深度；Cat.3 保证最坏情况下仍能终止。</li>
+<li><strong>代价</strong>：Cat.3 需要双路递归，查询数指数增长的隐患由解释边集合小与记忆化（§IV-B）抑制。</li>
+<li><strong>单节点退化</strong>：$\phi$ 只含一个节点时解释边集为空，返回”无法融合”（如 LBDF 下权重超限的单算子），这类节点应在搜索前剔除。</li>
+</ul>
+<h3 id="5-4-新旧方案对照与流程图"><a href="#5-4-新旧方案对照与流程图" class="headerlink" title="5.4 新旧方案对照与流程图"></a>5.4 新旧方案对照与流程图</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>随机切分</th>
+<th>本文</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>切分依据</td>
+<td>随机</td>
+<td>GET 解释边（含跳连增补）</td>
+</tr>
+<tr>
+<td>候选数量</td>
+<td>任意内部边</td>
+<td>解释子集中的边（更少）</td>
+</tr>
+<tr>
+<td>选择准则</td>
+<td>无</td>
+<td>Cat.1 最小 $F_D$；Cat.2 最大有效节点；Cat.3 全递归取最小</td>
+</tr>
+<tr>
+<td>查询开销</td>
+<td>每次切分都要查 $F_\beta$</td>
+<td>同左，但候选更少、记忆化缓存</td>
+</tr>
+<tr>
+<td>与搜索算法的关系</td>
+<td>内置于 RS&#x2F;LS&#x2F;NSGA-II</td>
+<td>替换其”切分”步骤，其余不变</td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs text">(a) 搜索算法 ──▶ 划分方案 Φ ──▶ F_β 逐组检查 ──▶ 无效组 φ_n<br>(b) φ_n ──▶ GNN θ（模仿 F_β）──▶ GET Θ ──▶ 解释边集 ε（跳连需多边）<br>(c) 对 ε 中每条边：切分 → 检查两侧 ──▶ 分类 S1 / S2 / S3<br>(d) S1 非空：取 min F_D ；否则 S2：最大有效组 + 递归；否则 S3：双路递归<br></code></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><code class="hljs text">随机切分树（一种可能路径）                       GET 引导的贪心树（§7.3）<br>&#123;0,1,2,3,4&#125; ✗                                    &#123;0,1,2,3,4&#125; ✗   ε=&#123;(0,1),(1,2)&#125;<br> └─(0,1)→ &#123;0&#125; ✓ | &#123;1,2,3,4&#125; ✗                     └─(1,2)→ &#123;0,1&#125; ✗ | &#123;2,3,4&#125; ✓   Cat.2，有效组最大<br>             └─(2,3)→ &#123;1,2&#125; ✗ | &#123;3,4&#125; ✓                      └─(0,1)→ &#123;0&#125; ✓ | &#123;1&#125; ✓   Cat.1<br>                       └─(1,2)→ &#123;1&#125; ✓ | &#123;2&#125; ✓<br>结果：4 组，≈359 KB                               结果：3 组，≈334 KB<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文的价值在于把"无效融合组"从一个只能丢弃或随机处理的搜索副产品，变成一个可解释、可代价感知修复的对象；代价是多训练一个 GNN。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值范围</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$G&#x3D;(\mathcal{E}_G,\mathcal{V}_G)$</td>
+<td>计算图</td>
+<td>—</td>
+<td>DAG</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\Phi&#x3D;(\mathcal{E}<em>\Phi,\mathcal{V}</em>\Phi)$</td>
+<td>划分方案</td>
+<td>—</td>
+<td>互不相交、弱连通</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td>$\phi_n$</td>
+<td>第 $n$ 个融合组（子图）</td>
+<td>—</td>
+<td>$\subseteq G$</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td>$\beta$</td>
+<td>片上缓冲容量</td>
+<td>B</td>
+<td>实验取 128&#x2F;256&#x2F;512&#x2F;1024&#x2F;2048 KB</td>
+<td>否（超参）</td>
+</tr>
+<tr>
+<td>$F_\beta(\phi)$</td>
+<td>融合组缓冲需求</td>
+<td>B</td>
+<td>—</td>
+<td>否（黑盒）</td>
+</tr>
+<tr>
+<td>$F_D(\phi)$</td>
+<td>融合组 DRAM 访问</td>
+<td>B（报告为 MB）</td>
+<td>—</td>
+<td>否（黑盒）</td>
+</tr>
+<tr>
+<td>$\theta$</td>
+<td>GNN 参数</td>
+<td>—</td>
+<td>4 层 k-GNN，隐层 128</td>
+<td>训练得到</td>
+</tr>
+<tr>
+<td>$\Theta$</td>
+<td>GET（GNNE &#x2F; PG &#x2F; RG）</td>
+<td>—</td>
+<td>—</td>
+<td>选择</td>
+</tr>
+<tr>
+<td>$p(G|\theta)$</td>
+<td>GNN 对 $G$ 的类别分布</td>
+<td>概率</td>
+<td>[0,1]</td>
+<td>—</td>
+</tr>
+<tr>
+<td>$G^*$</td>
+<td>解释子图</td>
+<td>—</td>
+<td>$\subseteq G$</td>
+<td>GET 输出</td>
+</tr>
+<tr>
+<td>$\epsilon_{(\phi,\beta)}$</td>
+<td>解释边集合</td>
+<td>边集</td>
+<td>$\subseteq\mathcal{E}_\phi$</td>
+<td>GET 输出</td>
+</tr>
+<tr>
+<td>$\mathcal{S}_1,\mathcal{S}_2,\mathcal{S}_3$</td>
+<td>三类候选解</td>
+<td>集合</td>
+<td>—</td>
+<td>算法内部</td>
+</tr>
+<tr>
+<td>$K$</td>
+<td>LS &#x2F; NSGA-II 的 top-$K$</td>
+<td>个</td>
+<td>10</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-四个关键公式"><a href="#6-2-四个关键公式" class="headerlink" title="6.2 四个关键公式"></a>6.2 四个关键公式</h3><p><strong>Eq. 1（GNNExplainer 目标）</strong>【原文，§II-B】：</p>
+<p>$$<br>\max_{G^<em>}\ MI\bigl(p(G|\theta),G^</em>\bigr)&#x3D;H\bigl(p(G|\theta)\bigr)-H\bigl(p(G^*|\theta)\bigr)<br>$$</p>
+<p>七步说明：(1) 目的：找出对预测影响最大的子图；(2) 出发点：互信息 $MI(X,Y)&#x3D;H(X)-H(X|Y)$，这里把 $G^<em>$ 当作观测；(3) 变换依据：把 $H(X|G^</em>)$ 近似为 $H(p(G^<em>|\theta))$，即”只看子图时 GNN 预测分布的熵”；(4) 含义：若子图足以复现原预测，其分布与原分布同样”尖锐”（熵相近），MI 大；(5) 求解：GNNE 用分数邻接矩阵控制候选子图数量，每个新图从头解释；(6) 成立条件：GNN 对子图的预测 $p(G^</em>|\theta)$ 有定义（需对遮蔽后的图做前向）；(7) 特殊情况：PG 与 RG 不直接优化 Eq. 1，而是分别用预训练 MLP 与 RL 策略近似。</p>
+<p><strong>一个数值提醒</strong>【推导】：以自然对数为底，$H(0.98)&#x3D;-0.98\ln0.98-0.02\ln0.02&#x3D;0.098$ nats，$H(0.90)&#x3D;0.325$ nats。若遮蔽某条边后 GNN 对”无效”的预测概率从 0.98 降到 0.90，按 Eq. 1 的近似 $MI&#x3D;0.098-0.325&lt;0$。这说明 Eq. 1 的近似只在”遮蔽后预测仍保持同类且置信度不降”的子图上才有意义；GNNE 因此用分数邻接矩阵做软遮蔽，并对子图规模加正则，使解释子图是”最小但足以维持原预测”的那一部分。对本篇的用法而言，解释边集 $\epsilon$ 可以理解为”维持无效判定所依赖的最小边集”——这些边两端的融合是超限的主要来源，沿它们切开，剩下的部分才有可能被判为有效。</p>
+<p><strong>Eq. 2（优化问题）</strong>【原文，§III】：</p>
+<p>$$<br>\min_{\Phi}\ \sum_{\phi_n\in\Phi}F_D(\phi_n)\qquad\text{s.t.}\ \forall\phi_n\in\Phi:\ F_\beta(\phi_n)\le\beta<br>$$</p>
+<p>约束是对每个组单独成立的硬约束；目标对所有组求和。</p>
+<p><strong>Eq. 3（GNN 模仿有效性）</strong>【原文，§III-B】：$Validity&#x3D;\sigma\bigl(p(y|\phi,\beta,\theta)\bigr)$，$y$ 为”是否无效”的离散标签，$\sigma$ 为 argmax。节点特征包含算子类型、输入 &#x2F; 输出张量形状、权重张量大小以及<strong>缓冲容量 $\beta$ 本身</strong>（§IV-A）——这一点很关键：同一个融合组在不同 $\beta$ 下标签不同，把 $\beta$ 作为特征使一个 GNN 能覆盖多个容量。</p>
+<p><strong>Eq. 4（解释边集）</strong>【原文，§III-B】：$\epsilon_{(\phi_n,\beta)}&#x3D;\Theta(\phi_n,\beta,\theta)&#x3D;{(i,j)}\in\mathcal{E}_\phi$。每条边 $(i,j)$ 代表一对节点，它们的”融合代价”对无效性有贡献；在边上切分得到 $\phi^i_n$ 与 $\phi^j_n$。</p>
+<h3 id="6-3-本文手推用的代价模型（【推演】，非论文公式）"><a href="#6-3-本文手推用的代价模型（【推演】，非论文公式）" class="headerlink" title="6.3 本文手推用的代价模型（【推演】，非论文公式）"></a>6.3 本文手推用的代价模型（【推演】，非论文公式）</h3><p>为了让 §7 可以手算，下面给出一个<strong>透明的</strong>模型。空间分辨率 28×28，INT8，每像素每通道 1 B；一行 16 通道记 $c_X&#x3D;28\cdot16&#x3D;448$ B，一行 96 通道记 $c_E&#x3D;28\cdot96&#x3D;2688$ B。</p>
+<p><strong>LBDF 缓冲需求</strong>：</p>
+<p>$$<br>F_\beta^{\text{LBDF}}(\phi)&#x3D;\sum_{i\in\phi}|W_i|\ +\ \sum_{\text{fmap }f\text{ 在 }\phi\text{ 内被消费}}rows(f)\cdot c(f)\ +\ \text{输出行},<br>$$</p>
+<p>其中 $rows(f)&#x3D;1+\sum_{i\text{ 在 }f\text{ 之后、组内最后一个卷积之前}}(R_i-1)$（累计 halo，步长为 1），尾部逐元素 &#x2F; Add 节点原地覆盖输出行，不额外占用。</p>
+<p><strong>BRR 缓冲需求</strong>：</p>
+<p>$$<br>F_\beta^{\text{BRR}}(\phi)&#x3D;\max_{\text{步 }t}\Bigl[\sum_{f\text{ 在步 }t\text{ 存活}}|f|\ +\ \min(|W_t|,\kappa)\Bigr],<br>$$</p>
+<p>按层顺序执行，激活张量从产生到最后一个消费者完成时存活，权重按不超过 $\kappa$（取 4 KB）的分块流式加载。</p>
+<p><strong>DRAM 代价</strong>：</p>
+<p>$$<br>F_D(\Phi)&#x3D;\sum_{(i,j)\in\mathcal{V}<em>\Phi}2,|T</em>{ij}|\ +\ \sum_{\phi\in\Phi}\ \sum_{i\in\phi}|W_i|\ +\ \sum_{\text{网络输入被各组读取}}|X|\ +\ |\text{网络输出}|,<br>$$</p>
+<p>跨组张量一写一读各计一次；每个组执行时加载一次权重。</p>
+<h3 id="6-4-小规模数值：各子组的缓冲需求（β-12-KB-12288-B）"><a href="#6-4-小规模数值：各子组的缓冲需求（β-12-KB-12288-B）" class="headerlink" title="6.4 小规模数值：各子组的缓冲需求（β &#x3D; 12 KB &#x3D; 12288 B）"></a>6.4 小规模数值：各子组的缓冲需求（β &#x3D; 12 KB &#x3D; 12288 B）</h3><p><strong>【推演】</strong> 融合组候选为 MobileNetV2 式倒残差块，节点编号按拓扑序：</p>
+<table>
+<thead>
+<tr>
+<th>节点</th>
+<th>算子</th>
+<th>权重</th>
+<th>输出 fmap</th>
+<th>行字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>Conv1×1，16→96（扩展 6×）</td>
+<td>1536 B</td>
+<td>28×28×96 &#x3D; 75264 B（73.5 KB）</td>
+<td>$c_E$</td>
+</tr>
+<tr>
+<td>1</td>
+<td>DWConv3×3，96</td>
+<td>864 B</td>
+<td>73.5 KB</td>
+<td>$c_E$</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Conv1×1，96→16（投影）</td>
+<td>1536 B</td>
+<td>28×28×16 &#x3D; 12544 B（12.25 KB）</td>
+<td>$c_X$</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Add(X, 节点 2 输出)（跳连 X→3）</td>
+<td>0</td>
+<td>12.25 KB</td>
+<td>$c_X$</td>
+</tr>
+<tr>
+<td>4</td>
+<td>ReLU</td>
+<td>0</td>
+<td>12.25 KB</td>
+<td>$c_X$</td>
+</tr>
+</tbody></table>
+<p>输入 $X$：12.25 KB。内部边：0→1、1→2、2→3、3→4；外部边：X→0、X→3。</p>
+<table>
+<thead>
+<tr>
+<th>子组</th>
+<th>计算</th>
+<th>$F_\beta^{\text{LBDF}}$</th>
+<th>12 KB 下</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>{0,1,2,3,4}</td>
+<td>3936 + 3×448 + 3×2688 + 2688 + 448</td>
+<td>16480 B &#x3D; 16.09 KB</td>
+<td>无效</td>
+</tr>
+<tr>
+<td>{0}</td>
+<td>1536 + 1×448 + 2688</td>
+<td>4672 B &#x3D; 4.56 KB</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>{1}</td>
+<td>864 + 3×2688 + 2688</td>
+<td>11616 B &#x3D; 11.34 KB</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>{0,1}</td>
+<td>2400 + 1344 + 8064 + 2688</td>
+<td>14496 B &#x3D; 14.16 KB</td>
+<td>无效</td>
+</tr>
+<tr>
+<td>{1,2,3,4}</td>
+<td>2400 + 8064 + 2688 + 448 + 448(X 行)</td>
+<td>14048 B &#x3D; 13.72 KB</td>
+<td>无效</td>
+</tr>
+<tr>
+<td>{0,1,2}</td>
+<td>3936 + 1344 + 8064 + 2688 + 448</td>
+<td>16480 B &#x3D; 16.09 KB</td>
+<td>无效</td>
+</tr>
+<tr>
+<td>{2,3,4}</td>
+<td>1536 + 1×2688 + 448 + 448</td>
+<td>5120 B &#x3D; 5.00 KB</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>{3,4}</td>
+<td>448 + 448</td>
+<td>896 B</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>{4}</td>
+<td>448</td>
+<td>448 B</td>
+<td>有效</td>
+</tr>
+</tbody></table>
+<p><strong>BRR 对照</strong>（同一组）：{0,1,2,3,4} 在执行节点 1 时存活 X(12.25 KB) + 节点 0 输出(73.5 KB) + 节点 1 输出(73.5 KB) + 权重块 ≈ 160 KB；{0,1} ≈ 148 KB；{1} 单独 ≈ 148 KB；{2,3,4} ≈ 87 KB；{0} ≈ 87 KB。于是在 β &#x3D; 128 KB 下，LBDF 可以整块融合（16 KB &lt; 128 KB）而 BRR 连节点 1 单独都放不下；在 β &#x3D; 8 KB 下，LBDF 只能融合 {2,3,4}、{3,4}、{4}，节点 1 单独（11.3 KB）也不可行。这正是 §4.3 “有效域互补”的数值体现。</p>
+<p><strong>边界情况</strong>：(i) 步长为 2 的块，累计 halo 按本系列第 01 篇的带步长公式计算，行数会增大；(ii) 若跳连跨越分辨率变化（X 与节点 2 输出行数不同），Add 需要上采样，行缓冲无法覆盖，LBDF 需整张 X 驻留（12.25 KB），整组需求升至约 28 KB；(iii) BRR 的 $\kappa$ 若取更大（权重不分块），则权重条件重新出现，两类融合的边界向 LBDF 靠拢。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：论文只给出 $F_\beta$ 与 $F_D$ 的角色，不给公式；做手推时必须自己定义模型并保持一致——本文用"权重全驻留 + 累计 halo 行缓冲"描述 LBDF，用"按层执行 + 激活存活区间"描述 BRR。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p><strong>【原文，Fig. 2、Algorithm 1】</strong></p>
+<ol>
+<li>搜索算法（RS &#x2F; LS &#x2F; NSGA-II）生成划分方案 $\Phi$；分析式检查器 $F_\beta$ 逐组判定（Fig. 2(a)）。</li>
+<li>对每个无效组 $\phi_n$，送入 GNN $\theta$ 与 GET $\Theta$，得到解释边集 $\epsilon$；按 §III-C 处理跳连，增补必须同时删除的边（Fig. 2(b)(c)）。</li>
+<li>对 $\epsilon$ 中每条边 $(i,j)$ 切分，用 $F_\beta$ 检查两侧，归入三类（Fig. 2(d)）。</li>
+<li>按 Cat.1 → Cat.2 → Cat.3 的优先级返回或递归。</li>
+<li>用记忆化缓存递归结果（以原无效组为键）、以及每个融合组的 $F_\beta$、$F_D$ 值（§IV-B）。</li>
+</ol>
+<h3 id="7-2-伪代码（按-Algorithm-1-整理，补全被截断的不等号）"><a href="#7-2-伪代码（按-Algorithm-1-整理，补全被截断的不等号）" class="headerlink" title="7.2 伪代码（按 Algorithm 1 整理，补全被截断的不等号）"></a>7.2 伪代码（按 Algorithm 1 整理，补全被截断的不等号）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><code class="hljs text">function Split(φ, β, F_β, F_D, θ, Θ):<br>    ε ← Θ(φ, β, θ)                       # 解释边集，已含跳连增补<br>    S1, S2, S3 ← ∅, ∅, ∅<br>    for (i,j) in ε:<br>        φ_i, φ_j ← Partition((i,j), φ)<br>        if F_β(φ_i) ≤ β and F_β(φ_j) ≤ β:            # Cat.1<br>            S1 ← S1 ∪ &#123;(φ_i, φ_j)&#125;<br>        else if S1 = ∅:                                # 仅在尚无 Cat.1 解时记录<br>            if F_β(φ_i) ≤ β or F_β(φ_j) ≤ β:          # Cat.2（一边有效）<br>                φ_valid, φ_invalid ← Sort(φ_i, φ_j)<br>                S2 ← S2 ∪ &#123;(φ_valid, φ_invalid)&#125;<br>            else:                                      # Cat.3（两边无效）<br>                S3 ← S3 ∪ &#123;(φ_i, φ_j)&#125;<br>    if S1 ≠ ∅:  return argmin_&#123;S1&#125; (F_β 合法下) F_D(φ_i)+F_D(φ_j)<br>    elif S2 ≠ ∅:<br>        (φ*_valid, φ*_invalid) ← argmax_&#123;S2&#125; |nodes(φ_valid)|<br>        return (φ*_valid, Split(φ*_invalid, β, F_β, F_D, θ, Θ))<br>    else:<br>        S3* ← ∅<br>        for (φ_i, φ_j) in S3:<br>            S3* ← S3* ∪ &#123;(Split(φ_i,…), Split(φ_j,…))&#125;<br>        return argmin_&#123;S3*&#125; total F_D<br>    # φ 只含 1 个节点时 ε 为空，返回“无法融合”<br></code></pre></td></tr></table></figure>
+
+<p><strong>注意一个实现细节</strong>【推导】：Algorithm 1 第 8 行的 <code>else if S1 = ∅</code> 意味着一旦出现 Cat.1 解，后续候选不再记录为 Cat.2 &#x2F; Cat.3；这是合理的剪枝，但也意味着 Cat.1 内部仍需遍历全部 $\epsilon$ 以取最小 $F_D$。</p>
+<h3 id="7-3-最小非平凡例子：5-节点倒残差块的完整手推"><a href="#7-3-最小非平凡例子：5-节点倒残差块的完整手推" class="headerlink" title="7.3 最小非平凡例子：5 节点倒残差块的完整手推"></a>7.3 最小非平凡例子：5 节点倒残差块的完整手推</h3><p><strong>【推演】</strong> 用 §6.4 的图，$\beta&#x3D;12$ KB，融合方式 LBDF。搜索算法给出候选划分 $\Phi&#x3D;{{0,1,2,3,4}}$。</p>
+<p><strong>第一步：判定无效。</strong> $F_\beta^{\text{LBDF}}({0,\dots,4})&#x3D;16480$ B $&gt;12288$ B → 无效。</p>
+<p><strong>第二步：GNNExplainer 式打分。</strong> 真实的 GNNE 按 Eq. 1 用分数邻接矩阵遮蔽边并测 $p(G^*|\theta)$ 的熵；这里用一个与之一致的透明代理【推演】：边的重要性 &#x3D; 切掉该边后峰值缓冲需求的下降量，$imp(i,j)&#x3D;F_\beta(\phi)-\max\bigl(F_\beta(\phi^i),F_\beta(\phi^j)\bigr)$。因为 GNN 模仿的是 $F_\beta$，”遮蔽后预测有效性概率上升最多”的边与此代理在单调意义上等价。</p>
+<table>
+<thead>
+<tr>
+<th>候选边</th>
+<th>切分后两侧需求</th>
+<th>$\max$</th>
+<th>$imp$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>(0,1)</td>
+<td>{0} 4672；{1,2,3,4} 14048</td>
+<td>14048</td>
+<td>2432 B</td>
+</tr>
+<tr>
+<td>(1,2)</td>
+<td>{0,1} 14496；{2,3,4} 5120</td>
+<td>14496</td>
+<td>1984 B</td>
+</tr>
+<tr>
+<td>(2,3)</td>
+<td>{0,1,2} 16480；{3,4} 896</td>
+<td>16480</td>
+<td>0</td>
+</tr>
+<tr>
+<td>(3,4)</td>
+<td>{0,1,2,3} 16480；{4} 448</td>
+<td>16480</td>
+<td>0</td>
+</tr>
+</tbody></table>
+<p>取阈值 1 KB，解释边集 $\epsilon&#x3D;{(0,1),(1,2)}$——只有这两条边”对无效性有实质贡献”，因为权重 3.9 KB 与扩展层行缓冲 8 KB 都集中在块的前半部分。切 (2,3)、(3,4) 完全不降低峰值。</p>
+<p><strong>跳连处理（§III-C）</strong>：本组内跳连 X→3 的源节点 X 在组外，所以删任一内部边都能分离组，无需增补。若把上一块的 ReLU（记为节点 5，输出 X）也并入组，则 $\phi’&#x3D;{5,0,1,2,3,4}$，边 5→0 与 5→3 构成”被跳连包围”的情形（情况 (b)）：候选边 (5,0) 必须与 (5,3) 一同删除；候选边 (5,3) 是跳连本身（情况 (a)），需追加 (5,0)。两个候选给出同一个解 ${5}|{0,\dots,4}$，最小化后只剩一个。</p>
+<p><strong>第三步：贪心树状递归（第一层）。</strong> 对 $\epsilon$ 中两条边切分并分类：</p>
+<table>
+<thead>
+<tr>
+<th>候选</th>
+<th>左侧</th>
+<th>右侧</th>
+<th>分类</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>(0,1)</td>
+<td>{0} 4.56 KB ✓</td>
+<td>{1,2,3,4} 13.72 KB ✗</td>
+<td>Cat.2，有效组 1 个节点</td>
+</tr>
+<tr>
+<td>(1,2)</td>
+<td>{0,1} 14.16 KB ✗</td>
+<td>{2,3,4} 5.00 KB ✓</td>
+<td>Cat.2，有效组 3 个节点</td>
+</tr>
+</tbody></table>
+<p>$\mathcal{S}_1&#x3D;\emptyset$，$\mathcal{S}_2$ 有两个解。贪心选择<strong>有效组节点数最多</strong>者 → 切 (1,2)，接受 {2,3,4}，对 {0,1} 递归。</p>
+<p><strong>第四步：递归（第二层）。</strong> $\text{Split}({0,1})$：$F_\beta&#x3D;14496$ 无效；解释边集 $\epsilon’&#x3D;{(0,1)}$；切分得 {0} 4.56 KB ✓ 与 {1} 11.34 KB ✓ → <strong>Cat.1</strong>，$\mathcal{S}_1$ 只有一个解，返回。</p>
+<p><strong>第五步：最终分组与 DRAM 访问。</strong> $\Phi^*&#x3D;{{0},{1},{2,3,4}}$。按 §6.3 的 $F_D$：</p>
+<ul>
+<li>跨组边 (0,1)：节点 0 输出 73.5 KB × 2 &#x3D; 147 KB；跨组边 (1,2)：73.5 KB × 2 &#x3D; 147 KB；</li>
+<li>X 被 {0} 与 {2,3,4} 各读一次：2 × 12.25 KB &#x3D; 24.5 KB；</li>
+<li>权重各加载一次：1536 + 864 + 1536 &#x3D; 3936 B ≈ 3.8 KB；</li>
+<li>网络输出写回：12.25 KB。</li>
+<li>合计 $F_D\approx 147+147+24+3.8+12\approx 334$ KB。</li>
+</ul>
+<p><strong>第六步：与其他切法对比。</strong></p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>来源</th>
+<th>组数</th>
+<th>跨组张量</th>
+<th>$F_D$</th>
+<th>$F_\beta$ 查询次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>{0}|{1}|{2,3,4}</td>
+<td>本文贪心</td>
+<td>3</td>
+<td>73.5, 73.5</td>
+<td>≈334 KB</td>
+<td>2（判无效）+ 4（两层）+ 2（递归判无效）&#x3D; 8</td>
+</tr>
+<tr>
+<td>{0}|{1}|{2}|{3,4}</td>
+<td>随机切分的典型结果</td>
+<td>4</td>
+<td>73.5, 73.5, 12.25</td>
+<td>≈359 KB</td>
+<td>更多（每层 2 次 × 4 层）</td>
+</tr>
+<tr>
+<td>整块</td>
+<td>若 $\beta\ge16.1$ KB</td>
+<td>1</td>
+<td>无</td>
+<td>≈28 KB</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>整块融合只需约 28 KB 的 DRAM 访问，而 12 KB 缓冲下最优可行方案需要 334 KB（11.8×）——多出来的几乎全是扩展层 73.5 KB 激活的两次往返。这说明在小缓冲下，MobileNetV2 的扩展层天然是融合断点，而<strong>选在 (1,2) 而不是 (0,1)</strong> 的差别是 25 KB 与更少的组数。</p>
+<p><strong>被淘汰的方案</strong>：(0,1) 切法虽然 $imp$ 更高，但留下一个仍然无效的 4 节点组，递归后很可能得到 4 个组；若先切 (2,3) 或 (3,4)（$imp&#x3D;0$），峰值不变，纯属浪费查询。随机切分若首先选中 (0,1)，再在 {1,2,3,4} 中随机选 (2,3)，得 {1,2} ✗|{3,4} ✓，再递归 {1,2} → {1}|{2}，最终 4 个组、359 KB。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：手推的关键量是"切掉一条边后两侧各自的缓冲需求"——它同时决定了分类（Cat.1/2/3）、贪心选择（有效组大小）与解释边的代理重要性（峰值下降量）。</div>
+
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p><strong>说明</strong>：论文未开放代码，以下”论文已说明”列来自 §III–IV，”建议实现”列为【推演】。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文已说明【原文】</th>
+<th>建议实现【推演】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>ONNX 计算图转为 GNN 数据；节点特征 &#x3D; 算子类型、输入 &#x2F; 输出张量形状、权重张量大小、缓冲容量 $\beta$</td>
+<td>用 ONNX 的 shape 推断填充特征；$\beta$ 归一化后作为节点级常量特征</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>不涉及执行循环；关心图的划分</td>
+<td>—</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>$F_\beta$ 查询融合组缓冲需求；LBDF 权重全驻留、BRR 权重分块</td>
+<td>端侧按 L0 行缓冲 &#x2F; L1 两级分别建模</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>只有 $\mathcal{V}_\Phi$ 中的边产生 DRAM 事务</td>
+<td>跨组张量按写 + 读各计一次</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>融合组内复用由执行范式决定（LBDF 行复用、BRR 分支共享）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>递归拆分嵌入 RS &#x2F; LS &#x2F; NSGA-II 的”切分”步骤</td>
+<td>先实现 RS + GET，再接入 LS</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>未讨论</td>
+<td>—</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>GNN：4 层 k-GNN、隐层 128、ReLU、求和聚合（图嵌入为节点嵌入之和），50 epoch，80&#x2F;10&#x2F;10 划分；PG &#x2F; RG 额外预训练 25 &#x2F; 10 epoch；NSGA-II 用 OpenBox</td>
+<td>训练数据用随机搜索在 ONNX 图上采样融合组（&gt;10.8k 组 × 5 种 $\beta$ &#x3D; &gt;54k 样本）</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>GNN 测试集准确率与 F1 均 &gt;95%</td>
+<td>用 $F_\beta$ 真值定期抽检 GNN 预测；记录 GNN 误判导致的错误切分</td>
+</tr>
+</tbody></table>
+<p><strong>数据集分布</strong>【原文，Table I】：VGG16 715、SqueezeNet 795、MobileNetV2 1100、MobileNetV3-Small 203、MobileNetV3-Large 251、ResNet-18 715、ResNet-101 3476、EfficientNet-B0 1364、EfficientNet-B3 2247，合计 10866 个融合组样本。Fig. 3：随 $\beta$ 从 128 KB 倍增到 2048 KB，有效比例单调上升但收益递减；BRR 的有效比例在 25%–80%，LBDF 可从 0% 到 100%。</p>
+<p><strong>教学级参考实现（递归拆分骨架，【推演】）</strong>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">split</span>(<span class="hljs-params">group, beta, F_beta, F_D, explain, memo</span>):<br>    <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(group) == <span class="hljs-number">1</span>: <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>                      <span class="hljs-comment"># 不可融合的单节点</span><br>    key = (<span class="hljs-built_in">frozenset</span>(group), beta)<br>    <span class="hljs-keyword">if</span> key <span class="hljs-keyword">in</span> memo: <span class="hljs-keyword">return</span> memo[key]<br>    S1, S2, S3 = [], [], []<br>    <span class="hljs-keyword">for</span> (i, j) <span class="hljs-keyword">in</span> explain(group, beta):                   <span class="hljs-comment"># GET + 跳连增补</span><br>        a, b = partition(group, (i, j))<br>        va, vb = F_beta(a) &lt;= beta, F_beta(b) &lt;= beta<br>        <span class="hljs-keyword">if</span> va <span class="hljs-keyword">and</span> vb: S1.append((a, b))<br>        <span class="hljs-keyword">elif</span> <span class="hljs-keyword">not</span> S1:<br>            (S2 <span class="hljs-keyword">if</span> (va <span class="hljs-keyword">or</span> vb) <span class="hljs-keyword">else</span> S3).append((a, b) <span class="hljs-keyword">if</span> va <span class="hljs-keyword">or</span> <span class="hljs-keyword">not</span> vb <span class="hljs-keyword">else</span> (b, a))<br>    <span class="hljs-keyword">if</span> S1:   res = <span class="hljs-built_in">min</span>(S1, key=<span class="hljs-keyword">lambda</span> p: F_D(p[<span class="hljs-number">0</span>]) + F_D(p[<span class="hljs-number">1</span>]))<br>    <span class="hljs-keyword">elif</span> S2: v, inv = <span class="hljs-built_in">max</span>(S2, key=<span class="hljs-keyword">lambda</span> p: <span class="hljs-built_in">len</span>(p[<span class="hljs-number">0</span>]))   <span class="hljs-comment"># 已按 (valid, invalid) 排序</span><br>             res = (v, split(inv, beta, F_beta, F_D, explain, memo))<br>    <span class="hljs-keyword">else</span>:    res = <span class="hljs-built_in">min</span>(((split(a, …), split(b, …)) <span class="hljs-keyword">for</span> a, b <span class="hljs-keyword">in</span> S3),<br>                      key=<span class="hljs-keyword">lambda</span> p: total_fd(p))<br>    memo[key] = res; <span class="hljs-keyword">return</span> res<br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-理想模型"><a href="#9-1-理想模型" class="headerlink" title="9.1 理想模型"></a>9.1 理想模型</h3><p>融合组 $n$ 的执行时间近似为</p>
+<p>$$<br>T_n&#x3D;\max\Bigl(\frac{MAC_n}{P_{\text{eff}}},\ \frac{F_D(n)}{BW_{\text{eff}}}\Bigr),\qquad<br>D_{\text{total}}&#x3D;\sum_{n\in\Phi}\max\bigl(T^{\text{cmp}}_n,T^{\text{mem}}_n\bigr)<br>$$</p>
+<p>（组间按顺序执行，不做跨组重叠）。本文方法<strong>不改变</strong> $MAC_n$，只改变 $F_D(n)$ 的总和：在访存受限的组上直接缩短 $T_n$；在计算受限的组上无延迟收益但仍有能耗收益（DRAM 访问能耗）。因此论文只用 DRAM 访问（MB）作为目标，延迟与能耗需要由目标硬件的 $P_{\text{eff}}&#x2F;BW_{\text{eff}}$ 换算。【推导】</p>
+<h3 id="9-2-用-§7-3-的例子看收益来源"><a href="#9-2-用-§7-3-的例子看收益来源" class="headerlink" title="9.2 用 §7.3 的例子看收益来源"></a>9.2 用 §7.3 的例子看收益来源</h3><p><strong>【推演】</strong> 设 $P_{\text{eff}}&#x3D;64$ MAC&#x2F;cycle、$BW_{\text{eff}}&#x3D;4$ B&#x2F;cycle、1 GHz。块内 MAC：节点 0 $&#x3D;28\cdot28\cdot16\cdot96\approx1.2$ M，节点 1 $\approx28\cdot28\cdot9\cdot96\approx0.68$ M，节点 2 $\approx1.2$ M，合计约 3.1 M → $T_{\text{compute}}\approx48$ k cycle。DRAM：整块 28 KB → 7.2 k cycle（计算受限，$D\approx48$ k）；12 KB 方案 334 KB → 85.5 k cycle（访存受限，$D\approx86$ k）。于是小缓冲让这个块的延迟变为 1.8×，其中 GET 方案（334 KB）相对随机切分（359 KB）再省 7%。能耗按 DRAM 字节计：334&#x2F;359 &#x3D; 0.93。收益机制是”减少搬运”，不是”减少计算”。</p>
+<h3 id="9-3-搜索侧的开销与收益"><a href="#9-3-搜索侧的开销与收益" class="headerlink" title="9.3 搜索侧的开销与收益"></a>9.3 搜索侧的开销与收益</h3><p><strong>【原文，Table V、Fig. 5】</strong> 以 MBv2 &#x2F; LBDF 为例：LS+GNNE 矫正率 83.1%、168 s；LS+PG 59.1%、72 s；LS+RG 94.0%、99 s；RS 对应 72.1%&#x2F;106 s、50.7%&#x2F;32 s、91.4%&#x2F;42 s。RG 矫正率最高、时间居中；GNNE 最慢（每个图从头解释）；PG 最快但矫正率最低。Fig. 5(b)：GET 加持的 1k 预算可优于基线 4k 预算——相当于把有效预算放大 4× 以上。【推导】编译期的收益来自两点：候选边更少（$F_\beta$ 查询更少）与一次切中有效组的概率更高（递归更浅）。</p>
+<p><strong>查询次数的一般化</strong>【推演】：设无效组有 $m$ 条内部边、解释边集大小为 $k$。本文方法每层对 $k$ 条候选各做 2 次 $F_\beta$ 查询，Cat.1 一步终止、Cat.2 只对一侧递归；随机切分每层只做 2 次查询，但切中有效组的概率约为 $1&#x2F;m$ 量级，递归深度期望更大。§7.3 中 $m&#x3D;4$、$k&#x3D;2$，本文方法共 8 次查询得到 3 组方案；随机切分若依次选中 (0,1)、(2,3)、(1,2)，共 6 次查询却得到 4 组方案——查询数相近，解的质量差异来自切分点的选择，而不是查询数本身。只有在 $m$ 很大（ResNet-101 级别）时，$k\ll m$ 带来的查询节省才会显著。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>GNN 模仿 $F_\beta$（§IV-A）</td>
+<td>4 层 k-GNN，隐层 128；&gt;54k 样本；5 种 $\beta$</td>
+<td>—</td>
+<td>LBDF 与 BRR 的 GNN 测试准确率与 F1 均 &gt;95%</td>
+<td>GNN 可替代黑盒检查器供 GET 使用</td>
+<td>训练分布限于 9 个 CNN 的随机融合组</td>
+</tr>
+<tr>
+<td>大网络、LBDF、256 KB、预算 5k（Table II，§IV-C）</td>
+<td>EfficientNet-B3（300²）、ResNet-152、DeepLabV3+MBv3（513²）</td>
+<td>RS &#x2F; LS &#x2F; NSGA-II 无 GET</td>
+<td>EB3：LS 90.500 → +GNNE 78.007 &#x2F; +PG 73.569 &#x2F; +RG 78.433 MB；NSGA-II 77.334 → 61.265 &#x2F; 61.792 &#x2F; 61.535；RS 172.802 → 169.928 &#x2F; 164.086 &#x2F; 162.774。RN-152：LS 80.733 → 74.461 &#x2F; 76.421 &#x2F; 75.245；NSGA-II 77.205 → 68.581 &#x2F; 67.013 &#x2F; 66.621；RS 113.661 → 96.021 &#x2F; 96.413 &#x2F; 94.453。DLv3+MBv3：LS 116.644 → 113.942–114.440；NSGA-II 114.351 → 113.602–113.840；RS 148.153 → 142.548–147.022</td>
+<td>三种搜索算法在三种 GET 下均改进（EB3、RN-152 显著）</td>
+<td>DLv3+MBv3 改进很小（高分辨率使可融合算子更少）；MBU 多数接近 256 KB</td>
+</tr>
+<tr>
+<td>跨融合类型与网络、128 KB、预算 2k（Table III&#x2F;IV，§IV-D）</td>
+<td>MBv2、VGG16、RN-50、RN-18、SqueezeNet；LS 与 RS；BRR 与 LBDF</td>
+<td>无 GET 的 LS &#x2F; RS</td>
+<td>LS：MBv2 BRR 15.101 → 13.401（GNNE）；LBDF 9.803 → 8.823；RN-50 LBDF 25.764 → 24.196（RG）；VGG16 &#x2F; RN-18 LBDF 持平。RS：MBv2 BRR 16.195 → 12.593；RN-50 LBDF 39.092 → 32.036（RG）；<strong>RN-50 BRR 91.866 → 92.376（RG，略差）</strong></td>
+<td>方法对融合类型与网络规模均有效；小网络上 LS 已能穷尽</td>
+<td>MBv3 &#x2F; EfficientNet 不做 BRR（SE 不兼容）</td>
+</tr>
+<tr>
+<td>预算曲线（Fig. 5，§IV-E）</td>
+<td>SqueezeNet BRR+LS、MBv2 LBDF+LS、VGG LBDF+RS</td>
+<td>无 GET</td>
+<td>每个预算点 GET 版本均优于基线；1k GET 优于 4k 基线（Fig. 5(b)）</td>
+<td>预算效率提升</td>
+<td>三个网络</td>
+</tr>
+<tr>
+<td>矫正率与时间（Table V）</td>
+<td>MBv2 LBDF</td>
+<td>—</td>
+<td>见 §9.3</td>
+<td>GNNE &#x2F; RG 优于 PG；RG 综合最优（作者倾向）</td>
+<td>单一网络</td>
+</tr>
+</tbody></table>
+<p><strong>口径分析</strong>：</p>
+<ol>
+<li><strong>EfficientNet-B3 的”20%”</strong>：摘要写”over 20% DRAM access reduction on EfficientNet-B3”。核对 Table II：NSGA-II 77.334 → NSGA-II+GNNE 61.265 MB，降幅 $16.069&#x2F;77.334&#x3D;20.8%$；NSGA-II+PG 为 $20.1%$、+RG 为 $20.4%$；局部搜索 LS 90.500 → LS+PG 73.569 MB 为 $18.7%$，LS+GNNE 为 $13.8%$，LS+RG 为 $13.3%$；随机搜索最好为 RS+RG $5.8%$。因此”over 20%”对应 <strong>NSGA-II+GNNE 的 20.8%</strong>，”over 15 MB or 20%”（§IV-C 正文）对 LS 而言是 16.9 MB &#x2F; 18.7%。引用时应注明搜索算法与 GET 的组合。</li>
+<li><strong>MBU</strong>：EB3 上 LS+GNNE &#x2F; +RG 的 MBU 为 254.240 KB，接近 256 KB 上限，而 LS 基线为 248.674 KB；说明 GET 版本找到了更大、更充分用满缓冲的融合组。</li>
+<li><strong>“DRAM 访问从不增加”的范围</strong>：该陈述针对 Table II；Table IV 中 RS+RG 在 RN-50 BRR 上为 92.376 MB，略高于基线 91.866 MB，是全文唯一反例。【推导】</li>
+<li><strong>可融合算子口径</strong>：所有 DRAM 数字只统计可融合算子之间；RN-101 等的大卷积被剔除。跨网络比较绝对值没有意义。</li>
+<li><strong>基线公平性</strong>：GET 版本与基线使用相同预算与相同 $K&#x3D;10$；但 GET 版本额外消耗了 GNN &#x2F; GET 的推理时间（Table V 的搜索时间已包含，GNNE 版本约为 PG 的 2–3 倍），这部分在”预算 &#x3D; 划分方案数”的口径下不计费。【推导】</li>
+<li><strong>无消融</strong>：没有单独报告”解释边集合大小”或”跳连增补规则”各自的贡献；三类候选的分布（Cat.1&#x2F;2&#x2F;3 比例）也未报告。</li>
+<li><strong>ResNet-152 与 DeepLabV3+MBv3 的降幅</strong>【推导】：RN-152 上 LS 80.733 → GNNE 74.461（−7.8%）&#x2F; PG 76.421（−5.3%）&#x2F; RG 75.245（−6.8%）；NSGA-II 77.205 → RG 66.621（−13.7%）；RS 113.661 → RG 94.453（−16.9%）。DLv3+MBv3 上 LS 116.644 → RG 113.942 仅 −2.3%。作者的解释（§IV-C）是 513² 的高分辨率让单个算子的缓冲需求更大、256 KB 下可融合的算子更少，搜索空间本身就小，GET 能修复的无效组也少。这说明 GET 的收益与”可融合算子比例 × 搜索空间大小”正相关：网络越复杂、缓冲越紧张（但不至于让大多数算子不可融合），收益越大。</li>
+</ol>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><h3 id="11-1-论文自身的边界"><a href="#11-1-论文自身的边界" class="headerlink" title="11.1 论文自身的边界"></a>11.1 论文自身的边界</h3><ul>
+<li>WIP 篇幅：$F_\beta$、$F_D$ 未给公式，训练超参与搜索预算的敏感性未讨论。</li>
+<li>只考虑单一硬约束（缓冲容量）；作者指出可以替换为更复杂的检查器（§IV-A），但未实验。</li>
+<li>BRR 不覆盖含 SE 模块的现代网络；LBDF 不覆盖权重超限的算子（直接剔除）。</li>
+<li>GNN 需要 &gt;54k 样本与按融合类型分别训练；PG &#x2F; RG 还需数小时预训练。</li>
+<li>全部结果来自分析模型，无硬件实测。</li>
+</ul>
+<h3 id="11-2-值得验证的反例与边界场景"><a href="#11-2-值得验证的反例与边界场景" class="headerlink" title="11.2 值得验证的反例与边界场景"></a>11.2 值得验证的反例与边界场景</h3><p><strong>反例 1：GNN 误判导致的错误解释。</strong> 【推演】GNN 精度 &gt;95% 意味着约 5% 的无效组被误判为有效（或反之）。若无效组被误判为有效，它会被直接接受，生成<strong>不可执行</strong>的划分——这是正确性问题而非性能问题。验证方法：在最终划分上强制再跑一次真值 $F_\beta$，统计被 GNN 漏判的组数；预期与 1 − 精度同阶。</p>
+<p><strong>反例 2：解释边集为空或全在尾部。</strong> 【推演】若 GET 返回的边都在缓冲占比很小的尾部（如 §7.3 的 (2,3)、(3,4)），切分后两侧都无效，进入 Cat.3 双路递归；最坏情况下递归树指数增长。验证方法：对 ResNet-101（3476 个样本来源）统计递归深度分布与 Cat.3 触发比例。</p>
+<p><strong>反例 3：嵌套跳连（SE 模块）。</strong> 【推演】EfficientNet 的 MBConv 含 SE：Conv → GAP → FC1 → FC2 → 缩放，缩放节点的输入来自块首的 Conv 输出与 FC2 输出，形成嵌套跳连。按 §III-C 情况 (a) 需递归追加边，候选解可能多于 Fig. 2(c) 的三个；论文只说”需要递归考虑更多边”，未报告代价。验证方法：对 EB0 的一个 MBConv 块手工枚举 §III-C 的增补过程，统计候选数。</p>
+<p><strong>反例 4：端侧 AIISP 的长链小算子。</strong> 【推演】AIISP 管线多为逐元素 &#x2F; 小卷积长链、几乎无分支，无效组主要由累计行缓冲触发（而非权重）；解释边会集中在行缓冲膨胀处（大核或 stride 变化处）。验证方法：取一段 10 层 AIISP 子图，用 §6.3 的 LBDF 模型生成标签训练 GNN，观察解释边是否落在核尺寸变化处。</p>
+<p><strong>反例 5：不连通的解释边集。</strong> 【推演】GNNE 与 PG 不保证解释连通（§II-B）。若解释返回两条不相邻的边，例如 Fig. 2(c) 中被跳连包围的情形之外还有一种——两条边分别位于组的两端——同时切除会得到三段，违反弱连通约束，Algorithm 1 的 <code>Partition</code> 只处理单边切分。验证方法：对 EB0 的样本统计解释边集的连通分量数，以及按 Algorithm 1 增补后的实际切分数；若出现三段，需要补一条”选择其中两段合并”的规则。</p>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><h3 id="12-1-是否适合迁移"><a href="#12-1-是否适合迁移" class="headerlink" title="12.1 是否适合迁移"></a>12.1 是否适合迁移</h3><p>【推演】适合，但要分两层看。(1) <strong>思想层</strong>：把”无效融合组”当作可解释、可修复的对象，而不是丢弃——这在端侧编译器里对应”融合 pass 失败后的回退策略”，几乎可以直接落地。(2) <strong>工具层</strong>：GNN + GET 需要训练数据与额外复杂度；对形状已知、网络固定的端侧场景，一个基于解析 $F_\beta$ 的<strong>确定性</strong>责任边打分（如 §7.3 的峰值下降量代理）可能比 GET 更便宜、更可控。建议先用代理验证收益，再决定是否引入 GNN。</p>
+<h3 id="12-2-迁移表"><a href="#12-2-迁移表" class="headerlink" title="12.2 迁移表"></a>12.2 迁移表</h3><table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>有效性检查 + 硬约束（Eq. 2）</td>
+<td>整网融合时片上 SRAM 不足</td>
+<td>融合组逐组检查，超限即不可执行</td>
+<td>端侧 L0&#x2F;L1 两级，行缓冲 + 权重缓冲分开</td>
+<td>$F_\beta$ 按两级分别建模，取各级峰值</td>
+<td>各级 SRAM 峰值</td>
+</tr>
+<tr>
+<td>GNN 模仿 $F_\beta$（Eq. 3）</td>
+<td>编译期反复调用代价模型</td>
+<td>用学习模型替代黑盒以获得可解释性</td>
+<td>端侧 shape 固定，可直接用解析代理</td>
+<td>先用确定性代理，必要时再训 GNN</td>
+<td>代理与真值的排序一致性</td>
+</tr>
+<tr>
+<td>GET 解释边（Eq. 4）</td>
+<td>不知道切哪里</td>
+<td>责任边 &#x3D; 切掉后峰值下降最多的边</td>
+<td>—</td>
+<td>实现为”逐边试切 + 峰值差”排序</td>
+<td>候选边数、查询次数</td>
+</tr>
+<tr>
+<td>跳连多边切除（§III-C）</td>
+<td>多分支 DAG 的融合断点</td>
+<td>拓扑编号 + 两类情况的增补规则</td>
+<td>端侧 ResNet&#x2F;MobileNet 同样有跳连</td>
+<td>直接实现；对 SE 需递归</td>
+<td>断点数、递归深度</td>
+</tr>
+<tr>
+<td>贪心树状递归（Algorithm 1）</td>
+<td>融合 pass 失败后的回退</td>
+<td>Cat.1 优先、Cat.2 取最大有效组</td>
+<td>—</td>
+<td>作为融合 pass 的 <code>repair()</code> 子程序</td>
+<td>回退后的 DRAM 字节</td>
+</tr>
+<tr>
+<td>记忆化（§IV-B）</td>
+<td>编译时间</td>
+<td>以 (组, β) 为键缓存</td>
+<td>—</td>
+<td>编译器 pass 内部缓存</td>
+<td>编译时间</td>
+</tr>
+</tbody></table>
+<h3 id="12-3-融合与调度专项分析"><a href="#12-3-融合与调度专项分析" class="headerlink" title="12.3 融合与调度专项分析"></a>12.3 融合与调度专项分析</h3><p><strong>多分支 DAG 的融合断点选择。</strong> 【推演】以 ResNet 基本块 $X\to C1\to C2\to \text{Add}\leftarrow X$ 与 MobileNetV2 倒残差块为例：</p>
+<ul>
+<li><strong>断点候选</strong>：分支内部的边（如 (0,1)、(1,2)）与汇合前的边（(2,Add)）。§7.3 显示在 LBDF 下断在 (1,2)（扩展层之后、投影层之前）比断在 (0,1) 少一个组、少 25 KB DRAM——因为 73.5 KB 的扩展激活只跨组一次而非两次。一般规律：<strong>把断点放在张量最小的边上</strong>，这与 LoopTree 的 Takeaway 1（复用最小张量）同源。</li>
+<li><strong>跳连源在组内时的多边切除</strong>：若把上一块的输出节点并入，切 (prev, 0) 必须同时切 (prev, Add)，这正是 §III-C 情况 (b)。端侧编译器实现时，可以先对每个节点预计算”被哪些跳连包围”，切分时查表增补。</li>
+<li><strong>SE 模块</strong>：缩放节点同时依赖块首 Conv 输出（整张 fmap）与 FC2 输出，嵌套跳连使候选边集增长；论文对 BRR 直接排除这类网络，对 LBDF 则靠递归增补。端侧若要融合 SE，建议把 SE 的 GAP→FC1→FC2 作为独立组，只融合”块首 Conv + 缩放”之外的直链部分。</li>
+</ul>
+<p><strong>活跃 Tensor 生命周期。</strong> 【推演】用 BRR 的”存活区间”视角看多分支块：</p>
+<ul>
+<li>跳连张量 X 从块输入读入起，到 Add 完成止一直存活；若块内有扩展层，X（12.25 KB）与扩展激活（73.5 KB）在执行 DWConv 时与 DWConv 的输出共驻（§6.4 的 160 KB 峰值）。这解释了为什么 BRR 在倒残差块上需要大缓冲，而 LBDF（按行）不需要。</li>
+<li>分支输出在汇合点前必须同时存活：Inception 式多分支 concat 前，各分支输出之和是 BRR 缓冲的下界。</li>
+<li>端侧实现应为每个张量维护 (生产者, 最后消费者) 区间与引用计数，在最后消费者完成时才允许覆盖；环形缓冲按区间分配，而不是按层释放。</li>
+</ul>
+<p><strong>Kernel &gt; Stride 与行缓冲。</strong> 【推演】§6.3 的 LBDF 模型用累计 halo 计算行数；对 stride-2 的块，输入行数按 $(b-a)\sigma+R$ 增长，解释边更容易落在大核 &#x2F; 步长变化处。端侧 NPU 的行缓冲通常固定为若干行，这会直接转化为 $F_\beta$ 的常量项，应作为硬件参数输入搜索。</p>
+<p><strong>延迟最优与 DDR 字节最优。</strong> 【推演】本文只优化 DDR 字节。在端侧，组数增加还带来组间启动 &#x2F; 同步开销与流水线排空，延迟最优的划分可能比字节最优的划分数目更少（更大的组）；反之在高带宽 NPU 上字节差异对延迟影响小。建议同时记录两个目标，输出 Pareto 前沿，再用硬件的 $P_{\text{eff}}&#x2F;BW_{\text{eff}}$ 与组启动开销选择。以 §7.3 为例：字节最优是整块（28 KB），在 12 KB 下不可行；可行方案中 3 组（334 KB）优于 4 组（359 KB）。若每次组启动 &#x2F; 排空的开销为 $c_s$ 周期，而 25 KB 的字节差在 $BW_{\text{eff}}$ 下折合 $25\text{KB}&#x2F;BW_{\text{eff}}$ 周期，则只有当 $c_s$ 大于该折合值时延迟最优才会偏离字节最优；端侧小 NPU 的组启动通常在百周期量级，远小于 25 KB 的搬运时间，所以两者在多数情况下一致。</p>
+<p><strong>建模思路（迁移建议，非论文结论）</strong>：</p>
+<ul>
+<li>固定参数：各级 SRAM 容量、行缓冲行数、权重块上限 $\kappa$、组启动开销。</li>
+<li>决策变量：划分方案 $\Phi$（等价于融合断点集合）。</li>
+<li>状态：已分组的前缀节点集合、当前活跃张量及其存活区间、各级缓冲占用。</li>
+<li>约束：弱连通、$F_\beta\le\beta$（分级）、依赖合法。</li>
+<li>目标 A：延迟（含组启动）；目标 B：DDR 字节。</li>
+<li><strong>必须保留的历史信息</strong>：活跃张量的最后消费者编号（决定何时释放）、跳连包围关系（决定多边切除）、当前组内权重和（决定 LBDF 有效性）。</li>
+<li>小规模 DAG 穷举建立 oracle；大图按块（block）切分后对每块独立搜索，块间断点用动态规划衔接（与 Optimus &#x2F; SET 的层间 DP 思路一致），并说明局部最优边界。</li>
+</ul>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：目标 NPU 上逐层执行 MobileNetV2 一个倒残差块与 ResNet 一个基本块；实现解析 $F_\beta$（LBDF 行缓冲模型 + BRR 存活区间模型）</td>
+<td>原始编译器输出</td>
+<td>正确性、延迟、DDR 字节、SRAM 峰值</td>
+<td>$F_\beta$ 预测的峰值与实测 SRAM 占用误差 ≤10%</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小机制：固定搜索为随机搜索，比较”随机切分”与”代理解释边 + 贪心递归”（§7.3）在 β&#x3D;12&#x2F;64&#x2F;128 KB 下的结果</td>
+<td>E0 随机切分</td>
+<td>最终 DDR 字节、$F_\beta$ 查询次数、组数</td>
+<td>GET 版本 DDR 字节不高于基线且查询次数减少 ≥30%</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多分支子图：ResNet-50 stage、MobileNetV2 全网；引入跳连增补规则；对比 LS 与 LS+GET</td>
+<td>E1 最优；无 GET 的 LS</td>
+<td>延迟、DDR 字节、编译时间、递归深度</td>
+<td>多分支下 GET 版本仍不劣于基线；Cat.3 比例 &lt;20%</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：ResNet-50 &#x2F; MobileNetV2 &#x2F; AIISP 管线，预算 1k–5k</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、DDR 总字节、能耗、精度</td>
+<td>精度一致；延迟或能耗达标（阈值由业务定）；GNN 误判导致的无效组为 0（用真值复核）</td>
+</tr>
+</tbody></table>
+<p><strong>各实验细节</strong>【推演】：</p>
+<ul>
+<li><strong>E1 变量</strong>：切分策略 × β。预期：β 越小，无效组越多，GET 版本优势越大；β 大到整网可融合时二者趋同。失败判据：GET 版本查询次数未减少 → 检查解释边集是否过大（阈值过松）。</li>
+<li><strong>E2 预期</strong>：跳连源在组内时必须多边切除；若实现遗漏，会出现”切了一边仍连通”的非法组。失败判据：出现非弱连通组 → 增补规则有漏洞。</li>
+<li><strong>E3 采样</strong>：每个预算点 5 个随机种子取中位数；记录 GNN 推理时间（Table V 口径）。</li>
+</ul>
+<p><strong>模块、接口与优先级</strong>【推演】：</p>
+<table>
+<thead>
+<tr>
+<th>优先级</th>
+<th>模块</th>
+<th>接口 &#x2F; 数据结构</th>
+<th>测试用例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P0（一天内）</td>
+<td>解析 $F_\beta$（LBDF &#x2F; BRR）</td>
+<td><code>(graph, group, beta) -&gt; bytes</code></td>
+<td>§6.4 表格全部行</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>代理解释边</td>
+<td><code>(group) -&gt; sorted edges by imp</code></td>
+<td>§7.3 第二步表格</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>递归拆分 + 记忆化</td>
+<td>§7.2 伪代码</td>
+<td>§7.3 全流程；单节点退化</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>跳连增补</td>
+<td>拓扑编号 + 包围关系表</td>
+<td>ResNet 基本块、SE 块</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>接入 LS &#x2F; NSGA-II</td>
+<td>替换”切分”回调</td>
+<td>Table III 口径复现</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>GNN 模仿（可选）</td>
+<td>k-GNN 节点特征</td>
+<td>准确率 &gt;95% 后再接入</td>
+</tr>
+</tbody></table>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：融合组超限时不要丢弃也不要乱切——用一个模仿有效性检查的 GNN 配合图解释找出”责任边”，再按”两边都有效 &gt; 一边有效 &gt; 都无效”的贪心树状递归沿这些边切开，就能在相同搜索预算下得到 DRAM 访问更低的划分。</p>
+<p><strong>核心问题</strong>：整网融合受片上缓冲硬约束；搜索算法大量产生无效融合组；现有处理方式与 DRAM 代价脱钩。</p>
+<p><strong>关键公式</strong>：Eq. 1 互信息解释目标；Eq. 2 带缓冲约束的 DRAM 最小化；Eq. 3 $Validity&#x3D;\sigma(p(y|\phi,\beta,\theta))$；Eq. 4 $\epsilon&#x3D;\Theta(\phi,\beta,\theta)$。</p>
+<p><strong>核心算法</strong>：Algorithm 1——解释边 → 三类候选 → Cat.1 取最小 $F_D$ &#x2F; Cat.2 最大有效组 + 递归 &#x2F; Cat.3 双路递归。</p>
+<p><strong>收益机制</strong>：减少无效组处理对预算的浪费；一次切中有效组；切分点选在 DRAM 代价最低处。</p>
+<p><strong>局限性</strong>：WIP 篇幅；单约束；BRR 不覆盖 SE；需训练 GNN；全为分析模型结果。</p>
+<p><strong>工程迁移价值</strong>：提供融合 pass 失败时的修复策略骨架与跳连多边切除规则；代理式责任边打分可在不引入 GNN 的情况下先验证收益。</p>
+<p><strong>下一步实验</strong>：E1 验证代理解释边在 12 KB 缓冲的倒残差块上优于随机切分。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>无效解是信息，不是垃圾</strong>（§III 开头）。适用：任何带硬约束的图划分搜索；不适用：约束几乎不会被触发的场景（缓冲极大）。</li>
+<li><strong>要让黑盒可解释，先把黑盒包装成可解释的模型</strong>（§III-A）。适用：代价模型复杂、随范式变化；不适用：代价模型本身就是解析且可微的情形——可直接用梯度或灵敏度。</li>
+<li><strong>切分点选在张量最小、峰值下降最多的边上</strong>（§7.3）。适用：LBDF 类行缓冲执行；不适用：BRR 下应看激活存活区间而非权重。</li>
+<li><strong>跳连意味着多边切除</strong>（§III-C）。适用：任何含残差 &#x2F; SE 的 DAG；不适用：纯链式网络（AIISP 直链）。</li>
+<li><strong>记忆化与真值复核缺一不可</strong>（§IV-B、§11.2 反例 1）。适用：学习型代理参与编译决策的所有场景。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>LBDF 与 BRR 各自的缓冲需求由什么主导？为什么 MobileNetV2 的扩展层在 BRR 下可能单独就无效，而在 LBDF 下可以？</li>
+<li>为什么作者不直接对 $F_\beta$ 的解析式求解释，而要先训练一个 GNN 来模仿它？</li>
+<li>Algorithm 1 中一旦出现 Cat.1 解，为什么后续候选不再记录为 Cat.2 &#x2F; Cat.3？这样做会损失什么？</li>
+</ol>
+<p><strong>公式推导题</strong></p>
+<ol start="4">
+<li>用 §6.3 的 LBDF 模型计算：把节点 0 改为 3×3 卷积（权重 $9\cdot16\cdot96&#x3D;13824$ B），整块的 $F_\beta$ 变为多少？在哪一步（权重和 &#x2F; 行缓冲）增长最多？</li>
+<li>对 §7.3 的例子，若 $\beta&#x3D;15$ KB，整块仍无效吗？此时 (1,2) 切法的两侧 {0,1} 与 {2,3,4} 分别属于哪一类？</li>
+</ol>
+<p><strong>算法执行题</strong></p>
+<ol start="6">
+<li>对 §7.3 的例子，若 GET 返回的解释边集只有 {(0,1)}，写出递归过程与最终分组，并计算 $F_D$。</li>
+<li>把节点 5（上一块输出，X 的生产者）并入组后，列出 §III-C 两种情况下需要同时删除的边集合，并说明最小化后剩几个候选。</li>
+</ol>
+<p><strong>工程设计题</strong></p>
+<ol start="8">
+<li>在端侧编译器中，如何用解析代理（逐边试切 + 峰值差）替代 GNNExplainer？它的复杂度是多少，何时需要换成 GNN？</li>
+<li>为 ResNet-50 的 bottleneck 块（1×1 → 3×3 → 1×1 + 跳连）设计活跃张量的 (生产者, 最后消费者) 区间表，并据此给出 BRR 下的缓冲峰值位置。</li>
+</ol>
+<p><strong>反例分析题</strong></p>
+<ol start="10">
+<li>某 GNN 把一个实际无效的融合组判为有效，搜索算法据此接受了该划分。请分析后果，设计一道编译器末尾的真值复核，并说明复核失败时的回退策略。</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>必要前置</strong></p>
+<ul>
+<li>Ying 等，<em>GNNExplainer: Generating Explanations for Graph Neural Networks</em>（NeurIPS 2019）——Eq. 1 的出处；重点读分数邻接矩阵与互信息目标的优化。</li>
+<li>Luo 等，<em>PGExplainer: Parameterized Explainer for Graph Neural Network</em>（NeurIPS 2020）——预训练 MLP 的边选择方式。</li>
+<li>Shan 等，<em>Reinforcement Learning Enhanced Explainer for Graph Neural Networks</em>（NeurIPS 2021）——RL 生成连通解释的三阶段方法。</li>
+<li>Morris 等，<em>Weisfeiler and Leman Go Neural: Higher-Order Graph Neural Networks</em>（AAAI 2019）——论文使用的 k-GNN。</li>
+</ul>
+<p><strong>直接相关</strong></p>
+<ul>
+<li>Shi、Houshmand、Mei、Verhelst，<em>Hardware-Efficient Residual Neural Network Execution in Line-Buffer Depth-First Processing</em>（IEEE JETCAS 2021）——LBDF 的原始定义与跳连处理。</li>
+<li>Cai、Wang、Zhang，<em>Optimus: Towards Optimal Layer-Fusion on Deep Learning Processors</em>（LCTES 2021）——BRR 的出处；与本系列第 01 篇引用的 ACM TECS 2022 版本为同一工作线的不同版本，阅读时注意区分。</li>
+<li>Waeijen 等，<em>ConvFusion</em>（IEEE Access 2021）——不规则结构（分支、跳连）的层融合建模。</li>
+<li>Zheng 等，<em>Efficient Scheduling of Irregular Network Structures on CNN Accelerators</em>（IEEE TCAD 2020）——不规则结构的调度。</li>
+<li>Li 等，<em>OpenBox</em>（KDD 2021）——NSGA-II 的实现来源。</li>
+</ul>
+<p><strong>后续改进与扩展</strong></p>
+<ul>
+<li>本系列第 01 篇 <em>LoopTree</em>：给定融合集合后的分块 &#x2F; 保留 &#x2F; 重计算解析模型；可与本文的”选集合”阶段串联。</li>
+<li>本系列第 02 篇 <em>SoMa</em>：用 SA 搜索融合边界与 DRAM 时序；其第一阶段的”增删 DRAM Cut”算子可用本文的解释边指导，是一个自然的结合点。</li>
+<li>Dao 等，<em>FlashAttention</em>（NeurIPS 2022）——论文在相关工作中提到的另一类融合（注意力算子内部），可对照理解”算子内融合”与”算子间融合”的差异。</li>
+</ul>
+<p><strong>推荐阅读顺序</strong>：GNNExplainer → Shi 等（LBDF）→ Optimus（BRR）→ 本篇 → LoopTree → SoMa。先掌握 GET 的目标函数与两类融合的内存行为，本篇的方法才不显得突兀；之后用 LoopTree &#x2F; SoMa 补上”集合选定后如何切 tile、何时搬运”。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.00636">arXiv:2501.00636v1</a></li>
+<li>[2] Cai, Wang, Zhang. Optimus: Towards optimal layer-fusion on deep learning processors. LCTES 2021.</li>
+<li>[4] Shi, Houshmand, Mei, Verhelst. Hardware-efficient residual neural network execution in line-buffer depth-first processing. IEEE JETCAS 2021.</li>
+<li>[12] Ying, Bourgeois, You, Zitnik, Leskovec. GNNExplainer. NeurIPS 2019.</li>
+<li>[13] Luo, Cheng, Xu, Yu, Zong, Chen, Zhang. PGExplainer. NeurIPS 2020.</li>
+<li>[14] Shan, Shen, Zhang, Li, Li. Reinforcement learning enhanced explainer for graph neural networks. NeurIPS 2021.</li>
+<li>[15] Yusoff, Ngadiman, Zain. Overview of NSGA-II for optimizing machining process parameters. Procedia Engineering 2011.</li>
+<li>[19] Waeijen, Sioutas, Peemen, Lindwer, Corporaal. ConvFusion. IEEE Access 2021.</li>
+<li>[22] Morris et al. Weisfeiler and Leman go neural. AAAI 2019.</li>
+<li>[25] Li et al. OpenBox: A generalized black-box optimization service. KDD 2021.</li>
+</ul>
+<!-- 事实核对记录
+- 阅读版本：arXiv 2501.00636v1（2024-12-31，cs.LG），HTML 全文；短篇（§I–V + 参考文献），无附录、无代码链接。会议信息"DAC 2023 WIP"来自任务资料，arXiv 正文未注明。
+- arXiv HTML 在 Eq. 2 约束、Algorithm 1 第 6/9 行、§III-D Category 1 定义处的不等号被截断；本文按 §III-D 正文的"两边有效 / 一边无效 / 两边无效"分类补全。
+- 已核对数字：Table I 九组样本数（合计 10866）；>10.8k / >54k 样本；5 种缓冲容量；GNN 结构与 50 epoch、80/10/10、>95%、PG 25 / RG 10 epoch；K=10；Table II 全部 36 个 DRAM 值与 MBU；Table III/IV 全部值；Table V 六行；EB3 20.8% / 18.7% / 13.8% / 20.1% 的换算；输入分辨率 300²/513²/224²。
+- 论文内部观察："DRAM access cost never increases"仅对 Table II 成立，Table IV 的 RS+RG（RN-50 BRR 92.376 vs 91.866）为反例；摘要"over 20%"对应 NSGA-II+GNNE。
+- 未核对：作者顺序以 arXiv 页面 HTML 为准（渲染有错位，按脚注归属整理）；$F_\beta$、$F_D$ 的真实公式（论文未给，本文 §6.3 为自造模型）。
+- 本文自造：§6.4 与 §7.3 的 5 节点例子全部数值（16480 / 4672 / 11616 / 14496 / 14048 / 5120 / 896 B；F_D 334 / 359 / 28 KB；BRR 160 / 148 / 87 KB），已用脚本与手算交叉核对；§9.2 的延迟数字基于假设的 P_eff=64、BW_eff=4。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/CNN/" class="print-no-link">#CNN</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-03-graph-explanation-operator-fusion/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-04-acco-depth-first-scheduling-st-cnn/" title="AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-02-soma-dram-communication-scheduling/" title="AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间">
+                        <span class="hidden-mobile">AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

@@ -1,0 +1,2089 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：SoMa: Identifying, Exploring, and Understanding the DRAM Communication Scheduling Space for DNN Accelerators（Jingwei Cai、Xuan Wang、Mingyu Gao、Sen Peng、Zijian Zhu、Yuchen Wei、Zuotong Wu、Kaisheng Ma">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-02-soma-dram-communication-scheduling/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：SoMa: Identifying, Exploring, and Understanding the DRAM Communication Scheduling Space for DNN Accelerators（Jingwei Cai、Xuan Wang、Mingyu Gao、Sen Peng、Zijian Zhu、Yuchen Wei、Zuotong Wu、Kaisheng Ma">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T01:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:32:50.729Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 09:30" pubdate>
+          2026年12月23日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          32k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          268 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：SoMa: Identifying, Exploring, and Understanding the DRAM Communication Scheduling Space for DNN Accelerators（Jingwei Cai、Xuan Wang、Mingyu Gao、Sen Peng、Zijian Zhu、Yuchen Wei、Zuotong Wu、Kaisheng Ma &#x2F; 清华大学、西安交通大学、IIISCT、上海人工智能实验室、上海期智研究院；HPCA 2025；arXiv v1，2025-01-22）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.12634">arXiv:2501.12634</a> · <a target="_blank" rel="noopener" href="https://github.com/SET-Scheduling-Project/SoMa-HPCA2025">代码（GitHub）</a> · <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.14599935">Zenodo 归档</a> · 本文约 14500 字，阅读约 40 分钟。覆盖范围：arXiv 全文 v1（含 Artifact Appendix）。<br>标注约定：<strong>【原文】</strong>&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；<strong>【推导】</strong>&#x3D; 本文明示的推导或解释；<strong>【推演】</strong>&#x3D; 本文作者的工程推演；<strong>【假设】</strong>&#x3D; 待验证假设。</p>
+</blockquote>
+<blockquote>
+<p>说明：本文未阅读 SoMa 开源仓库代码，§8 中涉及目录与模块的内容以论文 Artifact Appendix 为限，其余为标注的【推演】。§6、§7 的两层网络手算例子为本文自造，DRAM 时序已用脚本逐步核对，数值属于【推演】。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>SoMa: Identifying, Exploring, and Understanding the DRAM Communication Scheduling Space for DNN Accelerators</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Jingwei Cai、Mingyu Gao、Zijian Zhu、Yuchen Wei、Kaisheng Ma（通讯，清华大学）；Xuan Wang、Zuotong Wu（西安交通大学 &#x2F; IIISCT）；Sen Peng（西安交通大学 &#x2F; IIISCT）；Mingyu Gao 兼上海人工智能实验室、上海期智研究院【原文，作者栏】</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>HPCA 2025（arXiv v1 页眉标注 “HPCA 2025 Submission #78”）；arXiv 2025-01-22</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.12634">arXiv:2501.12634</a>；<a target="_blank" rel="noopener" href="https://github.com/SET-Scheduling-Project/SoMa-HPCA2025">GitHub</a>；Zenodo 10.5281&#x2F;zenodo.14599935；AGPL-3.0 许可【原文，§V-F、Appendix A】</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>DNN 加速器的编译器 &#x2F; 调度框架；DRAM 通信调度</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>通用”DRAM – 全局缓冲 GBUF – 多核（PE 阵列 + 向量单元 + L0）”加速器模板（Fig. 1）；实验配置为 16 TOPS 边缘平台与 128 TOPS 云端平台；已用于一款接近量产的商业加速器编译流【原文，§II、§V-E】</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：层融合（fused-layer）的基本概念、双缓冲（double buffering）、片上&#x2F;片外存储层次、模拟退火（SA）的基本形式</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>C++17 环境、GNU make；推荐 96 核以上服务器；复现 Fig. 6 与 Fig. 7 共 432 组实验在 192 核 Xeon Platinum 8260 上约需 2 天【原文，Appendix A】</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：当片上缓冲大到足以装下大多数单层权重后，单层数据流优化的边际收益消失；SoMa 把”层融合”与”预取 &#x2F; 延迟写回”两个范式合并定义为 <strong>DRAM 通信调度空间</strong>，用一个六属性的 Tensor-centric Notation 编码，再用”缓冲分配器 + 两阶段模拟退火”搜索，相比 SOTA 框架 Cocco 同时取得 2.11× 性能与 37.3% 能耗下降。【原文，§I、§VI-B】</p>
+<ul>
+<li><strong>原来有什么问题</strong>：现有层融合工作（Cocco、DeFiNES 等）只探索”融合哪些层”或”tile 多大”中的一两个维度；而传统双缓冲（上一 tile 预取、下一 tile 写回）在层融合后暴露出严重的 DRAM 与计算负载不均衡——有权重层的第一个 tile 要搬权重（DRAM 拥塞），后续 tile 几乎不访问 DRAM（带宽浪费）。【原文，§III-A、§III-B】</li>
+<li><strong>作者发现了什么</strong>：各层的”DRAM 需求 &#x2F; 计算需求”比值差异很大，融合后每个 tile 的比值差异<strong>更大</strong>（Fig. 3）。Cocco 调度下 Fig. 2 两种情形的 DRAM &#x2F; 计算利用率分别只有 52.69% &#x2F; 62.64% 与 72.45% &#x2F; 45.84%。【原文，§III-B】</li>
+<li><strong>提出了什么</strong>：(1) Tensor-centric Notation——两类六属性（层融合相关 LFA：计算顺序、细粒度融合切分 FLC、Tiling Number、DRAM Cut；DRAM 读写相关 DLSA：DRAM Tensor Order、Living Duration）及其解析方法；(2) SoMa 框架——Buffer Allocator 外层迭代，两阶段 SA 分别搜索 LFA 与 DLSA，精确评估器给出延迟与能耗；(3) 从模型输入到指令生成的完整编译流。【原文，§IV、§V】</li>
+<li><strong>效果如何</strong>：相对 Cocco，第一阶段平均 1.82× 性能、−37.3% 能耗，第二阶段再 1.16×，合计 2.11×；第二阶段结果距理论上界平均仅 3.1%。ResNet-50 &#x2F; ResNet-101 &#x2F; Inception-ResNet-v1 &#x2F; RandWire &#x2F; GPT-2-Prefill &#x2F; GPT-2-Decode 分别为 2.15×、2.18×、2.01×、2.61×、2.55×、1.14×。【原文，§VI-B】</li>
+<li><strong>有哪些限制</strong>：GPT-2 Decode 阶段几乎无优化空间（1.14×，−3.1%），因为计算密度极低、延迟由权重与 KV cache 加载主导；Tiling 的切分维度由启发式决定（batch → 高 → 宽，不切通道）；SA 不保证最优；评估器把 load&#x2F;store&#x2F;compute 抽象为同步的指令组，不建模多 DMA 通道并行。【原文，§IV-A1、§VI-B；最后一点为【推导】】</li>
+</ul>
+<p><strong>全文阅读地图</strong>：§II 给出硬件模板与三类抽象指令 → §III 从层融合的不足引出”预取与延迟写回”这一被忽视的维度，并说明二者耦合 → §IV 定义 Tensor-centric Notation 与解析方法，并比较空间大小 → §V 描述 SoMa 框架（Buffer Allocator、两阶段 SA、评估器）→ §VI 实验与 LLM 现象分析 → §VII 设计空间探索的两条 Insight 与一个实际执行图的剖析 → §VIII 结论 → Appendix A 复现指南。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进的五个问题"><a href="#3-1-技术演进的五个问题" class="headerlink" title="3.1 技术演进的五个问题"></a>3.1 技术演进的五个问题</h3><p><strong>1. 最原始的方案是什么？</strong> 单层数据流优化：把一层切成小 tile，调整 tile 的计算顺序与驻留位置，让权重、输入或输出之一驻留片上（weight &#x2F; input &#x2F; output stationary）。这是 Eyeriss、Timeloop、Maestro、Interstellar 等一系列工作的核心。【原文，§III 开头】</p>
+<p><strong>2. 传统方案的数据流与复杂度？</strong> 每层独立处理：读入该层输入与权重，计算，写回输出；层与层之间通过 DRAM 交换 fmap。对第 $i$ 层，DRAM 流量约为 $|\text{ifmap}_i|+|W_i|+|\text{ofmap}_i|$，整网为各层之和。【推导】</p>
+<p><strong>3. 规模或硬件变化时出现什么瓶颈？</strong> DRAM 带宽增长落后于晶体管密度增长，且加速器的专用计算单元占比更高，使带宽瓶颈更突出（§I 引 Wulf &amp; McKee 的”内存墙”）。业界的应对是把 GBUF 做到几十甚至上百 MB（§III 引 TPUv4i、MTIA、Groq 等）。缓冲一大，单层的权重与 fmap 几乎都能装下，单层优化的收益就消失了——优化的主战场转移到<strong>跨层</strong>。【原文，§III】</p>
+<p><strong>4. 之前的改进解决了什么、遗留了什么？</strong> 层融合（Alwani MICRO’16 起）让前层输出留在片上供后层直接消费，省掉一写一读。Cocco（ASPLOS’24）探索”融合哪些层”，仅此一项就带来 1.89%–50.33% 的性能提升；DeFiNES（HPCA’23）分析了 tile 粒度（Tiling Number）对缓冲、halo 重叠与核内效率的影响；SET（ISCA’23，同组前作）定义了层间调度空间。遗留：这些维度没有被<strong>联合</strong>定义和探索；更关键的是，所有人的预取 &#x2F; 写回都沿用传统双缓冲，没有把”何时搬”当作可调量。【原文，§III-A、§IV-B】</p>
+<p><strong>5. 本文处于哪个位置？</strong> 它把层融合范式（LFA）与预取 &#x2F; 延迟写回范式（DLSA）合并成一个空间，用统一表示法编码，并提供端到端框架搜索；作者称据其所知这是首个全面定义与分析 DRAM 通信调度空间的工作（§I）。它与本系列上一篇 LoopTree 互补：LoopTree 把”分块 × 调度 × 保留”做成解析模型，SoMa 则把”融合边界 × tile 粒度 × 搬运时序”做成可编译的搜索框架。【推演】</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>(a) 硬件模板与三类指令</strong>【原文，§II】：DRAM → GBUF（所有核共享）→ 每核私有的 $WL0,AL0,OL0$ 小缓冲 &#x2F; 寄存文件 → PE 阵列（GEMM&#x2F;Conv）与向量单元（逐元素、池化、LayerNorm）。论文把一组的 load（DRAM→GBUF）、compute（GBUF↔L0 与计算，抽象为一条）、store（GBUF→DRAM）作为抽象指令。在 DRAM-COMPUTE 图（Fig. 4 右侧）中，DRAM 行与 COMPUTE 行各用块表示，任一指令的起止都可以作为另一指令的开始标记。<strong>最小例子</strong>：一个 tile 的生命周期 &#x3D; load 其 ifmap&#x2F;权重 → compute → store 其 ofmap。</p>
+<p><strong>(b) 层融合组（Layer-fusion Group, LG）与细粒度融合组（FLG）</strong>【原文，§IV-A1】：LG 之间有 DRAM Cut，数据必须经 DRAM 往返；FLG 是 LG 内更细的切分，FLG 之间数据留在片上，但前一个 FLG 要把各 tile 的 ofmap <strong>聚合</strong>后才能交给后一个 FLG。切 FLG 的收益是能提前释放前段的权重。</p>
+<p><strong>(c) Tiling Number 与 halo</strong>【原文，§IV-A1】：一个 FLG 的 Tiling Number 决定其中每层被切成几个 tile；切分优先 batch（无 halo）、再高、宽，不切通道（切通道会让下一层拿不到全部通道，无法融合超过两层）。卷积 &#x2F; 池化层的中间 tile 会产生 halo 重叠，所以中间层 tile 可能大于 $1&#x2F;\text{Tiling Number}$。tile 越小，缓冲越省，但 halo 重算与访存越多、核内复用越少。</p>
+<p><strong>(d) 传统双缓冲</strong>【原文，§III-B】：”在上一 tile 预取数据，在下一 tile 写回数据”。它假设每个 tile 的 DRAM 需求与计算时间大致匹配；层融合后这个假设被打破。</p>
+<p><strong>(e) 模拟退火（SA）</strong>【原文，§V-C】：以概率 $p&#x3D;e^{(c-c’)&#x2F;(cT_n)}$ 接受更差的解，温度 $T_n&#x3D;T_0\frac{1-n&#x2F;N}{1+\alpha n&#x2F;N}$ 随迭代下降。</p>
+<p><strong>(f) 计算利用率与理论上界</strong>【原文，Fig. 6 说明】：$Util(t)&#x3D;\text{总运算量}&#x2F;(\text{峰值算力}\times t)$；第二阶段的理论上界为 $Util(\min{\sum_{\text{Tile}}T_{\text{cmp}},\ \sum_{\text{Tensor}}T_{\text{DRAM}}})$，即 DRAM 或计算之一完全无停顿。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单层数据流优化（Timeloop、Maestro 等）</td>
+<td>层内 tiling 与驻留</td>
+<td>成熟、解析</td>
+<td>GBUF 变大后收益消失</td>
+<td>把优化对象移到跨层</td>
+</tr>
+<tr>
+<td>Alwani fused-layer（MICRO’16）</td>
+<td>行分块融合相邻层</td>
+<td>首次层间片上复用</td>
+<td>固定粒度、固定双缓冲</td>
+<td>粒度与时序都成为搜索维度</td>
+</tr>
+<tr>
+<td>Cocco（ASPLOS’24）</td>
+<td>搜索融合哪些层</td>
+<td>仅此一项即 1.89%–50.33%</td>
+<td>FLC 集合 ≡ DRAM Cut 集合；tile 粒度由启发式决定；双缓冲固定</td>
+<td>开放 FLC、Tiling Number、DRAM 顺序、Living Duration</td>
+</tr>
+<tr>
+<td>DeFiNES（HPCA’23）</td>
+<td>解析建模深度优先调度，分析 tile 粒度</td>
+<td>给出粒度权衡</td>
+<td>LG 固定、粒度按间隔枚举，未联合探索</td>
+<td>两阶段联合搜索</td>
+</tr>
+<tr>
+<td>SET（ISCA’23）</td>
+<td>定义层间调度空间</td>
+<td>同组前作，空间定义</td>
+<td>未含预取时序</td>
+<td>纳入 DLSA</td>
+</tr>
+<tr>
+<td>SoMa（本文）</td>
+<td>六属性编码 + 缓冲分配器 + 两阶段 SA</td>
+<td>2.11× &#x2F; −37.3%；已落地编译器</td>
+<td>启发式切分维度；SA 无最优保证；Decode 收益极小</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-形式化的问题"><a href="#4-1-形式化的问题" class="headerlink" title="4.1 形式化的问题"></a>4.1 形式化的问题</h3><ul>
+<li><strong>输入</strong>：硬件配置（核数与组织、DRAM 带宽、缓冲大小）；框架配置（优化目标、搜索超参）；PyTorch 等框架生成的模型描述。【原文，§V-A】</li>
+<li><strong>输出</strong>：指令；能耗与延迟报告；详细的调度方案（即六属性编码）。【原文，§V-A】</li>
+<li><strong>目标函数</strong>：$Energy^{n}\times Delay^{m}$，$n,m$ 可调；实验取 $n&#x3D;m&#x3D;1$。【原文，§V-A、§VI-A1】</li>
+<li><strong>决策变量</strong>：六属性（§3.2(b)(c) 与 §6.2）。</li>
+<li><strong>约束</strong>：计算顺序不能有”从右到左”的依赖（§IV-A1）；DRAM Cut 集合 ⊆ FLC 集合（§IV-A1）；缓冲占用不超过容量（§V-B）；DRAM 张量的加载必须在其生产者（若有）写回完成之后（§V-D）；tile 启动必须等所有所需数据就绪且所有 $End\le$ 该 tile 的 DRAM 张量完成（§V-D）。</li>
+<li><strong>假设</strong>：DRAM 读写按 DRAM Tensor Order <strong>串行</strong>进行（§V-D 条件 1）；load&#x2F;store&#x2F;compute 三类指令内部同步（§II）。</li>
+</ul>
+<p><strong>优化目标、硬约束与评价指标的区分</strong>：能耗与延迟是目标；缓冲容量是硬约束；”计算利用率”只是延迟的另一种表达（$Util(t)$ 与 $t$ 成反比），”平均缓冲占用”是诊断量。带宽、搬运字节数与延迟不能混为一谈：第二阶段只改时序、不改字节，所以能提升延迟却<strong>不</strong>降低 DRAM 能耗（§10 详述）。【推导】</p>
+<h3 id="4-2-根因：层融合放大了-tile-间的不均衡"><a href="#4-2-根因：层融合放大了-tile-间的不均衡" class="headerlink" title="4.2 根因：层融合放大了 tile 间的不均衡"></a>4.2 根因：层融合放大了 tile 间的不均衡</h3><p><strong>【原文，§III-B】</strong> 观察：层与层之间的 DRAM&#x2F;计算比值差异大（Fig. 3(a)(b)），融合后每个 tile 的比值更分散（Fig. 3(c)(d)）。机制：</p>
+<ol>
+<li>有权重的层，其<strong>第一个 tile</strong> 要加载权重（Fig. 2 的 $A_1,B_1,C_1$），DRAM 需求高 → 靠近纵轴的点；</li>
+<li>融合消除了大量 fmap 的 DRAM 访问（$A_i,B_i$ 的 ofmap 留在片上），许多 tile <strong>完全没有</strong> DRAM 需求（$B_2,B_3,B_4$）→ 靠近横轴的点。</li>
+</ol>
+<p>传统双缓冲在这样的负载下：DRAM 繁忙时计算停等，DRAM 空闲时带宽白白浪费。Cocco 调度下 Fig. 2(c) 的 DRAM &#x2F; 计算利用率为 52.69% &#x2F; 62.64%，Fig. 2(d) 为 72.45% &#x2F; 45.84%——两种资源都没有用满，这就是”重叠不足”的定量证据。【原文，§III-B】</p>
+<p><strong>最小场景</strong>【原文，§III-B、Fig. 2】：三层网络 A、B（有权重）与 C（池化），Tiling Number 为 4。$A_1,B_1,C_1$ 要搬权重（DRAM 拥塞），$B_2,B_3,B_4$ 的输入都在片上、没有任何 DRAM 访问（带宽闲置）。同一组内两类 tile 交替出现，传统双缓冲却假定每个 tile 的 DRAM 需求均匀——这是它失效的最小场景。</p>
+<h3 id="4-3-最小定量例子（【推演】，与-§7-手算一致）"><a href="#4-3-最小定量例子（【推演】，与-§7-手算一致）" class="headerlink" title="4.3 最小定量例子（【推演】，与 §7 手算一致）"></a>4.3 最小定量例子（【推演】，与 §7 手算一致）</h3><p>两层网络 A（有权重）→ B（有权重），在 B 前切 DRAM，各切 2 个 tile。B 的权重很大（60 µs 传输），A 的 tile 计算 45 µs。传统双缓冲把 B 的权重放在 A2 期间才开始搬，A2 算完时权重只搬了一部分，B1 必须停等 27 µs；而 A1 期间 DRAM 却空闲了 36 µs。把 B 权重的预取提前到 A1 的空闲窗口并把它在 DRAM 队列里挪到 A1 输出写回之前，停顿消失，总时长 202 µs → 175 µs（§7.3 逐步手推）。这个例子说明：<strong>瓶颈不是带宽总量，而是时序</strong>。</p>
+<h3 id="4-4-两个范式为何耦合"><a href="#4-4-两个范式为何耦合" class="headerlink" title="4.4 两个范式为何耦合"></a>4.4 两个范式为何耦合</h3><p><strong>【原文，§III-C】</strong> (1) 层融合与预取 &#x2F; 延迟写回都在”用缓冲换 DRAM 优化”，二者竞争同一块 GBUF；(2) 融合选择决定了哪些张量需要与 DRAM 交互，从而决定预取 &#x2F; 写回的可行空间。因此不能先固定一个再优化另一个，而要在一个空间里联合探索——但联合搜索代价高，这是 §V 采用两阶段 + 缓冲分配器的直接原因。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：识别”预取与延迟写回”为独立且被忽视的优化维度"><a href="#5-1-创新一：识别”预取与延迟写回”为独立且被忽视的优化维度" class="headerlink" title="5.1 创新一：识别”预取与延迟写回”为独立且被忽视的优化维度"></a>5.1 创新一：识别”预取与延迟写回”为独立且被忽视的优化维度</h3><ul>
+<li><strong>观察到什么</strong>：§4.2 的不均衡现象。</li>
+<li><strong>为什么可以利用</strong>：DRAM 空闲窗口（无 DRAM 需求的 tile）与 DRAM 拥塞窗口（首次加载权重的 tile）在时间上交替出现，把搬运在时间轴上平移即可削峰填谷，<strong>不增加任何带宽</strong>。</li>
+<li><strong>改变了哪一步</strong>：传统流程中”预取下一 tile、写回上一 tile”这条固定规则，变成每个 DRAM 张量一对可调的 $(Start,End)$。</li>
+<li><strong>收益来源</strong>：减少流水线等待（计算停顿）与带宽浪费，不减少计算也不减少搬运字节。</li>
+<li><strong>代价</strong>：提前预取意味着数据更早占用缓冲（与层融合竞争）；延迟写回意味着输出更晚离开缓冲。</li>
+<li><strong>去掉会怎样</strong>：退回 Cocco 的双缓冲，§VI-B 显示第二阶段的 1.16× 将丢失。</li>
+</ul>
+<h3 id="5-2-创新二：Tensor-centric-Notation——两类六属性"><a href="#5-2-创新二：Tensor-centric-Notation——两类六属性" class="headerlink" title="5.2 创新二：Tensor-centric Notation——两类六属性"></a>5.2 创新二：Tensor-centric Notation——两类六属性</h3><ul>
+<li><strong>观察</strong>：现有工作的调度方案都可以用”层序列怎么切、每段切几个 tile、DRAM 张量按什么顺序、各自活多久”来描述。</li>
+<li><strong>利用方式</strong>：把这四个问题形式化为六属性，并给出两段式解析：先解析 LFA 得到计算序列、片上复用张量的占用、所有需与 DRAM 交互的张量；再解析 DLSA 得到每个 DRAM 张量的时序与占用。【原文，§IV-A】</li>
+<li><strong>代价</strong>：空间是六维的，需要 SA 搜索；属性之间有依赖（DRAM Cut ⊆ FLC），操作时要保持合法。</li>
+<li><strong>去掉会怎样</strong>：无法比较不同工作的空间大小（§IV-B），也无法让同一个 SA 引擎同时覆盖两类范式。</li>
+</ul>
+<h3 id="5-3-创新三：Buffer-Allocator-两阶段-SA"><a href="#5-3-创新三：Buffer-Allocator-两阶段-SA" class="headerlink" title="5.3 创新三：Buffer Allocator + 两阶段 SA"></a>5.3 创新三：Buffer Allocator + 两阶段 SA</h3><ul>
+<li><strong>观察</strong>：LFA 的微小变化（增删一个 DRAM Cut、改 Tiling Number）会让已优化的 DLSA 失效；而两阶段之间存在协同——第一阶段倾向减少 fmap 相关的 DRAM 访问，使剩余 DRAM 张量以权重为主（依赖少、可自由调整），第二阶段的优化空间反而更大。【原文，§V-A】</li>
+<li><strong>设计</strong>：外层 Buffer Allocator 每轮把第一阶段的缓冲上限削减 $Buffer_{max}$ 的 $a%$（实验取 10%），把省下的缓冲让给第二阶段；两轮连续不改进即停。【原文，§V-B】</li>
+<li><strong>代价</strong>：两轮连续不改进即停是启发式，可能过早停止；每轮都是完整的两阶段搜索，总代价 ≈ 轮数 × 两阶段代价。</li>
+<li><strong>去掉会怎样</strong>：单阶段混合搜索会让 DLSA 的好解在 LFA 变动时失效（§V-A 理由 1）。</li>
+</ul>
+<h3 id="5-4-创新四：带-Living-Duration-语义的评估器"><a href="#5-4-创新四：带-Living-Duration-语义的评估器" class="headerlink" title="5.4 创新四：带 Living Duration 语义的评估器"></a>5.4 创新四：带 Living Duration 语义的评估器</h3><ul>
+<li><strong>观察</strong>：评估一个调度方案需要知道每个 DRAM 张量”最早何时可以开始”与”最晚何时必须结束”，以及计算 tile 的启动条件。</li>
+<li><strong>设计</strong>：DRAM 张量启动三条件（前序张量完成；ifmap&#x2F;权重的 $Start\le$ 当前 tile；ofmap 等生产 tile 完成）；tile 启动两条件（所需数据就绪；所有 $End\le$ 该 tile 的张量完成）。【原文，§V-D】</li>
+<li><strong>代价</strong>：DRAM 队列串行假设简化了多通道 DMA 的真实情况。</li>
+</ul>
+<h3 id="5-5-新旧方案对照与数据流图"><a href="#5-5-新旧方案对照与数据流图" class="headerlink" title="5.5 新旧方案对照与数据流图"></a>5.5 新旧方案对照与数据流图</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Cocco</th>
+<th>DeFiNES</th>
+<th>SoMa</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可变属性</td>
+<td>计算顺序、DRAM Cut</td>
+<td>LG 固定；Tiling Number 启发式或按间隔枚举</td>
+<td>全部六属性</td>
+</tr>
+<tr>
+<td>FLC 集合 vs DRAM Cut 集合</td>
+<td>相同</td>
+<td>—</td>
+<td>可不同（FLG 间片上传递）</td>
+</tr>
+<tr>
+<td>预取 &#x2F; 写回</td>
+<td>传统双缓冲</td>
+<td>传统双缓冲</td>
+<td>DRAM Tensor Order + Living Duration</td>
+</tr>
+<tr>
+<td>搜索</td>
+<td>硬件-映射协同探索</td>
+<td>解析模型 + 枚举</td>
+<td>缓冲分配器 + 两阶段 SA</td>
+</tr>
+<tr>
+<td>产物</td>
+<td>调度方案</td>
+<td>调度方案</td>
+<td>指令 + 报告 + 方案（编译流）</td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs text">传统双缓冲（层融合后）                      SoMa（预取提前、写回延后）<br>DRAM   [W_A I_A1][W_B....][O_B1 I_A2]      DRAM   [W_A I_A1][W_B......][O_B1 I_A2]<br>CMP      [A1 ][B1][A2 ][B2]                   CMP      [A1 ][B1][A2 ][B2]<br>              ^^ 停等 W_B                                   ^^ 无停等：W_B 在 A1 空闲期已搬完<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：SoMa 的核心不是新的融合算法，而是把"何时搬"提升为与"融合谁、切多大"同级的搜索维度，并证明二者必须在一个空间里联合探索。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值范围</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$\mathcal{L}&#x3D;(L_1,\dots,L_N)$</td>
+<td>计算顺序（层的序列）</td>
+<td>—</td>
+<td>依赖合法的排列</td>
+<td><strong>是</strong>（LFA）</td>
+</tr>
+<tr>
+<td>$\mathcal{F}$</td>
+<td>FLC 集合</td>
+<td>切点位置集合</td>
+<td>$\subseteq{1,\dots,N-1}$</td>
+<td><strong>是</strong>（LFA）</td>
+</tr>
+<tr>
+<td>$\mathcal{D}$</td>
+<td>DRAM Cut 集合</td>
+<td>切点位置集合</td>
+<td>$\mathcal{D}\subseteq\mathcal{F}$</td>
+<td><strong>是</strong>（LFA）</td>
+</tr>
+<tr>
+<td>$\tau_g$</td>
+<td>FLG $g$ 的 Tiling Number</td>
+<td>个</td>
+<td>正整数</td>
+<td><strong>是</strong>（LFA）</td>
+</tr>
+<tr>
+<td>$\pi$</td>
+<td>DRAM Tensor Order</td>
+<td>DRAM 张量的排列</td>
+<td>—</td>
+<td><strong>是</strong>（DLSA）</td>
+</tr>
+<tr>
+<td>$(s_t,e_t)$</td>
+<td>DRAM 张量 $t$ 的 Living Duration</td>
+<td>tile 编号</td>
+<td>—</td>
+<td><strong>是</strong>（DLSA）</td>
+</tr>
+<tr>
+<td>$V_t$</td>
+<td>DRAM 张量 $t$ 的字节数</td>
+<td>B</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$BW_{r},BW_{w}$</td>
+<td>DRAM 读、写带宽</td>
+<td>B&#x2F;s</td>
+<td>硬件给定</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_t^{d}&#x3D;V_t&#x2F;BW$</td>
+<td>张量 $t$ 的传输时间</td>
+<td>s</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_k^{c}$</td>
+<td>tile $k$ 的计算时间</td>
+<td>s</td>
+<td>由核内调度器评估</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$P$</td>
+<td>峰值算力</td>
+<td>OP&#x2F;s</td>
+<td>硬件给定</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$Ops$</td>
+<td>网络总运算量</td>
+<td>OP</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$Buf$</td>
+<td>GBUF 容量</td>
+<td>B</td>
+<td>硬件给定</td>
+<td>否（第一阶段上限由缓冲分配器决定）</td>
+</tr>
+<tr>
+<td>$E,D$</td>
+<td>一批样本的总能耗、总延迟</td>
+<td>J、s</td>
+<td>—</td>
+<td>目标</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-六属性的形式化定义与两层例子逐条手写"><a href="#6-2-六属性的形式化定义与两层例子逐条手写" class="headerlink" title="6.2 六属性的形式化定义与两层例子逐条手写"></a>6.2 六属性的形式化定义与两层例子逐条手写</h3><p><strong>【原文，§IV-A】</strong> 六属性分两类。下面用一个两层网络把每个符号写出来【推演】。设：</p>
+<ul>
+<li>层 A：3×3 卷积，有权重 $W_A$，输入 $I$ 来自 DRAM；</li>
+<li>层 B：1×1 卷积，有权重 $W_B$，输出 $O$ 写回 DRAM；</li>
+<li>B 的 ifmap 就是 A 的 ofmap。</li>
+</ul>
+<p><strong>属性 1：计算顺序 $\mathcal{L}$</strong>。只有一种合法顺序 $(A,B)$；$(B,A)$ 非法，因为 B 需要的数据在 A 算完前不存在（§IV-A1：”从右到左的依赖”不允许）。</p>
+<p><strong>属性 2：FLC 集合 $\mathcal{F}$</strong>。两种典型取值：</p>
+<ul>
+<li>$\mathcal{F}&#x3D;{}$：A、B 在同一个 FLG $[A,B]$ 内，按 tile 粒度交替执行 $A_1,B_1,A_2,B_2,\dots$；</li>
+<li>$\mathcal{F}&#x3D;{1}$：切成两个 FLG $[A]$、$[B]$；A 的所有 tile 算完、ofmap 在片上<strong>聚合</strong>后，B 再开始；A 算完即可释放 $W_A$，代价是 A 的全部 ofmap tile 必须同时驻留。</li>
+</ul>
+<p><strong>属性 3：Tiling Number $\tau$</strong>。每个 FLG 一个。设 $\tau&#x3D;2$：A、B 各切两个 tile。论文的启发式切分顺序是 batch → 输出高 → 输出宽，且高宽尽量相等以减少 halo（§IV-A1）。对中间层（卷积&#x2F;池化）的 tile，因 halo 重叠，实际尺寸可能大于 $1&#x2F;\tau$；具体算法沿用 Cocco 与 DeFiNES。</p>
+<p><strong>属性 4：DRAM Cut 集合 $\mathcal{D}$</strong>。</p>
+<ul>
+<li>若 $\mathcal{D}&#x3D;{}$（且 $\mathcal{F}&#x3D;{}$）：A、B 融合为一个 LG，A 的 ofmap 全程留在片上；</li>
+<li>若 $\mathcal{D}&#x3D;{1}$：B 的 ifmap 必须从 DRAM 读，于是 A 的每个 ofmap tile 都要写回。</li>
+</ul>
+<p><strong>由前四个属性导出 DRAM 请求集合</strong>【原文规则，§IV-A1】：有权重的层 → 每个有权重层一个权重加载请求；前向依赖跨越 LG（或输入是网络输入）→ 相关 tile 的 ifmap 加载请求；后向依赖跨越 LG（或输出是网络输出）→ 相关 tile 的 ofmap 写回请求。</p>
+<p>以 $\mathcal{F}&#x3D;{1},\mathcal{D}&#x3D;{1},\tau_A&#x3D;\tau_B&#x3D;2$ 为例，DRAM 张量共 10 个：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>类型</th>
+<th>字节数（本文设定）</th>
+<th>传输时间 @16 GB&#x2F;s</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$W_A$</td>
+<td>权重</td>
+<td>160 KB</td>
+<td>10 µs</td>
+</tr>
+<tr>
+<td>$I_{A1},I_{A2}$</td>
+<td>ifmap</td>
+<td>144 KB ×2</td>
+<td>9 µs ×2</td>
+</tr>
+<tr>
+<td>$O_{A1},O_{A2}$</td>
+<td>ofmap（写）</td>
+<td>96 KB ×2</td>
+<td>6 µs ×2</td>
+</tr>
+<tr>
+<td>$W_B$</td>
+<td>权重</td>
+<td>960 KB</td>
+<td>60 µs</td>
+</tr>
+<tr>
+<td>$I_{B1},I_{B2}$</td>
+<td>ifmap（&#x3D; $O_{A\cdot}$ 的回读）</td>
+<td>96 KB ×2</td>
+<td>6 µs ×2</td>
+</tr>
+<tr>
+<td>$O_{B1},O_{B2}$</td>
+<td>ofmap（写）</td>
+<td>96 KB ×2</td>
+<td>6 µs ×2</td>
+</tr>
+</tbody></table>
+<p>若 $\mathcal{D}&#x3D;{}$，则 $O_{A\cdot}$ 与 $I_{B\cdot}$ 四个张量消失，只剩 6 个——这就是”层融合决定 DRAM 张量的种类与数量”。</p>
+<p><strong>属性 5：DRAM Tensor Order $\pi$</strong>。传统双缓冲按”首次需要”排序：$\pi_{c}&#x3D;[W_A,I_{A1},I_{A2},O_{A1},W_B,I_{B1},O_{A2},I_{B2},O_{B1},O_{B2}]$。SoMa 可以把它改成 $\pi_{s}&#x3D;[W_A,I_{A1},I_{A2},W_B,O_{A1},I_{B1},\dots]$，即把 $W_B$ 提到 $O_{A1}$ 之前。</p>
+<p><strong>属性 6：Living Duration $(s_t,e_t)$</strong>。语义【原文，§IV-A2】：(i) 在 $[s_t,e_t]$ 这段 tile 区间内，该张量占用缓冲；(ii) 对 ifmap 与权重，$e_t$ 固定为”最后一个需要它的 tile 的下一个”（即可释放的时刻），$s_t$ 是<strong>可以开始加载</strong>的最早 tile；对 ofmap，$s_t$ 固定为生产它的 tile（算完即可开始写回），$e_t$ 是”必须在此之前完成写回、否则该 tile 停等”的 tile。</p>
+<p>对上例（tile 编号 $A1&#x3D;0,A2&#x3D;1,B1&#x3D;2,B2&#x3D;3$）：</p>
+<table>
+<thead>
+<tr>
+<th>张量</th>
+<th>传统双缓冲 $(s_t,e_t)$</th>
+<th>SoMa 调整后</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$W_A$</td>
+<td>$(0,,1)$</td>
+<td>同</td>
+<td>A2 后释放</td>
+</tr>
+<tr>
+<td>$I_{A1}$</td>
+<td>$(0,,1)$</td>
+<td>同</td>
+<td>A1 后释放</td>
+</tr>
+<tr>
+<td>$I_{A2}$</td>
+<td>$(0,,2)$</td>
+<td>同</td>
+<td>在 A1 期间预取</td>
+</tr>
+<tr>
+<td>$O_{A1}$</td>
+<td>$(0,,2)$</td>
+<td>$(0,,2)$</td>
+<td>A1 算完即可写；必须在 B1 前完成（因 $I_{B1}$ 依赖它）</td>
+</tr>
+<tr>
+<td>$W_B$</td>
+<td>$(1,,4)$</td>
+<td>$(0,,4)$</td>
+<td><strong>Start 从 A2 提前到 A1</strong></td>
+</tr>
+<tr>
+<td>$I_{B1}$</td>
+<td>$(1,,2)$</td>
+<td>$(1,,2)$</td>
+<td>必须等 $O_{A1}$ 写完</td>
+</tr>
+<tr>
+<td>$O_{A2}$</td>
+<td>$(1,,3)$</td>
+<td>同</td>
+<td>必须在 B2 前完成</td>
+</tr>
+<tr>
+<td>$I_{B2}$</td>
+<td>$(2,,3)$</td>
+<td>同</td>
+<td>在 B1 期间加载，等 $O_{A2}$ 写完</td>
+</tr>
+<tr>
+<td>$O_{B1}$</td>
+<td>$(2,,4)$</td>
+<td>同</td>
+<td>B2 期间写回</td>
+</tr>
+<tr>
+<td>$O_{B2}$</td>
+<td>$(3,,\infty)$</td>
+<td>同</td>
+<td>最后写出</td>
+</tr>
+</tbody></table>
+<p><strong>注意”可以开始”不等于”实际开始”</strong>【原文，§IV-A2】：实际开始时刻还取决于前序张量是否完成、依赖是否就绪。例如论文 Fig. 4 中 $I_{C2}$ 的 $Start$ 是 $C_1$，但前面的 $W_D$ 传输很长，实际到 $E_1$ 中段才开始；$W_B$ 的 $Start$ 是 $B$，前序张量虽早已完成，却仍要等到 $A_2$ 算完才能开始。</p>
+<h3 id="6-3-DRAM-时间轴的三个公式"><a href="#6-3-DRAM-时间轴的三个公式" class="headerlink" title="6.3 DRAM 时间轴的三个公式"></a>6.3 DRAM 时间轴的三个公式</h3><p><strong>【原文，§V-D】</strong> 对 DRAM 张量 $t$（按 $\pi$ 串行）：</p>
+<p>$$<br>t^{start}<em>t&#x3D;\max\Bigl(t^{end}</em>{prev(t)},\ \ T^{begin}<em>{tile(s_t)}\ \text{或}\ T^{end}</em>{prod(t)},\ \ t^{end}_{dep(t)}\Bigr),\qquad t^{end}_t&#x3D;t^{start}_t+\frac{V_t}{BW}<br>$$</p>
+<p>其中第一项是前序 DRAM 张量完成时刻，第二项对 ifmap&#x2F;权重取 $s_t$ 对应 tile 的开始时刻、对 ofmap 取生产 tile 的结束时刻，第三项是依赖（如 $I_{B1}$ 依赖 $O_{A1}$）的完成时刻。</p>
+<p>对计算 tile $k$：</p>
+<p>$$<br>T^{begin}<em>k&#x3D;\max\Bigl(T^{end}</em>{k-1},\ \max_{t\in req(k)}t^{end}<em>t,\ \ \max</em>{t:,e_t\le k}t^{end}_t\Bigr)<br>$$</p>
+<p><strong>七步说明</strong>：(1) 解决”给定编码何时发生停顿”；(2) 出发点是串行资源（DRAM、计算阵列）的占用区间不重叠；(3) 每个张量取三个约束的最大值，依据是”必须同时满足”；(4) 第一项反映 DMA 通道独占，第二项反映 Living Duration 的语义，第三项反映数据依赖；(5) tile 的三个条件分别对应阵列独占、数据就绪、写回期限；(6) 总延迟 $D&#x3D;\max_k T^{end}_k$ 与最后一个写回完成时刻的较大者；(7) 成立条件：单 DMA 通道、带宽恒定、计算与 DMA 可完全并行。</p>
+<h3 id="6-4-理想-DDR-模型与利用率上界"><a href="#6-4-理想-DDR-模型与利用率上界" class="headerlink" title="6.4 理想 DDR 模型与利用率上界"></a>6.4 理想 DDR 模型与利用率上界</h3><p><strong>【原文，Fig. 6 说明】</strong> $Util(t)&#x3D;\dfrac{Ops}{P\cdot t}$；第二阶段的理论上界</p>
+<p>$$<br>Util^{*}&#x3D;Util\Bigl(\min\Bigl{\sum_{k}T^{c}<em>k,\ \sum</em>{t}T^{d}_t\Bigr}\Bigr),<br>$$</p>
+<p>即 DRAM 或计算之一连续无停顿。<strong>【推导】</strong> 任何调度满足 $D\ge\max(\sum_k T^c_k,\sum_t T^d_t)$；若再加首 tile 的加载与末 tile 的写回不可重叠，则 $D\ge \max(\sum_k T^c_k,\sum_t T^d_t)+\min(T^{d}<em>{first},T^{d}</em>{last})$ 这一项实际上常被忽略。把 §6.2 的数值代入：$\sum T^c&#x3D;45+45+30+30&#x3D;150$ µs，$\sum T^d&#x3D;10+9+9+6+6+60+6+6+6+6&#x3D;124$ µs，下界 150 µs。传统双缓冲 202 µs（$Util&#x3D;74.3%$），SoMa 调整后 175 µs（$85.7%$），距下界还有 25 µs——这是首尾不可重叠的 DMA（$W_A+I_{A1}&#x3D;19$ µs 与 $O_{B2}&#x3D;6$ µs）与 0 µs 停顿之和，已经贴着下界。</p>
+<h3 id="6-5-空间大小与能耗"><a href="#6-5-空间大小与能耗" class="headerlink" title="6.5 空间大小与能耗"></a>6.5 空间大小与能耗</h3><p><strong>【原文，§IV-B】</strong> Cocco 只能改变计算顺序与 DRAM Cut，且 $\mathcal{F}\equiv\mathcal{D}$，其余四属性由启发式决定；DeFiNES 固定 LG，Tiling Number 或启发式或按间隔枚举，且未联合探索。SoMa 的六维空间严格包含二者。</p>
+<p><strong>能耗</strong>【原文，§V-D】：DRAM 张量能耗 $&#x3D;$ 读写字节 × 单位能耗；tile 能耗由核内调度器评估；总能耗为各部分之和。单位能耗来自作者自研加速器 RTL 综合与仿真（§VI-A1）。由此可得一个重要推论：<strong>DLSA 只改时序不改字节，所以第二阶段不会降低 DRAM 能耗</strong>——§VI-B 中第一阶段与总体都报告 37.3%，正与此一致。【推导】</p>
+<h3 id="6-6-边界与特殊情况"><a href="#6-6-边界与特殊情况" class="headerlink" title="6.6 边界与特殊情况"></a>6.6 边界与特殊情况</h3><ul>
+<li>ofmap 的 $e_t$ 若设为生产 tile 本身，则写回与下一 tile 的计算不能重叠，等价于关闭延迟写回。</li>
+<li>若某 tile 所需 ifmap 的 $s_t$ 晚于该 tile 的前一个 tile，则 tile 必然停等——这是 SA 算子必须避免的非法&#x2F;劣质解。</li>
+<li>对无权重的层（池化、逐元素），没有权重加载请求，但其 ofmap 若跨 LG 仍需写回（论文 Fig. 4 的 $C$ 层）。</li>
+<li>Decode 阶段：每个 tile 的计算极少，$\sum T^c\ll\sum T^d$，$Util^*$ 本身就极低，时序优化无用武之地（§10 详述）。</li>
+</ul>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：六属性中前四个决定"有哪些 DRAM 张量"，后两个决定"它们何时搬"；时间轴由三个 max 约束唯一确定，利用率的理想上界只取决于 $\sum T^c$ 与 $\sum T^d$ 的较小者。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><pre><code class=" mermaid">flowchart LR
+  H[硬件配置] --&gt; B[Buffer Allocator&lt;br/&gt;外层迭代]
+  M[模型描述] --&gt; B
+  B --&gt; S1[阶段一 SA&lt;br/&gt;搜索 LFA&lt;br/&gt;DLSA = 传统双缓冲]
+  S1 --&gt; S2[阶段二 SA&lt;br/&gt;LFA 固定&lt;br/&gt;搜索 DLSA]
+  S2 --&gt; E[评估器&lt;br/&gt;Energy × Delay]
+  E --&gt;|Cost_temp| B
+  B --&gt;|两轮无改进| O[方案 / 报告 / IR → 指令]
+</code></pre>
+
+<p><strong>【原文，§V-A、§V-B】</strong></p>
+<ol>
+<li>第一轮：约束仅为”缓冲占用 ≤ 容量”，做完整两阶段搜索；记录第一阶段的最大缓冲占用 $Buffer_{max}$、最优编码与代价 $Cost_{best}$。</li>
+<li>之后每轮：第一阶段缓冲上限降低 $a%\cdot Buffer_{max}$（$a&#x3D;10$），超限解视为无效；记录 $Cost_{temp}$，若优于 $Cost_{best}$ 则更新。</li>
+<li>相邻两轮的最优代价都没有超过 $Cost_{best}$ 时停止。</li>
+<li>停止后直接输出编码与报告，或经 IR Generator 生成 IR，再由 Instruction Generator 生成指令。</li>
+</ol>
+<p><strong>为什么两阶段而不是联合搜索</strong>【原文，§V-A】：LFA 一变，DLSA 的好解可能失效；而两阶段有协同——第一阶段倾向减少 fmap 的 DRAM 访问，剩下的 DRAM 张量以权重为主，依赖少、调整自由；融合越多，计算时间越”纯”，第二阶段的削峰填谷空间越大。唯一风险是第一阶段占满缓冲，由缓冲分配器化解。</p>
+<h3 id="7-2-模块拆解与伪代码"><a href="#7-2-模块拆解与伪代码" class="headerlink" title="7.2 模块拆解与伪代码"></a>7.2 模块拆解与伪代码</h3><p><strong>SA 公式</strong>【原文，§V-C】：新解代价 $c‘$ 高于 $c$ 时以 $p&#x3D;\exp\bigl((c-c’)&#x2F;(c,T_n)\bigr)$ 接受；$T_n&#x3D;T_0\frac{1-n&#x2F;N}{1+\alpha n&#x2F;N}$；$N&#x3D;\beta X$，第一阶段 $\beta&#x3D;100$、$X&#x3D;$ 层数，第二阶段 $\beta&#x3D;1000$、$X&#x3D;$ DRAM 张量数；可设终止时间，到达后再迭代 $Y$ 次只接受改进解。</p>
+<p><strong>阶段一算子</strong>【原文，§V-C1】：改变计算顺序；Tiling Number ×2 或 ÷2；增 &#x2F; 删 FLC（删时新 FLG 的 Tiling Number 按原两段层数比例随机继承）；增 &#x2F; 删 DRAM Cut（新增的必须在 $\mathcal{F}$ 中）。初始解：每层自成一个 LG 与 FLG、Tiling Number 取核阵列并行的最小粒度、DLSA 为传统双缓冲。</p>
+<p><strong>阶段二算子</strong>【原文，§V-C2】：改变 DRAM Tensor Order；改变 Living Duration（ifmap&#x2F;权重改 $s_t$，ofmap 改 $e_t$）。被选中张量的概率与其字节数成正比。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs text">SoMa(hw, cfg, model):<br>  best ← ∞<br>  for round ← 1..∞:                        # Buffer Allocator<br>      limit ← (round==1) ? ∞ : Buf_max_stage1 − (round−1)·a%·Buf_max_stage1<br>      lfa ← SA_stage1(model, limit, dlsa = classical_double_buffer, β=100·|layers|)<br>      Buf_max_stage1 ← round==1 ? occupancy(lfa) : Buf_max_stage1<br>      enc ← SA_stage2(lfa fixed, operators = &#123;reorder, shift_living_duration&#125;, β=1000·|dram tensors|)<br>      c ← Energy(enc)^n · Delay(enc)^m   # 评估器：§6.3 时间轴 + 核内调度器<br>      if c &lt; best: best ← c; best_enc ← enc; no_improve ← 0 else no_improve++<br>      if no_improve ≥ 2: break<br>  return IR(best_enc) → instructions<br></code></pre></td></tr></table></figure>
+
+<h3 id="7-3-最小非平凡例子：手推一种调度方案的-DRAM-时序"><a href="#7-3-最小非平凡例子：手推一种调度方案的-DRAM-时序" class="headerlink" title="7.3 最小非平凡例子：手推一种调度方案的 DRAM 时序"></a>7.3 最小非平凡例子：手推一种调度方案的 DRAM 时序</h3><p><strong>【推演】</strong> 沿用 §6.2 的例子：$\mathcal{F}&#x3D;\mathcal{D}&#x3D;{1}$，$\tau&#x3D;2$，带宽 16 GB&#x2F;s（&#x3D; 16 KB&#x2F;µs），$A$ 的 tile 计算 45 µs、$B$ 的 tile 计算 30 µs，字节与传输时间见 §6.2 表。</p>
+<p><strong>方案一：传统双缓冲</strong>（$\pi_c$，$W_B$ 的 $s_t&#x3D;A2$）。按 §6.3 逐事件推进，谁先可开始就先推进谁：</p>
+<table>
+<thead>
+<tr>
+<th>时间（µs）</th>
+<th>资源</th>
+<th>事件</th>
+<th>触发条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0→10</td>
+<td>DRAM</td>
+<td>$W_A$</td>
+<td>队首</td>
+</tr>
+<tr>
+<td>10→19</td>
+<td>DRAM</td>
+<td>$I_{A1}$</td>
+<td>$W_A$ 完成</td>
+</tr>
+<tr>
+<td>19→28</td>
+<td>DRAM</td>
+<td>$I_{A2}$</td>
+<td>$s_t&#x3D;A1$，A1 于 19 开始</td>
+</tr>
+<tr>
+<td>19→64</td>
+<td>计算</td>
+<td>$A1$</td>
+<td>$W_A,I_{A1}$ 就绪</td>
+</tr>
+<tr>
+<td>64→70</td>
+<td>DRAM</td>
+<td>$O_{A1}$</td>
+<td>A1 完成（$s_t&#x3D;A1$）</td>
+</tr>
+<tr>
+<td>64→109</td>
+<td>计算</td>
+<td>$A2$</td>
+<td>$I_{A2}$ 就绪</td>
+</tr>
+<tr>
+<td>70→130</td>
+<td>DRAM</td>
+<td>$W_B$</td>
+<td>$s_t&#x3D;A2$ ✓、前序 $O_{A1}$ 完成</td>
+</tr>
+<tr>
+<td>130→136</td>
+<td>DRAM</td>
+<td>$I_{B1}$</td>
+<td>依赖 $O_{A1}$ ✓、前序 $W_B$ 完成</td>
+</tr>
+<tr>
+<td><strong>109→136</strong></td>
+<td>计算</td>
+<td><strong>停等 27 µs</strong></td>
+<td>$B1$ 需 $W_B$（130）与 $I_{B1}$（136）</td>
+</tr>
+<tr>
+<td>136→166</td>
+<td>计算</td>
+<td>$B1$</td>
+<td></td>
+</tr>
+<tr>
+<td>136→142</td>
+<td>DRAM</td>
+<td>$O_{A2}$</td>
+<td>A2 完成</td>
+</tr>
+<tr>
+<td>142→148</td>
+<td>DRAM</td>
+<td>$I_{B2}$</td>
+<td>依赖 $O_{A2}$</td>
+</tr>
+<tr>
+<td>166→172</td>
+<td>DRAM</td>
+<td>$O_{B1}$</td>
+<td>B1 完成</td>
+</tr>
+<tr>
+<td>166→196</td>
+<td>计算</td>
+<td>$B2$</td>
+<td>$I_{B2}$ 就绪</td>
+</tr>
+<tr>
+<td>196→202</td>
+<td>DRAM</td>
+<td>$O_{B2}$</td>
+<td>B2 完成</td>
+</tr>
+</tbody></table>
+<p>总时长 <strong>202 µs</strong>；计算忙 150 µs（74.3%），DRAM 忙 124 µs（61.4%）；A1 期间 DRAM 空闲 28→64（36 µs），B1 前停等 27 µs。</p>
+<p><strong>方案二：SoMa 第二阶段的两个算子</strong>。观察到 $W_B$ 依赖最少（只需 $s_t\le B1$），而 A1 期间有 36 µs 的 DRAM 空闲。执行：</p>
+<ol>
+<li><strong>改变 DRAM Tensor Order</strong>：把 $W_B$ 移到 $O_{A1}$ 之前 → $\pi_s&#x3D;[W_A,I_{A1},I_{A2},W_B,O_{A1},I_{B1},O_{A2},I_{B2},O_{B1},O_{B2}]$；</li>
+<li><strong>改变 Living Duration</strong>：$W_B$ 的 $s_t$ 从 $A2$ 改为 $A1$。</li>
+</ol>
+<p>重新推进：</p>
+<table>
+<thead>
+<tr>
+<th>时间（µs）</th>
+<th>资源</th>
+<th>事件</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0→19</td>
+<td>DRAM</td>
+<td>$W_A,I_{A1}$</td>
+<td>同方案一</td>
+</tr>
+<tr>
+<td>19→28</td>
+<td>DRAM</td>
+<td>$I_{A2}$</td>
+<td></td>
+</tr>
+<tr>
+<td>19→64</td>
+<td>计算</td>
+<td>$A1$</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>28→88</strong></td>
+<td>DRAM</td>
+<td>$W_B$</td>
+<td>$s_t&#x3D;A1$ ✓，A1 空闲窗口被利用</td>
+</tr>
+<tr>
+<td>64→109</td>
+<td>计算</td>
+<td>$A2$</td>
+<td></td>
+</tr>
+<tr>
+<td>88→94</td>
+<td>DRAM</td>
+<td>$O_{A1}$</td>
+<td>A1 早已完成，但队列排在 $W_B$ 后</td>
+</tr>
+<tr>
+<td>94→100</td>
+<td>DRAM</td>
+<td>$I_{B1}$</td>
+<td>依赖 $O_{A1}$ ✓</td>
+</tr>
+<tr>
+<td><strong>109→139</strong></td>
+<td>计算</td>
+<td>$B1$ <strong>无停等</strong></td>
+<td>$W_B$（88）、$I_{B1}$（100）均就绪</td>
+</tr>
+<tr>
+<td>109→115</td>
+<td>DRAM</td>
+<td>$O_{A2}$</td>
+<td></td>
+</tr>
+<tr>
+<td>115→121</td>
+<td>DRAM</td>
+<td>$I_{B2}$</td>
+<td></td>
+</tr>
+<tr>
+<td>139→169</td>
+<td>计算</td>
+<td>$B2$</td>
+<td></td>
+</tr>
+<tr>
+<td>139→145</td>
+<td>DRAM</td>
+<td>$O_{B1}$</td>
+<td></td>
+</tr>
+<tr>
+<td>169→175</td>
+<td>DRAM</td>
+<td>$O_{B2}$</td>
+<td></td>
+</tr>
+</tbody></table>
+<p>总时长 <strong>175 µs</strong>（1.154×），计算忙 85.7%，DRAM 忙 70.9%。与 §6.4 的下界 150 µs 相差 25 µs &#x3D; 开头 19 µs 不可重叠加载 + 结尾 6 µs 写回，已无任何计算停顿。这与论文报告的第二阶段平均 1.16× 同一量级。【推演】</p>
+<p><strong>方案三：第一阶段改变 LFA 的对照</strong>。若把 DRAM Cut 去掉（$\mathcal{F}&#x3D;\mathcal{D}&#x3D;{}$，A、B 融合，$\tau&#x3D;2$）：tile 顺序变为 $A1,B1,A2,B2$，$W_B$ 必须在 B1 前就绪，而 B1 紧随 A1 之后，A1 只有 45 µs，装不下 60 µs 的 $W_B$ → B1 停等 15 µs，总时长 190 µs【推演，手算】；$\tau&#x3D;1$ 时同样 190 µs。但它<strong>少搬 384 KB</strong>（无 $O_A$ 写回与 $I_B$ 回读）：融合方案 1600 KB，DRAM Cut 方案 1984 KB。</p>
+<p><strong>三方案的 Pareto 分析</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>延迟（µs）</th>
+<th>DRAM 字节（KB）</th>
+<th>计算利用率</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一：DRAM Cut + 双缓冲</td>
+<td>202</td>
+<td>1984</td>
+<td>74.3%</td>
+</tr>
+<tr>
+<td>二：DRAM Cut + SoMa DLSA</td>
+<td><strong>175</strong></td>
+<td>1984</td>
+<td>85.7%</td>
+</tr>
+<tr>
+<td>三：融合（LFA 改变）</td>
+<td>190</td>
+<td><strong>1600</strong></td>
+<td>78.9%</td>
+</tr>
+</tbody></table>
+<p>延迟最优是方案二，字节最优是方案三。以 $E\times D$ 为目标、假设 DRAM 能耗与字节成正比而计算能耗相同，则方案三的 $(1600\times190)&#x3D;304{,}000$ 优于方案二的 $(1984\times175)&#x3D;347{,}200$——SA 会倾向方案三；若目标是纯延迟，则选方案二。这正是 §12 要讨论的”分别求延迟最优与搬运量最优、维护 Pareto 前沿”。</p>
+<p><strong>被淘汰的候选</strong>：把 $W_B$ 提到最前（$s_t&#x3D;0$，排在 $W_A$ 之前）会让 A1 推迟 60 µs 开始，总时长 235 µs，劣于方案一；只改 Living Duration 不改顺序（$W_B$ 仍在 $O_{A1}$ 之后）则因队列串行而无任何变化（本文用脚本验证过，仍为 202 µs）。这说明<strong>两个 DLSA 算子必须配合</strong>：Living Duration 决定”可以何时搬”，Tensor Order 决定”实际排在谁后面”。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：手推时间轴的方法是"对每个 DRAM 张量与每个 tile 取三个约束的最大值，谁先可开始就先推进"；本例中 SoMa 的收益完全来自把大权重的预取挪进前一层计算的 DRAM 空闲窗口。</div>
+
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p><strong>说明</strong>：本文未阅读 SoMa 开源代码；下表”论文已说明”列来自 §V 与 Appendix A，”建议实现”列为【推演】。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文已说明【原文】</th>
+<th>建议实现 &#x2F; 阅读路线【推演】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>未涉及张量在 GBUF 内的物理布局；抽象指令层面只关心张量块</td>
+<td>端侧需补 ND&#x2F;NZ 布局与 tile 在 GBUF 中的对齐、是否可拼接</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>tile 顺序由 $\mathcal{L},\mathcal{F},\tau$ 决定；FLG 内按 tile 粒度交替</td>
+<td>编译器中生成 tile 序列的嵌套循环，FLG 边界插入聚合点</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>DRAM – GBUF – L0 三级；评估器分别评估 GBUF↔L0 与计算</td>
+<td>端侧 L0 行缓冲与 GBUF 的关系对应本文的 L0 与 GBUF</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>load&#x2F;store 为 DRAM↔GBUF；按 $\pi$ 串行；Living Duration 决定起止</td>
+<td>DMA 描述符按张量生成，带 earliest &#x2F; deadline 两个时间戳，由 DMA 调度器按序下发</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>跨 FLG 的 fmap 片上聚合；跨 LG 的经 DRAM</td>
+<td>为片上聚合区设计引用计数</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>Buffer Allocator + 两阶段 SA；SA 公式与算子见 §7.2</td>
+<td>直接按 §7.2 伪代码实现，先跑通两层例子</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>核内由 Core Array Scheduler 切子 tile（采用经典调度器 [32,42]）</td>
+<td>多核多播读 GBUF 的建模需自行补充</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>C++17、Makefile；<code>./build.sh</code> 生成 <code>./build/soma</code>；<code>run.sh --eta</code> 读 <code>args.txt</code>（算力、带宽、目录、随机种子）；<code>get_results.sh</code> 产出 <code>overall.csv</code>、<code>stats.log</code>、<code>dse.csv</code>、热力图；IR Generator → Instruction Generator</td>
+<td>从 <code>args.txt</code> 入手：同一配置下 Cocco 与 SoMa 使用相同种子</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td><code>compare.sh</code> 用 diff 对比 <code>overall.csv</code>、<code>stats.log</code>、<code>dse.csv</code> 与期望结果</td>
+<td>自建用例：§7.3 的 202&#x2F;175 µs 作为回归</td>
+</tr>
+</tbody></table>
+<p><strong>复现要点</strong>【原文，Appendix A】：432 组实验（Fig. 6 96 组、Fig. 7 332 组）在 192 核 Xeon Platinum 8260 上约 2 天，95% 在 3.5 小时内完成，batch&#x3D;64 的需满 2 天；推荐 <code>nohup</code>&#x2F;<code>screen</code>。作者因 IP 限制未能开放完整编译器，但开放了调度引擎与编译流示例目录 <code>Compiler-IR</code>。</p>
+<p><strong>教学级参考实现（时间轴评估器，【推演】）</strong>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">timeline</span>(<span class="hljs-params">order, start, dur, tiles, comp, req, prod, dep, bw</span>):<br>    <span class="hljs-string">&quot;&quot;&quot;order: DRAM Tensor Order; start: &#123;tensor: tile idx&#125;; prod: &#123;ofmap: tile idx&#125;;</span><br><span class="hljs-string">       dep: &#123;ifmap: ofmap it reads back&#125;; returns total time and event list.&quot;&quot;&quot;</span><br>    INF = <span class="hljs-built_in">float</span>(<span class="hljs-string">&#x27;inf&#x27;</span>); ts = [INF]*<span class="hljs-built_in">len</span>(tiles); te = [INF]*<span class="hljs-built_in">len</span>(tiles); done = &#123;&#125;<br>    ev = []; df = <span class="hljs-number">0</span>; p = <span class="hljs-number">0</span>; i = <span class="hljs-number">0</span>; cf = <span class="hljs-number">0</span><br>    <span class="hljs-keyword">while</span> i &lt; <span class="hljs-built_in">len</span>(tiles) <span class="hljs-keyword">or</span> p &lt; <span class="hljs-built_in">len</span>(order):<br>        d_ear = df <span class="hljs-keyword">if</span> p &lt; <span class="hljs-built_in">len</span>(order) <span class="hljs-keyword">else</span> INF<br>        <span class="hljs-keyword">if</span> p &lt; <span class="hljs-built_in">len</span>(order):<br>            t = order[p]<br>            <span class="hljs-keyword">if</span> t <span class="hljs-keyword">in</span> start: d_ear = <span class="hljs-built_in">max</span>(d_ear, ts[start[t]])<br>            <span class="hljs-keyword">if</span> t <span class="hljs-keyword">in</span> prod:  d_ear = <span class="hljs-built_in">max</span>(d_ear, te[prod[t]])<br>            <span class="hljs-keyword">if</span> t <span class="hljs-keyword">in</span> dep:   d_ear = <span class="hljs-built_in">max</span>(d_ear, done.get(dep[t], INF))<br>        c_ear = cf <span class="hljs-keyword">if</span> i &lt; <span class="hljs-built_in">len</span>(tiles) <span class="hljs-keyword">else</span> INF<br>        <span class="hljs-keyword">if</span> i &lt; <span class="hljs-built_in">len</span>(tiles):<br>            <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> req[tiles[i]]: c_ear = <span class="hljs-built_in">max</span>(c_ear, done.get(r, INF))<br>        <span class="hljs-keyword">if</span> d_ear &lt;= c_ear:<br>            ev.append((d_ear, d_ear + dur[t]/bw, <span class="hljs-string">&#x27;DMA&#x27;</span>, t)); done[t] = d_ear + dur[t]/bw; df = done[t]; p += <span class="hljs-number">1</span><br>        <span class="hljs-keyword">else</span>:<br>            ev.append((c_ear, c_ear + comp[tiles[i]], <span class="hljs-string">&#x27;CMP&#x27;</span>, tiles[i])); ts[i] = c_ear; te[i] = c_ear + comp[tiles[i]]; cf = te[i]; i += <span class="hljs-number">1</span><br>    <span class="hljs-keyword">return</span> <span class="hljs-built_in">max</span>(e <span class="hljs-keyword">for</span> _, e, _, _ <span class="hljs-keyword">in</span> ev), <span class="hljs-built_in">sorted</span>(ev)<br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-理想模型"><a href="#9-1-理想模型" class="headerlink" title="9.1 理想模型"></a>9.1 理想模型</h3><p>$$<br>T_{\text{compute}}&#x3D;\sum_k T^c_k&#x3D;\frac{Ops}{P_{\text{eff}}},\qquad<br>T_{\text{memory}}&#x3D;\sum_t T^d_t&#x3D;\frac{\sum_t V_t}{BW_{\text{eff}}},\qquad<br>D\ge\max\bigl(T_{\text{compute}},,T_{\text{memory}}\bigr)<br>$$</p>
+<p>论文的第二阶段理论上界正是 $Util(\min{\cdot})$，即把上式取等。真实执行还需加首 tile 加载、末 tile 写回、依赖等待、DMA 启动与同步——§6.4 的例子说明这些加起来可能是可观的（150 → 175 µs）。</p>
+<h3 id="9-2-收益的分解：2-11×-从哪里来"><a href="#9-2-收益的分解：2-11×-从哪里来" class="headerlink" title="9.2 收益的分解：2.11× 从哪里来"></a>9.2 收益的分解：2.11× 从哪里来</h3><p><strong>【原文，§VI-B、§VI-B1】</strong></p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>性能</th>
+<th>能耗</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>第一阶段（LFA）</td>
+<td>1.82×</td>
+<td>−37.3%（Core Array −34.8%，DRAM −44.3%）</td>
+<td>每网络 tile 数 7962 → 751（tile 更大、核内复用更多）；LG 数 13.0 → 2.5（融合更多层、DRAM 访问更少）；FLG 数平均 3.9（用 FLC 释放权重而不过 DRAM）</td>
+</tr>
+<tr>
+<td>第二阶段（DLSA）</td>
+<td>再 1.16×</td>
+<td>≈0（字节不变）</td>
+<td>利用 DRAM 空闲窗口预取、延迟写回，消除计算停顿</td>
+</tr>
+<tr>
+<td>合计</td>
+<td>2.11×（$&#x3D;1.82\times1.16$）</td>
+<td>−37.3%</td>
+<td>距理论上界 3.1%</td>
+</tr>
+</tbody></table>
+<p><strong>口径核对</strong>【推导】：六个负载的加速比 $2.15,2.18,2.01,2.61,2.55,1.14$ 的算术平均为 $12.64&#x2F;6&#x3D;2.107$；能耗降幅 $39.5,41.0,46.0,47.1,47.0,3.1$ 的平均为 $223.7&#x2F;6&#x3D;37.28%$。二者与论文报告的 2.11× &#x2F; 37.3% 一致，说明”平均”是六个负载上的算术平均（Fig. 6 含多个 batch size，是否再对 batch 取平均论文未明确说明）。$1.82\times1.16&#x3D;2.111$ 亦吻合。</p>
+<h3 id="9-3-边缘平台的带宽-算力比核对（【推演】）"><a href="#9-3-边缘平台的带宽-算力比核对（【推演】）" class="headerlink" title="9.3 边缘平台的带宽 &#x2F; 算力比核对（【推演】）"></a>9.3 边缘平台的带宽 &#x2F; 算力比核对（【推演】）</h3><p>边缘配置 16 TOPS、16 GB&#x2F;s、8 MB【原文，§VI-A1】。以 ResNet-50（约 25.5 M 参数、约 3.86 G MACs，公开数据）在 batch&#x3D;1 下估算：权重 25.5 MB（INT8）需 1.59 ms；计算 7.7 GOPs 需 0.48 ms。$T_{\text{memory}}&#x2F;T_{\text{compute}}\approx3.3$，<strong>batch&#x3D;1 的边缘 ResNet-50 是彻底的带宽受限</strong>——这与 Insight 1（小 batch 下 DRAM 带宽比起缓冲大小更具决定性）一致，也解释了为什么 SoMa 在此情形下仍无法让利用率超过权重加载的约束。batch&#x3D;16 时计算约 7.7 ms，权重仍只加载一次（若缓冲允许），转为计算受限，缓冲大小的作用才显现。【假设：ResNet-50 的参数量与 MACs 为公开近似值，未在论文中核对】</p>
+<h3 id="9-4-收益来源归类"><a href="#9-4-收益来源归类" class="headerlink" title="9.4 收益来源归类"></a>9.4 收益来源归类</h3><ul>
+<li><strong>减少搬运</strong>：第一阶段更多融合（LG 13.0 → 2.5）减少 fmap 往返；FLG 让权重早释放从而腾出缓冲。</li>
+<li><strong>减少计算</strong>：tile 更大 → halo 重算更少（Cocco 的细粒度 tile 累积回溯 halo 开销，§VI-B1）。</li>
+<li><strong>提高并行度 &#x2F; 重叠</strong>：第二阶段让 DMA 与计算的重叠接近理论上界。</li>
+<li><strong>不增加带宽</strong>：所有收益都在既定带宽下取得。</li>
+</ul>
+<h3 id="9-5-能耗口径的分解"><a href="#9-5-能耗口径的分解" class="headerlink" title="9.5 能耗口径的分解"></a>9.5 能耗口径的分解</h3><p><strong>【推演】</strong> 设 DRAM 每字节能耗 $e_d$、计算每 MAC 能耗 $e_c$，总能耗近似 $E&#x3D;e_d\cdot Q_{\text{off}}+e_c\cdot Ops$（忽略 GBUF &#x2F; L0 访问）。第二阶段只改时序，$Q_{\text{off}}$ 与 $Ops$ 都不变，故 $\Delta E_{\text{stage2}}&#x3D;0$；第一阶段把 LG 数从 13.0 降到 2.5，主要减少 fmap 往返（DRAM 能耗 −44.3%），同时 tile 变大减少了核内重复读取与 halo 重算（Core Array 能耗 −34.8%），合成 −37.3%（§VI-B1）。若目标硬件的 $e_d&#x2F;e_c$ 比论文平台更高（端侧 DDR 相对片上计算更贵），第一阶段的能耗收益会更显著，而第二阶段对能耗仍然没有贡献——这与论文两处报告的 37.3% 完全一致。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>总体对比（Fig. 6，§VI-B）</td>
+<td>边缘 16 TOPS &#x2F; 8 MB &#x2F; 16 GB&#x2F;s；云端 128 TOPS &#x2F; 32 MB &#x2F; 128 GB&#x2F;s；TSMC 12 nm、1 GHz；batch 1–64；目标 $E^1D^1$</td>
+<td>Cocco（同种子）</td>
+<td>两阶段合计 2.11×、−37.3%；第二阶段距理论上界 3.1%</td>
+<td>两阶段框架有效</td>
+<td>仅一个 baseline；平均口径见 §9.2</td>
+</tr>
+<tr>
+<td>分网络（§VI-B）</td>
+<td>同上</td>
+<td>Cocco</td>
+<td>2.15× &#x2F; 2.18× &#x2F; 2.01× &#x2F; 2.61× &#x2F; 2.55× &#x2F; 1.14×；能耗 −39.5% &#x2F; −41.0% &#x2F; −46.0% &#x2F; −47.1% &#x2F; −47.0% &#x2F; −3.1%</td>
+<td>对 CNN 与 Prefill 一致有效；Decode 几乎无效</td>
+<td>Decode 的 1.14× 中能耗仅 −3.1%</td>
+</tr>
+<tr>
+<td>第一阶段分析（§VI-B1）</td>
+<td>同上</td>
+<td>Cocco</td>
+<td>tile 数 7962 → 751；LG 13.0 → 2.5；FLG 3.9；Core Array 能耗 −34.8%、DRAM 能耗 −44.3%</td>
+<td>LFA 联合搜索是主要收益来源</td>
+<td>未单独报告 Tiling Number 与 FLC 各自的贡献</td>
+</tr>
+<tr>
+<td>第二阶段分析（§VI-B2、§VII-B2）</td>
+<td>边缘默认配置；ResNet-50 与 GPT-2-XL-Prefill 一个 block 的执行图（Fig. 8）</td>
+<td>Cocco 与第一阶段</td>
+<td>ResNet-50：第一阶段 1.57×、−36.1%，第二阶段再 1.25×，合计 1.96×</td>
+<td>预取 &#x2F; 延迟写回消除停顿</td>
+<td>执行图为仿真结果</td>
+</tr>
+<tr>
+<td>LLM 现象（§VI-B）</td>
+<td>GPT-2-Small（512 token，边缘）&#x2F; GPT-2-XL（1024，云端）</td>
+<td>—</td>
+<td>Decode 利用率：Small 0.66% &#x2F; 2.03% &#x2F; 4.26% &#x2F; 5.84%，XL 0.60% &#x2F; 1.90% &#x2F; 4.13% &#x2F; 5.83%（batch 1&#x2F;4&#x2F;16&#x2F;64）</td>
+<td>Decode 几乎无优化空间；利用率随 batch 增长递减（KV cache 变得与权重相当）</td>
+<td>未给出 KV cache 的具体字节</td>
+</tr>
+<tr>
+<td>DSE（Fig. 7，§VII-A）</td>
+<td>16 TOPS；扫描缓冲大小 × 带宽 × 网络 × batch</td>
+<td>Cocco</td>
+<td>Insight 1：小 batch 带宽主导，大 batch 缓冲作用上升；Insight 2：大缓冲 + 高带宽浪费，存在红色包络线</td>
+<td>缓冲可部分补偿带宽</td>
+<td>仿真而非实测硅片</td>
+</tr>
+</tbody></table>
+<p><strong>公平性与口径分析</strong>：</p>
+<ol>
+<li><strong>Baseline 选择</strong>：只与 Cocco 比较；DeFiNES 仅在空间大小上定性比较（§IV-B），没有数值对比。【推导】</li>
+<li><strong>同种子</strong>：Appendix A 说明每种配置下 Cocco 与 SoMa 使用相同随机种子，减少了搜索随机性带来的不公平。</li>
+<li><strong>Tiling 启发式的差异</strong>：Cocco 按核阵列 KC 并行度启发式设定 Tiling Number（ResNet-50 前段 8、后段 16），SoMa 可降至 1（§VII-B1）。第一阶段的 1.82× 中有相当部分来自”tile 更大”，这与 halo 重算的减少和核内复用的增加都有关，论文未拆分二者。【推导】</li>
+<li><strong>能耗口径</strong>：单位能耗来自作者自研加速器的 RTL 综合（§VI-A1），与边缘 &#x2F; 云端参考平台（Snapdragon、Orin、TPUv4i）的算力并不严格对应；能耗结论的可移植性需在目标硬件上重新标定。【推导】</li>
+<li><strong>Decode 的低收益</strong>：1.14× 与 −3.1% 说明该方法对自回归解码基本无效，论文给出了明确的物理解释（计算密度极低）。</li>
+<li><strong>实测 vs 仿真</strong>：全部数据来自评估器仿真，没有板级实测；但编译流已在商业加速器上落地（§V-E），说明编码到指令的路径是真实可执行的。</li>
+</ol>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><h3 id="11-1-论文自身的边界"><a href="#11-1-论文自身的边界" class="headerlink" title="11.1 论文自身的边界"></a>11.1 论文自身的边界</h3><ul>
+<li><strong>切分维度启发式</strong>：batch → 高 → 宽，不切通道（§IV-A1）。对 batch&#x3D;1 的 AIISP 类工作负载，只能切高宽，halo 代价无法避免。</li>
+<li><strong>SA 无最优保证</strong>：温度与迭代次数（$\beta&#x3D;100&#x2F;1000$）是经验值；缓冲分配器”两轮无改进即停”可能过早停止（§V-B）。</li>
+<li><strong>单 DMA 通道串行假设</strong>：DRAM Tensor Order 的语义要求传输按序进行（§V-D 条件 1）。</li>
+<li><strong>Decode 无效</strong>（§VI-B）。</li>
+<li><strong>tile 尺寸算法沿用 Cocco &#x2F; DeFiNES</strong>（§IV-A1），本文未改进 halo 计算。</li>
+<li><strong>tile 内部的重叠未报告</strong>：评估器把 load&#x2F;store&#x2F;compute 抽象为同步的指令组（§II），GBUF↔L0 搬运与计算在 tile 内部的重叠程度由核内调度器决定，论文只给出 tile 级的总时间。</li>
+</ul>
+<h3 id="11-2-值得验证的反例与边界场景"><a href="#11-2-值得验证的反例与边界场景" class="headerlink" title="11.2 值得验证的反例与边界场景"></a>11.2 值得验证的反例与边界场景</h3><p><strong>反例 1：多 DMA 通道。</strong> 【推演】若 NPU 有两个独立 DMA 通道（读写分离或双通道），§6.3 的”前序张量完成”约束变成”同通道前序完成”，§7.3 中方案一与方案二的差距会缩小（$W_B$ 与 $O_{A1}$ 可并行），SoMa 相对双缓冲的第二阶段收益也会缩小。验证方法：在评估器中加通道维度，对 Fig. 8 的 ResNet-50 执行图重算，观察 1.25× 降到多少。</p>
+<p><strong>反例 2：逐元素层密集的 AIISP。</strong> 【推演】AIISP 管线含大量无权重的小算子（逐元素、池化），每个 tile 的 $T^c$ 很小、DRAM 张量很少；此时 LFA 的主要作用是把它们全部融合以避免 fmap 往返，DLSA 的空间（DRAM 张量数）很小。预期第二阶段收益接近 Decode 的情形。验证方法：取一段 5 层 AIISP 子图，统计 DRAM 张量数与 $\sum T^d&#x2F;\sum T^c$，若比值 &lt;0.3 则第二阶段理论上界与第一阶段结果之差应很小。</p>
+<p><strong>反例 3：缓冲极小时 FLC 的代价。</strong> 【推演】FLG 之间要求前段 ofmap 在片上聚合（§IV-A1）。若缓冲只够放一个 tile，任何 FLC 都不可行，SoMa 退化为”只改 DRAM Cut 与 Tiling Number”；论文 §VII-B1 指出 ResNet-50 第一个 FLG 的 Tiling Number 为 2 时缓冲不足，说明该约束在 8 MB 下已经生效，更小的端侧 SRAM 会更频繁触发。验证方法：把缓冲设为 1 MB 跑 Fig. 7 的 ResNet-50 列，观察 SA 搜索到的 FLC 集合是否退化为 $\mathcal{F}&#x3D;\mathcal{D}$。</p>
+<p><strong>反例 4：动态 shape。</strong> 【推演】Living Duration 以 tile 编号表达，分辨率或 batch 变化会改变 tile 总数与字节数，编译期搜出的编码在运行时可能不再是好解；论文的模型描述是静态的。验证方法：对同一网络两种分辨率分别搜索，比较编码是否一致。</p>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><h3 id="12-1-是否适合迁移"><a href="#12-1-是否适合迁移" class="headerlink" title="12.1 是否适合迁移"></a>12.1 是否适合迁移</h3><p>【推演】非常适合，而且 SoMa 的硬件模板（DRAM – GBUF – 多核 L0）与端侧 NPU 的典型结构（DDR – 片上 SRAM – 核内 L0）同构；论文的边缘配置（16 TOPS、8 MB、16 GB&#x2F;s）本身就参照了手机 SoC。迁移的核心是把 Living Duration 变成编译器 IR 中 DMA 描述符的时间约束，并把 Buffer Allocator 的”缓冲分配”做成编译期的存储规划决策。需要注意的差异：端侧 DDR 带宽更低（§9.3 显示 batch&#x3D;1 时权重加载主导），DLSA 的收益在小 batch 下可能被首 tile 的权重加载抵消（Insight 1）。</p>
+<h3 id="12-2-迁移表"><a href="#12-2-迁移表" class="headerlink" title="12.2 迁移表"></a>12.2 迁移表</h3><table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FLC 释放权重、聚合 fmap（§IV-A1）</td>
+<td>小 SRAM 下想融合更多层</td>
+<td>用 FLG 边界在不访问 DDR 的前提下切换粒度与释放权重</td>
+<td>端侧 L1 只有几百 KB 到几 MB</td>
+<td>把 FLG 边界与权重缓冲释放绑定；聚合区用引用计数</td>
+<td>融合层数、L1 峰值</td>
+</tr>
+<tr>
+<td>Tiling Number 作为搜索变量（§VII-B1）</td>
+<td>行级 Tile 高度选择</td>
+<td>tile 越大核内复用越多、halo 越少，但受缓冲约束</td>
+<td>端侧 PE 阵列小，最小并行粒度更小</td>
+<td>把 $T$（行数）纳入 cost model，与 LoopTree 式 halo 公式联动</td>
+<td>延迟、halo 重算 MAC</td>
+</tr>
+<tr>
+<td>DRAM Tensor Order + Living Duration（§IV-A2）</td>
+<td>DMA 双缓冲只能”上一 tile 预取”</td>
+<td>每个 DMA 描述符带 earliest &#x2F; deadline，由调度器排序</td>
+<td>端侧 DMA 通道数少、启动开销占比大</td>
+<td>在 DMA 调度器中实现 §6.3 的三约束；描述符增加两个时间戳字段</td>
+<td>计算停顿周期、DDR 带宽利用率</td>
+</tr>
+<tr>
+<td>Buffer Allocator（§V-B）</td>
+<td>融合（驻留 fmap）与预取（提前占缓冲）争 SRAM</td>
+<td>按比例把缓冲在两类用途间分配，迭代到无改进</td>
+<td>端侧 SRAM 远小于 8 MB，分配更敏感</td>
+<td>以行缓冲 &#x2F; 权重缓冲 &#x2F; 预取缓冲三个池子为分配单位</td>
+<td>各池峰值、总延迟</td>
+</tr>
+<tr>
+<td>两阶段 SA（§V-C）</td>
+<td>编译期搜索时间受限</td>
+<td>先定融合边界再定搬运时序；权重优先调整</td>
+<td>端侧编译时间预算紧</td>
+<td>缩减 $\beta$、用启发式初解、或换 Beam Search</td>
+<td>编译时间、解质量</td>
+</tr>
+<tr>
+<td>评估器（§V-D）</td>
+<td>快速评估整网调度</td>
+<td>时间轴由三个 max 约束决定</td>
+<td>需加 DMA 启动、同步、对齐开销</td>
+<td>用实测单 tile 延迟与 DDR 带宽校准</td>
+<td>预测误差</td>
+</tr>
+</tbody></table>
+<h3 id="12-3-融合与调度专项分析"><a href="#12-3-融合与调度专项分析" class="headerlink" title="12.3 融合与调度专项分析"></a>12.3 融合与调度专项分析</h3><p><strong>从直线网络到多分支 DAG。</strong> 【推演】论文的计算顺序是层的一个线性序列（§IV-A1），残差分支、Inception 分支被排成一个合法序列后，分支的 tile 必须在汇合点对齐。迁移时的要点：</p>
+<ul>
+<li><strong>融合断点</strong>：DRAM Cut 的位置就是断点。按论文的规则，断点处的 ofmap 要写回、ifmap 要读回，代价是两次 DDR 访问；但断点也带来”用后层计算时间预取前层无法容纳的权重”的机会（§7.3 方案二）。建议把断点作为第一阶段 SA 的决策，与 LoopTree 的”复用最小张量”启发式结合做初解。</li>
+<li><strong>分支共享数据的生命周期</strong>：残差分支的输入同时被主分支与跳连消费，其 Living Duration 的 $e_t$ 应取最后一个消费者的下一个 tile；若两个分支的 Tiling Number 不同，共享 tile 需要按较大者切分并多播到两个 FLG。</li>
+<li><strong>活跃 Tensor 生命周期与引用计数</strong>：聚合区的 fmap tile、驻留权重、预取中的权重三类共用 GBUF，建议在 IR 中为每个张量记录 $(s_t,e_t)$ 与剩余消费者数，$e_t$ 到达且计数归零时才允许覆盖。</li>
+</ul>
+<p><strong>Kernel &gt; Stride 时的重叠行。</strong> 【推演】论文把 halo 的具体计算交给 Cocco &#x2F; DeFiNES；对端侧行级 Tile，可用本系列上一篇的公式：需要输出行 $[a,b]$ → 输入行 $[\sigma a,\sigma b+R-1]$。Kernel &gt; Stride 时重叠行占比高，Tiling Number 增大会显著放大重算与访存（§VI-B1 对 Cocco 的分析正是这一点），所以端侧更应偏向”缓冲允许下的最大 $T$”，再用 FLG 释放权重。</p>
+<p><strong>Tile 高度、Buffer、Ring Buffer、Double Buffer 与流水线的联动。</strong> 【推演】Living Duration 本质上是对双缓冲的推广：传统双缓冲是 $s_t&#x3D;$ 上一 tile、$e_t&#x3D;$ 下一 tile 的特例。端侧实现建议：</p>
+<ol>
+<li>DMA 描述符 &#x3D; (地址, 长度, earliest tile, deadline tile)；调度器按 DRAM Tensor Order 下发，但允许在 earliest 未到时跳过并先执行后续可行者——这与论文”实际开始取决于前序是否完成”一致。</li>
+<li>预取缓冲与驻留缓冲分离：预取缓冲按最大单张量分配（本例 960 KB 的 $W_B$），驻留缓冲按 FLG 聚合需求分配；Buffer Allocator 的比例分配对应这两个池子的容量比。以 §7.3 为例：预取池需容纳最大单张量 $W_B$（960 KB）；驻留池需容纳 $W_A$、两个 $I_A$ tile 与一个 $O_A$ tile ≈ 160 + 288 + 96 &#x3D; 544 KB；两池合计约 1.5 MB。若 SRAM 只有 1 MB，缓冲分配器会压低第一阶段的驻留上限或推迟 $W_B$ 的 $Start$，第二阶段的收益随之缩水。</li>
+<li>行缓冲用环形结构，与 LoopTree 一文相同；区别在于 SoMa 的 tile 粒度由 Tiling Number 统一给定，而环形缓冲的行数由 halo 公式给出，二者需在同一 cost model 中对齐。</li>
+<li>流水线：计算与 DMA 的重叠率可直接用 $Util(D)&#x2F;Util^*$ 度量（§6.4），作为 E1 的采集指标。</li>
+</ol>
+<p><strong>分支共享数据的同步与资源竞争。</strong> 【推演】两个分支若映射到不同核组，共享 tile 的加载应计一次 DRAM 读、两次 GBUF 读（论文 §II 的多核共享 GBUF 模型）；若映射到同一核组，则顺序执行即可。竞争主要发生在 GBUF 带宽，论文的评估器评估了 GBUF↔L0 的每次交互（§V-D），端侧需用实测的 SRAM 带宽代入。</p>
+<p><strong>延迟最优与 DDR 搬运量最优的分别求解。</strong> 【推演】§7.3 的 Pareto 表已经显示二者可分离：延迟最优倾向于在断点处”用计算换预取窗口”，搬运量最优倾向于不断开。建议在第一阶段 SA 中同时记录两个目标，输出 Pareto 前沿（论文用 $E^nD^m$ 把二者合成一个目标，$n,m$ 可调即隐含了这一点，§V-A）。</p>
+<p><strong>建模思路（迁移建议，非论文结论）</strong>：</p>
+<ul>
+<li>固定参数：$P_{\text{eff}}$、DDR 有效带宽、SRAM 各池容量、DMA 启动周期、同步周期。</li>
+<li>决策变量：$\mathcal{L},\mathcal{F},\mathcal{D},\tau,\pi,(s_t,e_t)$、缓冲池分配比例。</li>
+<li>状态：当前 tile 编号、DRAM 队列位置、各缓冲池占用、每个活跃张量的 $(s_t,e_t)$ 与剩余消费者数、流水线各阶段进度。</li>
+<li>约束：§4.1 的全部约束，加上 DMA 对齐与通道互斥。</li>
+<li>目标 A：延迟；目标 B：DDR 总字节。</li>
+<li><strong>必须保留的历史信息</strong>：每个驻留张量的生产时刻与 deadline、DRAM 队列中最后一个已完成张量的完成时刻、当前 tile 的开始时刻（DLSA 的 $s_t$ 以它为基准）。</li>
+<li>小规模 DAG 穷举建立 oracle；大图按 LG 切分后对每个 LG 独立做两阶段搜索，LG 之间用动态规划衔接（与 SET &#x2F; Optimus 的层间 DP 思路一致），并明确局部最优边界。若目标是峰值带宽而非总字节，需在时间轴上按 tile 叠加各 DMA 的瞬时速率建立时间相关模型。</li>
+</ul>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：目标 NPU 上按逐层执行跑 ResNet-50 的一个 stage（约 10 层）与一段 AIISP 子图；记录每 tile 的计算周期、DMA 周期</td>
+<td>原始编译器输出</td>
+<td>正确性、延迟、DDR 读写字节、每 tile 的 DMA&#x2F;计算重叠率</td>
+<td>三次运行延迟波动 &lt;5%；重叠率可从硬件计数器读出</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小子图：§7.3 的两层网络（或一个 ResNet 基本块），固定融合与 Tiling Number，只切换 DLSA（传统双缓冲 vs 手工指定的 Tensor Order + Living Duration）</td>
+<td>E0 的双缓冲</td>
+<td>计算停顿周期、DDR 利用率、L1 峰值</td>
+<td>停顿周期下降 ≥20%；与 §6.3 时间轴公式的预测误差 ≤15%</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多层与分支子图：把 FLC、Tiling Number 纳入搜索（先用枚举，再换 SA）；对比”只搜 LFA”、”只搜 DLSA”、”两阶段”</td>
+<td>E1 最优</td>
+<td>延迟、DDR 字节、L1 峰值、编译时间</td>
+<td>两阶段优于任一单阶段；得到（延迟, 字节）Pareto 前沿</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：ResNet-50 &#x2F; MobileNetv2 &#x2F; 目标 AIISP 全网，batch 1 与 16</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、DDR 总字节、能耗、精度</td>
+<td>精度逐元素一致；延迟或能耗至少一项达标（阈值由业务定）；无缓冲溢出</td>
+</tr>
+</tbody></table>
+<p><strong>各实验细节</strong>【推演】：</p>
+<ul>
+<li><strong>E1 输入与变量</strong>：输入 shape 固定；变量为 DMA 描述符的 earliest&#x2F;deadline。预期：按 §7.3，把后层大权重的预取提前到前层计算的空闲窗口后停顿消失。失败判据：停顿未减少 → 检查 DMA 调度器是否真的按 Tensor Order 串行下发，以及 DDR 带宽是否被其他主控流量占用。</li>
+<li><strong>E2 预期现象</strong>：”只搜 DLSA”的收益随 DRAM 张量数减少而下降（逐元素层密集的子图接近 Decode 情形）；”只搜 LFA”在高带宽下接近两阶段。失败判据：SA 搜索时间超过编译预算 → 缩减 $\beta$ 或用启发式初解。</li>
+<li><strong>E3 采样</strong>：每配置 10 次取中位数；batch&#x3D;1 与 16 分别对应延迟敏感与吞吐场景（§V-A）。下一步排查：若 batch&#x3D;1 无收益，先用 §9.3 的带宽&#x2F;算力比判断是否为权重加载主导。</li>
+</ul>
+<p><strong>模块、接口与优先级</strong>【推演】：</p>
+<table>
+<thead>
+<tr>
+<th>优先级</th>
+<th>模块</th>
+<th>接口 &#x2F; 数据结构</th>
+<th>测试用例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P0（一天内）</td>
+<td>时间轴评估器</td>
+<td>§8 的 <code>timeline(...)</code></td>
+<td>§7.3 的 202 &#x2F; 175 µs</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>Living Duration 到 DMA 描述符的映射</td>
+<td><code>(tensor, s_tile, e_tile) → (addr, len, earliest, deadline)</code></td>
+<td>单张量提前 &#x2F; 延后各一例</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>缓冲池分配器</td>
+<td>三个池子的容量比例 → 第一阶段上限</td>
+<td>比例扫描 0%–100% 的延迟曲线</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>两阶段搜索（先用枚举）</td>
+<td>枚举 $\mathcal{F},\mathcal{D},\tau$ + 枚举 $\pi$ 的局部交换</td>
+<td>两层例子与手算 Pareto 一致</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>SA 引擎与随机种子管理</td>
+<td>同配置同种子</td>
+<td>结果可复现</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>多分支对齐与引用计数</td>
+<td>分支 DAG → 线性序列 + 对齐点</td>
+<td>ResNet 基本块、Inception 块</td>
+</tr>
+</tbody></table>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：层融合之后，决定性能的不再是”搬多少”而是”何时搬”；把融合边界、tile 粒度、DRAM 访问顺序与每个 DRAM 张量的生命周期放进同一个六属性空间，用”缓冲分配器 + 两阶段模拟退火”搜索，就能在既定带宽下把计算停顿压到接近理论上界。</p>
+<p><strong>核心问题</strong>：层融合范式下的优化维度未被完整定义；预取 &#x2F; 延迟写回作为独立维度被忽视；两个范式争夺缓冲、相互影响，需要联合探索。</p>
+<p><strong>关键公式</strong>：</p>
+<ul>
+<li>DRAM 张量开始时刻 $&#x3D;$ max(前序张量完成, $s_t$ 对应 tile 开始 &#x2F; 生产 tile 结束, 依赖完成)。</li>
+<li>tile 开始时刻 $&#x3D;$ max(前 tile 结束, 所需数据完成, $e_t\le$ 本 tile 的张量完成)。</li>
+<li>$Util(t)&#x3D;Ops&#x2F;(P\cdot t)$；上界 $Util^*&#x3D;Util(\min{\sum T^c,\sum T^d})$。</li>
+<li>SA：$p&#x3D;\exp((c-c’)&#x2F;(cT_n))$，$T_n&#x3D;T_0\frac{1-n&#x2F;N}{1+\alpha n&#x2F;N}$。</li>
+</ul>
+<p><strong>核心算法</strong>：Buffer Allocator 外层迭代削减第一阶段缓冲上限 → 阶段一 SA 搜 LFA（DLSA 为双缓冲）→ 阶段二 SA 搜 DLSA（LFA 固定）→ 评估器按三约束算时间轴。</p>
+<p><strong>收益机制</strong>：LFA 减少 fmap 往返与 halo 重算、增大核内复用；DLSA 用空闲带宽预取、延后写回，消除停顿。</p>
+<p><strong>局限性</strong>：切分维度启发式；单 DMA 通道假设；SA 无最优保证；Decode 无效；全部为仿真结果。</p>
+<p><strong>工程迁移价值</strong>：为端侧编译器提供了 DMA 描述符级的时间约束语义与”先融合边界、后搬运时序”的两阶段搜索结构。</p>
+<p><strong>下一步实验</strong>：E1 验证 Living Duration 调整能消除停顿且与时间轴公式预测一致。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>先定”搬什么”，再定”何时搬”</strong>（§V-A）。适用：任何有跨层融合的调度；不适用：DRAM 张量极少、计算密度极低的 Decode 类负载。</li>
+<li><strong>把双缓冲推广为每个张量的 (earliest, deadline)</strong>（§IV-A2）。适用：DMA 可按描述符调度的硬件；不适用：只有固定”乒乓”寄存器、无法延迟写回的极简加速器。</li>
+<li><strong>依赖最少的张量最先调整</strong>（权重优先于 fmap，§V-A）。适用：权重占 DRAM 字节主导的 CNN；不适用：KV cache 主导的大 batch Decode。</li>
+<li><strong>缓冲在”驻留”与”预取”之间按比例分配并迭代</strong>（§V-B）。适用：两类用途竞争同一 SRAM；不适用：有独立预取 SRAM 的架构。</li>
+<li><strong>用 $Util^*$ 判断还值不值得优化时序</strong>（§VI-B）。适用：任何 DLSA 搜索前的前置评估；不适用：多 DMA 通道使串行上界失真的场景。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>传统双缓冲在层融合后失效的直接原因是什么？是带宽总量不足、缓冲不足，还是 tile 间 DRAM&#x2F;计算需求不均衡？</li>
+<li>FLC 与 DRAM Cut 的区别是什么？为什么 FLC 集合必须包含 DRAM Cut 集合？只用 FLC 不用 DRAM Cut 能带来什么收益、付出什么代价？</li>
+<li>为什么第二阶段（DLSA）能提升性能却几乎不降低 DRAM 能耗？这与论文报告的 37.3% 在第一阶段与总体相同是否一致？</li>
+</ol>
+<p><strong>公式推导题</strong></p>
+<ol start="4">
+<li>对 §6.2 的例子，把带宽改为 8 GB&#x2F;s（所有 $T^d$ 翻倍），重新计算 $\sum T^c$、$\sum T^d$ 与 $Util^*$，并判断此时还是否值得做 DLSA 优化。</li>
+<li>写出 SA 在 $n&#x3D;0$、$n&#x3D;N&#x2F;2$、$n&#x3D;N$ 时的温度 $T_n$（用 $T_0,\alpha$ 表示），并说明接受概率随温度下降如何变化。</li>
+</ol>
+<p><strong>算法执行题</strong></p>
+<ol start="6">
+<li>对 §7.3 的方案二，若把 $W_B$ 的 $s_t$ 改为 $A2$ 但保持 Tensor Order 为 $\pi_s$（$W_B$ 在 $O_{A1}$ 之前），重新推进时间轴并给出总时长。</li>
+<li>对 §7.3 的例子，若改为融合（$\mathcal{D}&#x3D;{}$）且 $\tau&#x3D;3$，写出 tile 顺序与 DRAM 张量集合，并估算 B 的第一个 tile 前的停顿。</li>
+</ol>
+<p><strong>工程设计题</strong></p>
+<ol start="8">
+<li>在端侧 NPU 上，DMA 描述符需要增加哪些字段才能表达 Living Duration？DMA 调度器应如何处理”earliest 未到但后续描述符可执行”的情况？</li>
+<li>对 ResNet-50 的一个 bottleneck 块（1×1 → 3×3 → 1×1，带残差），给出一个合理的 $\mathcal{F},\mathcal{D},\tau$ 初解，并说明残差分支的 fmap 应以什么 Living Duration 驻留。</li>
+</ol>
+<p><strong>反例分析题</strong></p>
+<ol start="10">
+<li>某 AIISP 管线由 6 个逐元素 &#x2F; 池化层与 1 个 3×3 卷积组成，输入 12 MP、batch&#x3D;1。请判断 SoMa 的两个阶段各自能带来多大收益，并给出验证方法。</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>必要前置</strong></p>
+<ul>
+<li>Parashar 等，<em>Timeloop</em>（ISPASS 2019）与 Kwon 等，<em>Maestro</em>（MICRO 2019）——论文核内调度与评估器的来源（§V-D 引 [32,42]）。</li>
+<li>Alwani 等，<em>Fused-Layer CNN Accelerators</em>（MICRO 2016）——层融合的起点。</li>
+<li>Pellauer 等，<em>Buffets</em>（ASPLOS 2019）——显式数据编排的背景，与本系列第 01 篇共用。</li>
+</ul>
+<p><strong>直接相关</strong></p>
+<ul>
+<li>Tan、Zhu、Ma，<em>Cocco: Hardware-Mapping Co-exploration towards Memory Capacity-Communication Optimization</em>（ASPLOS 2024）——本文的 baseline；重点读其融合搜索与 tile 尺寸启发式，理解 §VII-B1 对它的批评。</li>
+<li>Mei 等，<em>DeFiNES</em>（HPCA 2023）——tile 粒度与 halo 的解析建模；本文沿用其 tile 尺寸计算。</li>
+<li>Cai 等，<em>SET: Inter-layer Scheduling Space Definition and Exploration for Tiled Accelerators</em>（ISCA 2023）——同组前作，层间调度空间的早期定义。</li>
+<li>Cai 等，<em>Gemini</em>（HPCA 2024）——同组的多芯片映射协同探索，可看 SoMa 思想在 chiplet 上的延伸。</li>
+<li>Zheng 等，<em>Chimera</em>（HPCA 2023）与 <em>Atomic Dataflow</em>（HPCA 2022）——计算密集算子融合与图级调度，对多分支网络的融合边界选择有参考价值。</li>
+</ul>
+<p><strong>后续改进与扩展</strong></p>
+<ul>
+<li>Patel 等，<em>Splitwise</em>（ISCA 2024）——论文引用它来解释 Decode 的低计算密度；读它理解 Prefill &#x2F; Decode 分相的调度含义。</li>
+<li>Nayak 等，<em>FuseMax</em>（MICRO 2024）——用扩展 Einsum 建模注意力加速器，可视为对 LLM 调度空间的另一种形式化。</li>
+</ul>
+<p><strong>本系列关联</strong></p>
+<ul>
+<li>第 01 篇 <em>LoopTree</em>：静态的”分块 × 调度 × 保留”解析模型；与本篇的关系是——LoopTree 回答”tile 多大、保留多少”，SoMa 回答”何时搬”。</li>
+<li>第 03 篇 <em>Applying Graph Explanation to Operator Fusion</em>：回答”融合组为什么会失效”，对应本文第一阶段中 FLC &#x2F; DRAM Cut 的选择问题。</li>
+</ul>
+<p><strong>推荐阅读顺序</strong>：Alwani → Cocco → DeFiNES → 本篇 → SET → Splitwise。先理解层融合与 Cocco 的融合搜索，再读 DeFiNES 的粒度分析，本文”两类六属性”的必要性才会清晰；SET 补充层间空间定义的历史；Splitwise 解释 LLM 两相的差异。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.12634">arXiv:2501.12634v1</a></li>
+<li>代码：<a target="_blank" rel="noopener" href="https://github.com/SET-Scheduling-Project/SoMa-HPCA2025">github.com&#x2F;SET-Scheduling-Project&#x2F;SoMa-HPCA2025</a>；Zenodo <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.14599935">10.5281&#x2F;zenodo.14599935</a>（AGPL-3.0）</li>
+<li>[3] Alwani, Chen, Ferdman, Milder. Fused-layer CNN accelerators. MICRO 2016.</li>
+<li>[7] Cai, Wei, Wu, Peng, Ma. Inter-layer scheduling space definition and exploration for tiled accelerators (SET). ISCA 2023.</li>
+<li>[8] Cai et al. Gemini: Mapping and architecture co-exploration for large-scale DNN chiplet accelerators. HPCA 2024.</li>
+<li>[32] Kwon, Chatarasi, Pellauer, Parashar, Sarkar, Krishna. Understanding reuse, performance, and hardware cost of DNN dataflow: A data-centric approach (Maestro). MICRO 2019.</li>
+<li>[37] Mei, Goetschalckx, Symons, Verhelst. DeFiNES. HPCA 2023.</li>
+<li>[42] Parashar et al. Timeloop. ISPASS 2019.</li>
+<li>[43] Patel et al. Splitwise: Efficient generative LLM inference using phase splitting. ISCA 2024.</li>
+<li>[49] Tan, Zhu, Ma. Cocco: Hardware-mapping co-exploration towards memory capacity-communication optimization. ASPLOS 2024.</li>
+<li>[60] Zheng et al. Chimera: An analytical optimizing framework for effective compute-intensive operators fusion. HPCA 2023.</li>
+</ul>
+<!-- 事实核对记录
+- 阅读版本：arXiv 2501.12634v1（2025-01-22），HTML 全文，含 §I–IX、参考文献与 Artifact Appendix A。页眉标注 "HPCA 2025 Submission #78 / Confidential Draft"，HPCA 2025 发表信息按任务资料与页眉记录。
+- 已核对数字：Fig. 2 利用率 52.69%/62.64%、72.45%/45.84%；Cocco 1.89%–50.33%；两阶段 1.82× / 1.16× / 2.11× / 37.3% / 3.1%；分网络六个加速比与六个能耗降幅；Decode 利用率两组各四个值；tile 7962 vs 751、LG 13.0 vs 2.5、FLG 3.9、Core Array −34.8%、DRAM −44.3%；硬件配置 16/128 TOPS、8/32 MB、16/128 GB/s、12 nm、1 GHz；ResNet-50 实例 1.57× / 36.1% / 1.25× / 1.96×；Tiling Number 8/16；权重 2304 KB；SA 公式与 β 值；缓冲分配器 10%、两轮停止；Artifact 432 组实验、192 核、2 天、95% 在 3.5 小时内、AGPL-3.0、Zenodo DOI。
+- 论文内部观察：第一阶段与总体均报告 37.3%，与"DLSA 不改字节"一致；六个数值的算术平均与 2.11×、37.3% 吻合，是否再对 batch 取平均论文未说明。论文将 DeFiNES 拼写为 "DeFENIS"，本文按原论文名写 DeFiNES。
+- 未核对：Fig. 4 中具体 tile 编号与 Living Duration 示例（仅依据正文文字描述）；SoMa 开源代码（未读取，§8 标注）；ResNet-50 参数量与 MACs 为公开近似值（§9.3 标为假设）。
+- 本文自造并已脚本核对：§6.2/§7.3 两层例子的全部字节、时间与传统双缓冲 202 µs、SoMa 方案 175 µs（1.154×）、利用率 74.3%/85.7% 与 61.4%/70.9%；融合方案 190 µs 与 1600/1984 KB 为手算。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-02-soma-dram-communication-scheduling/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-03-graph-explanation-operator-fusion/" title="AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-01-looptree-fused-layer-design-space/" title="AI Infra 论文精读（01）：LoopTree——把 Fused-Layer 数据流变成可系统探索的设计空间">
+                        <span class="hidden-mobile">AI Infra 论文精读（01）：LoopTree——把 Fused-Layer 数据流变成可系统探索的设计空间</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

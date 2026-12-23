@@ -1,0 +1,2387 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler（Satyam Kumar、Saurabh Jha，arXiv 2026-04）· arXiv:2604.16498 · 代码：论文未给出公开仓库链接 · 本文约 16000 汉字，阅读约 60 分钟。覆盖范围：arXiv 全文">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-13-forge-ugc-npu-graph-compiler/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler（Satyam Kumar、Saurabh Jha，arXiv 2026-04）· arXiv:2604.16498 · 代码：论文未给出公开仓库链接 · 本文约 16000 汉字，阅读约 60 分钟。覆盖范围：arXiv 全文">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T07:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:48:09.879Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="Compiler">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 15:00" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          46k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          381 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler（Satyam Kumar、Saurabh Jha，arXiv 2026-04）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2604.16498">arXiv:2604.16498</a> · 代码：论文未给出公开仓库链接 · 本文约 16000 汉字，阅读约 60 分钟。覆盖范围：arXiv 全文 v1（含附录 A 与参考文献）。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。<br>特别说明：本文依据 arXiv HTML 版转换的纯文本阅读，所有行内与独立公式（式 1–27）在转换中丢失，仅剩编号。文中凡涉及公式具体形式之处，均根据论文文字描述与表格数值反推重建，并明确标注；数值全部取自论文表格，未编造。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Satyam Kumar、Saurabh Jha。两人单位上标均为 1，但 HTML 纯文本未保留机构名称，论文正文也未明确写出所属机构</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv:2604.16498v1 [cs.AR]，2026-04-14。使用 ICML 模板排版，但论文未声明任何会议或期刊</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2604.16498">arXiv:2604.16498</a>。论文未给出 FORGE-UGC 的代码仓库；其依赖的后端 Intel NPU Acceleration Library 为 <a target="_blank" rel="noopener" href="https://github.com/intel/intel-npu-acceleration-library">intel&#x2F;intel-npu-acceleration-library</a></td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>AI 编译器、端侧 NPU 推理部署、图优化与算子融合、寄存器&#x2F;缓冲区分配、指令调度</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>六个 Transformer 语言模型（GPT-2 125M、Granite-350M、Qwen2-0.5B、Llama-3.2-1B、LFM2-2.6B、Llama-3.1-8B）编译到 Intel AI Boost NPU（11 TOPS INT8，Core Ultra 9 285HX 平台），运行时通过 NNFactory 分发</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：PyTorch FX 与 <code>torch.export</code> 的基本概念；编译器经典优化（死代码消除、公共子表达式消除、常量折叠）；线性扫描寄存器分配（Poletto &amp; Sarkar 1999）；NPU “编译一次、整体分发”的执行模型</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>一台含 AI Boost NPU 的 Intel Core Ultra Windows 机器（论文用 Core Ultra 9 285HX、NPU 驱动 32.0.100.4514、Windows 11 24H2）、intel-npu-acceleration-library、OpenVINO 2024.4、ONNX Runtime 1.19。论文未公开代码，复现需按 Listing 1–9 自行实现全部管线</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>【原文】：FORGE-UGC 把 PyTorch FX 图当作唯一前端，用六个可独立度量、可组合的小 pass 做图优化，Lowering 到带虚拟寄存器的类型化 IR（NPUIR），再在 IR 上做 liveness 分析、线性扫描缓冲区分配与设备亲和的指令调度，最终生成一条无需图遍历、无运行时分配的扁平指令流交给 NNFactory 分发到 NPU。</p>
+<p><strong>五句话概括</strong>【原文】：（1）原来的问题是 OpenVINO 与 ONNX Runtime 依赖有损的中间导出（TorchScript&#x2F;ONNX）、编译管线是黑盒、8B 模型编译需要 58–62 秒、没有面向 NPU 的缓冲区管理（§1.3 五个局限）。（2）作者发现 <code>torch.export</code> 能在 ATen 算子级捕获含 RoPE、GQA、SwiGLU 的现代模型，且 FX 图是纯 Python 结构，可以在其上直接写可观测的优化 pass（§3.3、§4.2）。（3）于是提出四阶段编译器：捕获 → 六个 pass → NPUIR Lowering → liveness&#x2F;线性扫描&#x2F;调度，并引入 FGR、CEI 两个评估指标（§4、§5）。（4）在六个模型上报告编译加速 6.9–9.2 倍、端到端延迟降低 18.2–35.7%、每次推理能耗降低 30.2–40.9%、物理缓冲区减少 30–48%、设备切换减少 42–65%（§7、§8）。（5）局限是只验证了 Intel NPU 一个后端、单 batch、固定序列长度、代价模型未经硬件校准，而且论文内部若干数字口径不一致（详见 §10）。</p>
+<p><strong>全文阅读地图</strong>：</p>
+<ul>
+<li>背景（§1–§3）：异构计算 → NPU 编译缺口 → 现有框架五个局限 → 与 TVM&#x2F;MLIR&#x2F;XLA&#x2F;IREE&#x2F;Inductor&#x2F;QNN 的对比 → 为什么不用 torch.compile 自定义后端、为什么放弃 IREE-Turbine。</li>
+<li>瓶颈（§4.1–§4.2 符号与前端）：有损导出、tied weights、每算子一次 NPU 往返。</li>
+<li>核心洞察（§4.3）：六类模式匹配式的图改写，其中 attention 融合是收益最大的单项。</li>
+<li>算法（§4.4–§4.5）：NPUIR 指令结构、liveness 区间、线性扫描分配、设备亲和拓扑排序。</li>
+<li>实现（§4.6–§4.7、Listing 1–9）：代价模型与 autotuning、<code>CompiledNPUExecutor</code> 的扁平执行循环。</li>
+<li>实验（§6–§8）：编译时间、节点缩减、数值保真、延迟、能耗、三个新指标、九组消融。</li>
+<li>局限（§9.5）：单后端、单 batch、网格搜索、未校准代价模型、RAPL 系统能耗。</li>
+</ul>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这篇论文的价值不在于发明新的编译算法——DCE、CSE、常量折叠、线性扫描、贪心调度全是教科书内容——而在于把它们以可观测、可度量的方式组合成一条面向 NPU 的完整管线，并给出每个 pass 的代价与收益。阅读时应把注意力放在"哪个机制真正减少了什么"以及"数字是否自洽"上。</div>
+
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进五问"><a href="#3-1-技术演进五问" class="headerlink" title="3.1 技术演进五问"></a>3.1 技术演进五问</h3><p><strong>（1）最原始的方案是什么？为什么当时采用它？</strong>【原文 §3.7】最原始的做法是直接调用厂商库：Intel NPU Acceleration Library 提供 <code>run_matmul()</code> 做单次矩阵乘，以及 NNFactory 把多个算子组成一张图后编译、整体分发。采用它的原因很简单——NPU 是新硬件，厂商只提供底层接口，开发者按算子逐个调用是最快跑通的方式。但 NNAL 本身”没有图级优化、没有 PyTorch 集成、没有 autotuning、没有缓冲区管理策略，算子覆盖也仅限 matmul 与逐元素操作”。</p>
+<p><strong>（2）传统方案的计算流程、数据流和复杂度？</strong>【原文 §1.2、§3.5、§3.6】传统部署路径是：PyTorch 模型 → 导出为 TorchScript 或 ONNX → 框架内部优化（OpenVINO 的 Model Optimizer 转 IR；ONNX Runtime 的三级优化）→ 硬件插件&#x2F;Execution Provider → 设备内核。运行时每个算子是一次独立分发，中间张量在 CPU 内存与 NPU 之间来回搬运。论文称这些框架的编译时间随模型深度超线性增长，8B 模型达到 58–62 秒（§1.3 局限 3）。</p>
+<p><strong>（3）规模扩大或硬件变化时出现什么瓶颈？</strong>【原文 §1.3】五个瓶颈：有损导出（TorchScript 处理不了数据依赖控制流，ONNX opset 落后 ATen，Llama-3、Mistral、Qwen2 需要手工拆算子）；无 pass 级可见性（无法知道哪个融合触发、无法做消融）；编译时间超线性；无缓冲区管理（本可一次 NPU 分发的算子被 CPU 操作隔开，造成多余的 CPU–NPU 拷贝）；无 NPU autotuning。</p>
+<p><strong>（4）之前的改进方案解决了什么、遗留了什么？</strong>【原文 §3.1–§3.4】</p>
+<ul>
+<li>TVM、MLIR、XLA、Glow 建立了”前端捕获 → 中端优化 → 后端代码生成”的三段式范式，XLA 的算子融合与布局优化、Glow 的两阶段 Lowering 与内存规划都是本文的直接思想来源。但它们都需要把模型转进各自的 IR。</li>
+<li>IREE 是最接近的对比对象：组合式 pass、多后端、显式缓冲区管理。但 IREE 需要 torch-mlir&#x2F;StableHLO 转换（重新引入导出缺口）、没有 Intel NPU 后端、缓冲区管理是 MLIR 通用 pass 而非 NPU 专用 liveness 分配、没有 NPU 代价模型。</li>
+<li>torch.compile&#x2F;Inductor 同样消费 FX 图，但只面向 CPU&#x2F;GPU；作者还论证了三条不能把它作为自定义后端的原因（§3.2）：后端 API 不允许在捕获与代码生成之间插入自定义 pass；NNFactory 的”先编译、后整体运行”模型与 Inductor 假设内核是可调用 Python 函数不匹配；Inductor 的缓冲区调度器面向 GPU 且不可插拔。</li>
+<li>Qualcomm QNN SDK 证明硬件专用融合有价值，但需要 ONNX&#x2F;TFLite 导出、无 pass 可见性。</li>
+<li>FlashAttention 证明了”把 QK^T、缩放、mask、softmax、乘 V 融成一个 IO 感知的内核”能把 attention 从访存受限变成计算受限；本文的 <code>FXAttentionFusionPass</code> 直接借鉴这一原则，只是目标从 GPU SRAM 换成了 NPU 分发。</li>
+</ul>
+<p><strong>（5）本文处于技术演进的哪个位置？</strong>【推导】它位于”通用三段式编译器”与”厂商底层库”之间：沿用三段式结构，但坚持不离开 Python&#x2F;FX 生态，用 Python 原生图操作换取迭代速度（§3.3 提到两位作者在不到六个月内完成原型），再在最后一步接到厂商的 NNFactory。它的”通用性”体现在前端与中端与后端解耦，后端只需替换 Phase 3–4 的分发模块。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>FX 图与 <code>torch.export</code></strong>【原文 §4.2】：PyTorch 的 FX 图把模型表示为 <code>placeholder</code>（输入）、<code>call_function</code>&#x2F;<code>call_method</code>&#x2F;<code>call_module</code>（算子）、<code>output</code>（输出）四类节点的有向无环图。<code>torch.export.export()</code> 在 ATen 算子级做符号化追踪，式 (1) 形式化地写成 $G &#x3D; \text{export}(f_\theta, x_{\text{ex}})$。最小例子：<code>y = torch.nn.functional.gelu(x @ W)</code> 会被捕获为 <code>matmul</code> 与 <code>gelu</code> 两个 <code>call_function</code> 节点，而不是一段 Python 字节码。</p>
+<p><strong>Tied weights（共享权重）</strong>【原文 §4.2.1】：GPT-2 的词嵌入矩阵与 LM head 是同一个张量。<code>torch.export</code> 会为每个逻辑参数名生成一个独立的 placeholder，所以同一个张量在 placeholder 列表里出现两次。FORGE-UGC 的 <code>wrap_exported_for_npu()</code> 遍历所有 <code>nn.Module</code>，用 Python 对象身份（<code>id()</code>）而不是参数名来匹配（式 2），把别名映射到规范名，保证 NPU 执行时共享同一块物理缓冲区。</p>
+<p><strong>死代码消除（DCE）与公共子表达式消除（CSE）</strong>【原文 §4.3.1–§4.3.2】：DCE 从 <code>output</code> 节点反向做可达性遍历，不可达的 <code>call</code> 节点全部删除（式 4–5）。CSE 对每个节点计算 $(\text{target}, \text{args}, \text{kwargs})$ 三元组作为哈希键（式 6），键相同的后续节点被替换为对第一个节点的引用并删除。最小例子：<code>a = ln(x); b = ln(x); y = a + b</code> → <code>a = ln(x); y = a + a</code>。</p>
+<p><strong>常量折叠</strong>【原文 §4.3.3】：本文中的”编译期常量”特指直接出现在 <code>node.args</code> 里的 Python 标量。pass 折叠形如 $x + 0$、$x \times 1$ 的恒等运算（式 7），这些运算来自形状计算、RoPE 频率预计算和追踪引入的 dtype 转换链。</p>
+<p><strong>线性扫描寄存器分配</strong>【原文 §4.5.2，Poletto &amp; Sarkar 1999】：把每个虚拟寄存器的生命周期视为数轴上的一个区间 $[s, e]$，按起点排序后从左到右扫描；维护”活跃区间”列表与”空闲物理槽”池；扫描到新区间时先回收所有 $e &lt; s_{\text{new}}$ 的区间占用的槽，再优先复用空闲槽，没有空闲槽才分配新槽。复杂度 $O(N)$，远低于图着色的 $O(N^2)$。</p>
+<p><strong>liveness 区间与设备切换</strong>【原文 §4.5.1、§4.5.3】：区间 $[s_r, e_r]$ 中 $s_r$ 是唯一一条 <code>output_reg == r</code> 的指令下标，$e_r$ 是最后一次读取 $r$ 的指令下标（式 14）。设备切换 $D(I)$ 是指令流中相邻两条指令设备不同的次数（式 17）。</p>
+<p><strong>NNFactory 的”编译一次、整体运行”模型</strong>【原文 §3.2】：先用 <code>NNFactory()</code> 构图（<code>parameter</code>、<code>matmul</code>、<code>eltwise_add</code>、激活函数），<code>compile()</code> 一次，之后每次推理调用 <code>run()</code> 作为单次 NPU 分发。这是本文融合 pass 的收益来源：融合后的算子只需一次分发。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>直接调用 NNAL（<code>run_matmul</code>&#x2F;NNFactory）</td>
+<td>按算子逐个调库</td>
+<td>实现最快、无导出</td>
+<td>无图优化、无缓冲管理、算子覆盖窄</td>
+<td>在其上加完整编译器：六 pass、NPUIR、分配、调度</td>
+</tr>
+<tr>
+<td>OpenVINO 2024.4</td>
+<td>TorchScript&#x2F;ONNX → 私有 IR → 硬件插件</td>
+<td>成熟、NPU 插件完善</td>
+<td>有损导出、黑盒、无 autotuning、编译慢</td>
+<td>直接消费 FX 图，pass 级可见，编译快 6.9–8.7 倍（Table 4）</td>
+</tr>
+<tr>
+<td>ONNX Runtime 1.19 + OpenVINO EP</td>
+<td>ONNX → 三级优化 → EP</td>
+<td>生态广</td>
+<td>opset 滞后、EP 选择无代价模型、无寄存器分配</td>
+<td>同上，并显式管理缓冲区与设备切换</td>
+</tr>
+<tr>
+<td>TVM &#x2F; MLIR &#x2F; XLA &#x2F; Glow</td>
+<td>三段式 + 各自 IR</td>
+<td>算法成熟、可自动调优</td>
+<td>需转 IR；无 Intel NPU 后端</td>
+<td>借用三段式结构与融合思想，不离开 FX</td>
+</tr>
+<tr>
+<td>IREE</td>
+<td>MLIR 多级 Lowering、多后端</td>
+<td>组合 pass、显式缓冲区</td>
+<td>需 torch-mlir；无 Intel NPU 后端；pass 须 C++</td>
+<td>Python 原生 pass；NPU 专用 liveness 分配</td>
+</tr>
+<tr>
+<td>torch.compile &#x2F; Inductor</td>
+<td>Dynamo 捕获 → Inductor 后端</td>
+<td>同为 FX 输入、无导出</td>
+<td>只面向 CPU&#x2F;GPU；后端 API 不可插 pass</td>
+<td>独立管线，NNFactory 分发</td>
+</tr>
+<tr>
+<td><strong>FORGE-UGC（本文）</strong></td>
+<td>FX → 六 pass → NPUIR → liveness&#x2F;线性扫描&#x2F;调度 → NNFactory</td>
+<td>无导出、pass 可度量、编译快、缓冲区复用 30–48%</td>
+<td>单后端、单 batch、代价模型未校准、数字口径有出入</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-输入、输出、目标、约束与假设"><a href="#4-1-输入、输出、目标、约束与假设" class="headerlink" title="4.1 输入、输出、目标、约束与假设"></a>4.1 输入、输出、目标、约束与假设</h3><p>【原文 §4】可以把论文的问题形式化如下：</p>
+<ul>
+<li><strong>输入</strong>：一个 PyTorch <code>nn.Module</code> $f_\theta$ 与一个示例输入 $x_{\text{ex}}$（式 1），以及可选的编译配置（融合激进度 $\theta$、布局策略、NPU 精度、fixpoint 轮数，式 19）。</li>
+<li><strong>输出</strong>：一个 <code>CompiledNPUExecutor</code>，内含预调度的 NPUIR 指令流、寄存器到物理缓冲区的映射、常量表与 <code>dead_after</code> 映射（§4.5.4，Listing 9）。</li>
+<li><strong>优化目标</strong>：编译时间最小化（Table 4）；推理延迟最小化（Table 7）；每次推理能耗最小化（Table 9）；以及编译期可代理的目标——图节点数、代价模型分数 $C$、设备切换次数 $D(I)$、物理缓冲区数 $|B|$。</li>
+<li><strong>硬约束</strong>：数值语义保持（fp16 模型的 max-abs logit 差与 KL 散度须在舍入误差内，Table 6）；NPU 只有 11 TOPS INT8、与 CPU 共享 LPDDR5（Table 2）；NNFactory 的算子覆盖有限；序列长度固定（<code>to_tensor(input_ids, self.seq_len)</code>）。</li>
+<li><strong>假设</strong>：仅推理、单 batch（§9.5 明确承认）、Transformer 结构、静态形状、模型可被 <code>torch.export</code> 追踪。</li>
+</ul>
+<p>【推导】论文把”延迟、能耗、切换次数、缓冲区数、节点数、代价分数”都当作指标，但它们性质不同：延迟与能耗是最终评价指标；切换次数与缓冲区数是中间量，与延迟的关系依赖硬件常数（论文取每次切换 0.3–0.8 ms，这个常数在 §10 会被证明与其自身数据不一致）；代价模型分数是启发式代理，论文自己也强调它”不应被解读为与墙钟延迟成比例”（§4.6、§7.8.3）。读者必须分清这三层。</p>
+<h3 id="4-2-根因与表象"><a href="#4-2-根因与表象" class="headerlink" title="4.2 根因与表象"></a>4.2 根因与表象</h3><p>【推导】表象是”编译慢、推理慢、能耗高”。论文归因到四个根因：</p>
+<ol>
+<li><strong>导出损失</strong>：ONNX&#x2F;TorchScript 不能表达现代算子，要么手工拆解（图膨胀、算子变多），要么失败。根因是离开了 PyTorch 的 ATen 语义。</li>
+<li><strong>每算子一次分发</strong>：在 FX 图里，<code>Linear → GELU</code> 是两个节点、两次 NPU 往返，中间张量落地（§4.3.5）；attention 被拆成 <code>matmul → scale → softmax → matmul</code> 四到六个节点（式 8），每个节点都是一次分发，中间的分数矩阵与概率矩阵被物化。</li>
+<li><strong>无缓冲区规划</strong>：每个中间张量各占一块内存，深模型峰值内存随层数线性增长（§8.3 Table 16 中 Llama-3.1-8B 有 896 个虚拟寄存器）。</li>
+<li><strong>自然顺序交错设备</strong>：FX 图按程序顺序排列，CPU 操作（transpose、softmax、add、LayerNorm）与 NPU 操作交错，造成来回切换。</li>
+</ol>
+<h3 id="4-3-最小反例与定量例子"><a href="#4-3-最小反例与定量例子" class="headerlink" title="4.3 最小反例与定量例子"></a>4.3 最小反例与定量例子</h3><p><strong>最小反例（融合前后）</strong>【原文 §4.3.4、§4.3.5】一个单头 attention 块在 FX 图里至少是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">k_t   = aten.transpose(k, -2, -1)      # CPU<br>qk    = aten.matmul(q, k_t)            # 一次分发<br>scale = aten.mul(qk, 0.088)            # CPU<br>probs = aten.softmax(scale, dim=-1)    # CPU<br>attn  = aten.matmul(probs, v)          # 一次分发<br></code></pre></td></tr></table></figure>
+
+<p>五个节点、至少四次设备切换、三个中间张量（<code>k_t</code>、<code>qk</code>、<code>probs</code>）。融合后是一个 <code>NPUFusedScaledDotProductAttention</code> 节点、零个中间张量、一次分发。论文的 Table 15 显示仅此一项改写就让 GPT-2 延迟从 8.18 ms 降到 6.82 ms（16.6%），Llama-3.1-8B 从 88.72 ms 降到 62.48 ms（29.6%）。</p>
+<p><strong>定量例子（切换次数）</strong>【原文 §4.5.3、Table 21】Llama-3.1-8B 有 32 层，自然顺序下每层产生多次 CPU–NPU 往返，总计 264 次切换；贪心设备亲和调度后为 93 次。GPT-2 则从 86 次降到 50 次。</p>
+<p><strong>为什么现有方案不能直接解决</strong>【原文 §1.3、§3.5–§3.6】OpenVINO 不暴露可编程的低层 IR；ONNX Runtime 的内存规划在 EP 内部不可见；两者的融合规则固定、无法针对 NPU 调整激进度；而且都必须先经过有损导出。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新逐项七问"><a href="#5-1-创新逐项七问" class="headerlink" title="5.1 创新逐项七问"></a>5.1 创新逐项七问</h3><p><strong>创新 1：直接以 <code>torch.export</code> 捕获的 FX 图为唯一前端</strong>【原文 §1.5 贡献 1、§4.2】</p>
+<ul>
+<li>观察到什么：<code>torch.export</code> 在 ATen 算子级工作，能原生处理 tied weights、有界动态形状以及 RoPE&#x2F;GQA&#x2F;SwiGLU。</li>
+<li>为什么可利用：ATen 算子集是 PyTorch 的全部语义，不经过中间格式就没有信息损失；FX 图是 Python 对象，可以直接修改。</li>
+<li>改变了哪一步：去掉了 TorchScript&#x2F;ONNX 导出这一步。</li>
+<li>收益机制：减少算子拆解带来的节点数、避免导出失败、编译时间少一个阶段（§9.1 称基线 40–60% 的编译时间花在导出与 IR 转换）。</li>
+<li>代价：受 <code>torch.export</code> 自身限制（数据依赖控制流仍需 <code>dynamic</code> 形状约束）；捕获本身占 FORGE-UGC 编译时间的 78.4%（Figure 3）。</li>
+<li>去掉会怎样：回到基线的老问题——Llama-3 等模型需要手工拆解。</li>
+</ul>
+<p><strong>创新 2：六个可组合、可独立度量的 pass</strong>【原文 §4.3、Table 10】</p>
+<ul>
+<li>观察：现有框架的优化是黑盒，无法回答”哪个优化贡献了多少”。</li>
+<li>改变：每个 pass 继承 <code>FXPassBase</code>，接口为 <code>run(gm) -&gt; bool</code>，在 <code>run_fx_passes</code> 中顺序执行并做 fixpoint 迭代（默认 2 轮，式 3）；<code>CompilationResult</code> 报告 <code>fx_nodes_before</code>、<code>fx_nodes_after</code>、<code>fx_fused_ops</code>、<code>fx_attention_fused</code>。</li>
+<li>收益：可以逐 pass 计时与计数（Table 10：DCE 7 ms、CSE 9 ms、常量折叠 11 ms、attention 融合 38 ms&#x2F;−59 节点、算子融合 72 ms&#x2F;−12 节点、布局优化 25 ms&#x2F;+1 节点）。</li>
+<li>代价：fixpoint 迭代与 <code>gm.recompile()</code> 带来额外开销，但相对捕获时间可忽略。</li>
+<li>去除：没有消融能力，Table 14 这类分析无法进行。</li>
+</ul>
+<p><strong>创新 3：基于模式匹配的 attention 融合</strong>【原文 §4.3.4】</p>
+<ul>
+<li>观察：<code>torch.export</code> 追踪出的 attention 是固定形状的链：<code>QK^T → [scale] → [mask] → softmax → [dropout] → @V</code>（式 8）。</li>
+<li>改变：从每个 <code>aten.matmul</code> 出发向后走，匹配可选 scale、可选 mask、必需 softmax、可选 dropout、最终 matmul（Listing 5），整体替换为调用 <code>F.scaled_dot_product_attention</code> 的单个模块（式 9）。</li>
+<li>关键细节：<strong>K 转置解包</strong>——QK^T 的第二个参数已经是 $K^\top$，而 SDPA 需要未转置的 $K$，所以 pass 识别 <code>aten.transpose</code>&#x2F;<code>aten.permute</code>&#x2F;<code>.t()</code>（维度对为 ${-2,-1}$ 或 ${2,3}$）并回溯到原 $K$。</li>
+<li>收益：每个 attention 块消除的节点数由式 (10) 给出，总量随块数线性增长（GPT-2：59 个节点，占全部缩减的 84%）；实测延迟降低 16.6–29.6%（Table 15）；去掉它代价分数恶化 27.6 倍（Table 14）。</li>
+<li>代价：<strong>要求链上每个节点恰好有一个消费者</strong>（<code>[nxt] = list(cur.users)</code> 在分支时会抛异常），因此 <code>output_attentions=True</code>、交叉注意力共享 KV、或对分数矩阵有辅助损失的结构都无法匹配（§11 将给出验证方法）。</li>
+<li>激进度 $\theta$：$\theta &#x3D; 0$ 关闭，$\theta &#x3D; 1$ 全部融合；autotuner 搜索此旋钮。</li>
+</ul>
+<p><strong>创新 4：Linear + 激活的 NNFactory 融合</strong>【原文 §4.3.5】</p>
+<ul>
+<li>改变：匹配 <code>linear+relu</code>、<code>linear+gelu</code>、<code>linear+silu</code>、<code>mm+add</code> 四种模式，替换为 <code>_NPUFusedLinearReLU/GELU/SiLU</code> 模块；模块内部用 <code>_run_npu_fused_op</code> 构建包含 matmul、可选 bias 加法与激活的 NNFactory 图，<code>compile()</code> 后按 <code>op_id</code> 缓存（Listing 6），NNFactory 失败则回退 CPU。</li>
+<li>收益：消除中间张量与一次分发；Table 10 显示 GPT-2 减少 12 个节点（恰好每层一个 FFN 的 <code>linear+gelu</code>）。</li>
+<li>代价：首次构建 NNFactory 图有编译开销（按 shape 缓存）；仅限逐元素激活。</li>
+</ul>
+<p><strong>创新 5：带虚拟寄存器的类型化 IR 与线性扫描缓冲区分配</strong>【原文 §4.4、§4.5.1–§4.5.2】</p>
+<ul>
+<li>改变：每个 FX 节点 Lowering 为一条指令 $(\text{opcode}, \text{vreg}<em>{\text{in}}, \text{vreg}</em>{\text{out}}, \text{device}, \text{callable})$（式 13）；参数在编译期冻结为 <code>_RegRef</code> 标记；运行时从 <code>regs</code> 字典解析。</li>
+<li>分配：对每个虚拟寄存器算区间 $[s_r, e_r]$，线性扫描映射到 $M \ll N$ 个物理槽（Algorithm 2，Listing 8）；$M&#x2F;N \approx 0.52$–$0.70$（式 15）。</li>
+<li>收益：Table 16 物理缓冲区减少 30.8–47.8%；<code>dead_after</code> 映射让执行器及时释放，峰值内存有界。</li>
+<li>代价与局限：<strong>分配只看区间重叠、不看张量字节数</strong>——一个 3 KB 的 LayerNorm 输出和一个 3 MB 的 FFN 输出可能复用同一”槽”。在 Python 执行器里槽只是字典键，无妨；但若照搬到按字节分配的片上 SRAM，必须加尺寸感知（§12）。</li>
+</ul>
+<p><strong>创新 6：设备亲和的指令调度</strong>【原文 §4.5.3】</p>
+<ul>
+<li>改变：在依赖图上做优先级拓扑排序；每一步在所有依赖已满足的指令中，优先选与上一条已调度指令同设备的；没有才换设备。</li>
+<li>收益：把 NPU 指令与 CPU 指令聚成极大连续段，$D(I)$ 减少 41.9–64.8%（Table 21）。</li>
+<li>代价：贪心、无最优性证明；对纯链式依赖无效（§7 手推会展示这一点）。</li>
+</ul>
+<p><strong>创新 7：FGR 与 CEI 指标</strong>【原文 §5.2–§5.3】：详见 §6。</p>
+<h3 id="5-2-新思想、已有技术组合与工程贡献的区分"><a href="#5-2-新思想、已有技术组合与工程贡献的区分" class="headerlink" title="5.2 新思想、已有技术组合与工程贡献的区分"></a>5.2 新思想、已有技术组合与工程贡献的区分</h3><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>真正的新思想</td>
+<td>在 Intel NPU 编译路径上，把 liveness 驱动的缓冲区复用与设备亲和调度作为一等公民，并给出 pass 级度量接口；FGR&#x2F;CEI 两个面向”编译投资回报”的指标</td>
+</tr>
+<tr>
+<td>已有技术的组合</td>
+<td>DCE&#x2F;CSE&#x2F;常量折叠（Muchnick 1997；Click 1995 的 hash-consing）、线性扫描（Poletto &amp; Sarkar 1999）、模式匹配融合（TASO、DNNFusion、FlashAttention 的 IO 感知原则）、设备亲和的列表调度</td>
+</tr>
+<tr>
+<td>工程实现贡献</td>
+<td>tied weights 的身份匹配；<code>NPUIROp</code> 的参数冻结与 <code>__slots__</code> 结构；NNFactory 图按 shape 缓存与 CPU 回退；扁平执行循环带来的确定性</td>
+</tr>
+</tbody></table>
+<h3 id="5-3-新旧方案数据流对照"><a href="#5-3-新旧方案数据流对照" class="headerlink" title="5.3 新旧方案数据流对照"></a>5.3 新旧方案数据流对照</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs text">旧路径（OpenVINO / ONNX Runtime）<br>PyTorch ──export──► ONNX/TorchScript ──► 私有 IR ──[黑盒优化]──► 插件/EP ──► 每算子一次分发 ──► NPU/CPU<br>                      ▲ 有损：RoPE/GQA/SwiGLU 需拆解        ▲ 无 pass 可见性            ▲ 中间张量落地、设备来回切换<br><br>新路径（FORGE-UGC）<br>PyTorch ──torch.export──► FX 图 ──► [DCE│CSE│常量折叠│attention 融合│算子融合│布局]×2 轮 ──► NPUIR(vreg, device)<br>                                                                        │<br>                                              liveness → 线性扫描分配 → 设备亲和调度 ──► CompiledNPUExecutor<br>                                                                        │<br>                                                              常量表 + regs 字典 + dead_after ──► NNFactory 分发<br></code></pre></td></tr></table></figure>
+
+<pre><code class=" mermaid">flowchart LR
+  subgraph P1[Phase 1 前端捕获]
+    A[torch.export.export] --&gt; B[ExportedProgram + FX GraphModule]
+    B --&gt; C[wrap_exported_for_npu: tied weight 解析]
+  end
+  subgraph P2[Phase 2 中端: 六个 pass, 2 轮 fixpoint]
+    D[DCE] --&gt; E[CSE] --&gt; F[常量折叠] --&gt; G[Attention 融合] --&gt; H[Linear+激活融合] --&gt; I[布局优化]
+  end
+  subgraph P3[Phase 3 Lowering]
+    J[NPUIR: opcode / vreg_in / vreg_out / device / callable]
+  end
+  subgraph P4[Phase 4 后端]
+    K[Liveness 区间] --&gt; L[Linear-Scan 缓冲区分配] --&gt; M[设备亲和调度] --&gt; N[CompiledNPUExecutor]
+  end
+  C --&gt; D
+  I --&gt; J
+  J --&gt; K
+</code></pre>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：六项创新里，对延迟贡献最大的是 attention 融合（Table 15，16.6–29.6%），其次是调度（Table 21，4.2–11.2%）；DCE/CSE/常量折叠在 GPT-2 上节点缩减为 0，主要作用是清理大型模型的追踪残留。其余机制的价值在于"可见、可度量、可复现"。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><blockquote>
+<p>本节所引公式编号与论文一致。由于 HTML 版丢失了公式体，凡标注【推导】的形式均由论文文字与表格数值反推，并在 §6.4 用论文数据完整验算。</p>
+</blockquote>
+<h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>单位 &#x2F; 取值</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$G &#x3D; (V, E)$</td>
+<td>FX 计算图，$V$ 节点集，$E$ 数据依赖边</td>
+<td>—</td>
+<td>否（输入）</td>
+</tr>
+<tr>
+<td>$N_{\text{before}}, N_{\text{after}}$</td>
+<td>优化前&#x2F;后节点数</td>
+<td>个，如 403 → 333</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\mathcal{P} &#x3D; {p_1, \dots, p_6}$</td>
+<td>六个优化 pass</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_p$</td>
+<td>pass $p$ 的执行时间</td>
+<td>ms</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\theta$</td>
+<td>融合激进度</td>
+<td>$[0, 1]$，Table 17 取 0&#x2F;0.2&#x2F;…&#x2F;1</td>
+<td><strong>是</strong>（autotuner）</td>
+</tr>
+<tr>
+<td>$\mathcal{R}$，$r$</td>
+<td>虚拟寄存器集合 &#x2F; 单个虚拟寄存器</td>
+<td>整数 ID</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\mathcal{B}$，$b$</td>
+<td>物理缓冲区集合 &#x2F; 单个槽</td>
+<td>整数 ID，$M &#x3D; \lvert\mathcal{B}\rvert \ll N &#x3D; \lvert\mathcal{R}\rvert$</td>
+<td><strong>是</strong>（分配结果）</td>
+</tr>
+<tr>
+<td>$\text{Live}(r) &#x3D; [s_r, e_r]$</td>
+<td>$r$ 的活跃区间</td>
+<td>指令下标</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$I &#x3D; (I_0, \dots, I_{n-1})$</td>
+<td>NPUIR 指令流</td>
+<td>—</td>
+<td><strong>是</strong>（顺序）</td>
+</tr>
+<tr>
+<td>$D(I)$</td>
+<td>指令流中的设备切换次数</td>
+<td>次</td>
+<td>目标（最小化）</td>
+</tr>
+<tr>
+<td>$C(G; \theta)$</td>
+<td>NPU 代价模型分数</td>
+<td>无量纲，越低越好</td>
+<td>autotuner 的目标</td>
+</tr>
+<tr>
+<td>$T_{\text{base}}, T_{\text{F}}$</td>
+<td>基线 &#x2F; FORGE-UGC 的平均推理延迟</td>
+<td>ms</td>
+<td>评价</td>
+</tr>
+<tr>
+<td>$t_c$</td>
+<td>总编译时间</td>
+<td>s</td>
+<td>评价</td>
+</tr>
+<tr>
+<td>$S$</td>
+<td>延迟加速比 $T_{\text{base}} &#x2F; T_{\text{F}}$</td>
+<td>无量纲</td>
+<td>评价</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-活跃区间与缓冲区缩减率（式-14、15）"><a href="#6-2-活跃区间与缓冲区缩减率（式-14、15）" class="headerlink" title="6.2 活跃区间与缓冲区缩减率（式 14、15）"></a>6.2 活跃区间与缓冲区缩减率（式 14、15）</h3><p><strong>要解决的问题</strong>：哪些虚拟寄存器可以共用一块物理缓冲区。</p>
+<p><strong>出发点</strong>【原文 §4.5.1】：对每个 $r$，$s_r$ 是唯一一条 <code>output_reg == r</code> 的指令下标，$e_r$ 是最后一次读取 $r$ 的指令下标：</p>
+<p>$$\text{Live}(r) &#x3D; [s_r, e_r], \qquad s_r &#x3D; \text{idx}{I_k : I_k.\text{output_reg} &#x3D; r}, \quad e_r &#x3D; \max \text{idx}{I_k : r \in I_k.\text{input_regs}}$$</p>
+<p>两个寄存器<strong>无干扰</strong>的条件是区间不重叠：$e_a &lt; s_b$ 或 $e_b &lt; s_a$。注意论文实现里回收空闲槽用的是严格不等式 <code>end_t &lt; start</code>（Listing 8 第 16 行），即在同一指令内”最后一次读 $a$、同时首次写 $b$”被视为有干扰，这是一种保守但安全的处理。</p>
+<p><strong>每一项的含义</strong>：区间越长，说明该张量跨越越多条指令存活，越难复用；输入寄存器 $r_0$ 从程序开始存活到最后一次使用，是所有区间中最长的，它独占一个槽。</p>
+<p><strong>缓冲区缩减率</strong>（式 15）【推导，形式由 Table 16 验证】：</p>
+<p>$$\rho_{\text{buf}} &#x3D; \frac{N - M}{N}, \qquad N &#x3D; |\mathcal{R}|, ; M &#x3D; |\mathcal{B}|$$</p>
+<p>论文报告 $M&#x2F;N \approx 0.52$–$0.70$，即 30–48% 的缩减。</p>
+<h3 id="6-3-设备切换最小化（式-16、17）"><a href="#6-3-设备切换最小化（式-16、17）" class="headerlink" title="6.3 设备切换最小化（式 16、17）"></a>6.3 设备切换最小化（式 16、17）</h3><p><strong>目标</strong>【原文 §4.5.3】：在依赖合法的指令排列 $\pi$ 中找使切换次数最小的排列：</p>
+<p>$$\min_{\pi} ; D(\pi(I)), \qquad D(I) &#x3D; \sum_{k&#x3D;0}^{n-2} \mathbb{1}\left[\text{dev}(I_k) \neq \text{dev}(I_{k+1})\right]$$</p>
+<p><strong>求解方法</strong>：贪心列表调度——每步从”所有前驱已调度”的就绪集合中优先取与上一条同设备的指令。<strong>没有最优性证明</strong>；它是启发式。</p>
+<p><strong>成立条件与下界</strong>【推导】：若指令依赖图是一条纯链（每条指令只依赖前一条），则任何拓扑序都是原顺序本身，$D(I)$ 不可改变。调度器能改进的前提是存在<strong>独立的分支</strong>，使得不同设备的指令可以互相换位。此外，$D(I)$ 的下界还受设备序列约束：若某 CPU 指令 $c$ 依赖 NPU 指令 $a$，而另一 NPU 指令 $b$ 又依赖 $c$，则 $a \to c \to b$ 的交替不可避免。</p>
+<h3 id="6-4-代价模型、FGR-与-CEI（式-18、22、23、24）"><a href="#6-4-代价模型、FGR-与-CEI（式-18、22、23、24）" class="headerlink" title="6.4 代价模型、FGR 与 CEI（式 18、22、23、24）"></a>6.4 代价模型、FGR 与 CEI（式 18、22、23、24）</h3><p><strong>代价模型</strong>（式 18）【原文 §4.6 的文字描述】：分数由算子数、权重张量数、线性算子占比、图深度、参数量五项构成，融合开启时乘以”融合奖励”因子；分数越低越适合 NPU。【推演】一个符合该描述的形式是：</p>
+<p>$$C(G; \theta) &#x3D; \left(\alpha, n_{\text{op}} + \beta, n_{\text{weight}} + \gamma, f_{\text{lin}} + \delta, \text{depth} + \epsilon, |\Theta|\right) \cdot g(\theta)$$</p>
+<p>其中权重 $\alpha,\dots,\epsilon$ 论文未给出。从 Table 17 可以看出 $g(\theta)$ 的影响极大：GPT-2 上 $\theta &#x3D; 0$ 时 $C &#x3D; 364.87$，$\theta &#x3D; 1$ 时 $C &#x3D; 8.64$，仅融合 24 个算子就让分数下降 42 倍——这说明代价模型对”融合奖励”的敏感度远高于对算子数的敏感度，是一个结构代理而非时间代理。</p>
+<p><strong>FGR（Fusion Gain Ratio，式 22）</strong>【推导】：论文文字定义为”融合对代价模型估计代价 $C$ 的影响，与布局优化和常量折叠解耦”。Table 12 给出 $\theta &#x3D; 0$ 与 $\theta &#x3D; 1$ 两个分数及 FGR，对六行数据逐一验证：</p>
+<p>$$\text{FGR} &#x3D; \frac{C(G; \theta &#x3D; 0)}{C(G; \theta &#x3D; 1)}$$</p>
+<p>$364.87 &#x2F; 8.64 &#x3D; 42.23$，$718.42 &#x2F; 14.82 &#x3D; 48.48$，$4218.47 &#x2F; 62.14 &#x3D; 67.90$，与表中 42.3、48.5、67.9 一致。因此 FGR 是一个<strong>比值</strong>而不是百分比：FGR 为 42.3 意味着分数降到原来的 $1&#x2F;42$，即下降 97.6%。论文正文”reduce the cost model score by 42–68”的表述容易被误读为百分比。</p>
+<p><strong>CEI（Compilation Efficiency Index，式 23）</strong>【推导】：论文定义为”推理加速比 $S$ 与以秒计的编译时间 $t_c$ 之比”。用 Table 7 与 Table 4 的数据验证 Table 13 的全部 12 个值：</p>
+<p>$$\text{CEI} &#x3D; \frac{S}{t_c}, \qquad S &#x3D; \frac{T_{\text{base}}}{T_{\text{F}}}$$</p>
+<p>GPT-2 对 OpenVINO：$(8.45 &#x2F; 6.82) &#x2F; 1.00 &#x3D; 1.2390$，表中 1.239；对 ONNX Runtime：$(9.13 &#x2F; 6.82) &#x2F; 1.00 &#x3D; 1.3387$，表中 1.339。Llama-3.1-8B 对 OpenVINO：$(91.37 &#x2F; 62.48) &#x2F; 6.72 &#x3D; 1.4624 &#x2F; 6.72 &#x3D; 0.2176$，表中 0.218。式 (24) 即对两个基线分别实例化：$\text{CEI}<em>{\text{OV}}$、$\text{CEI}</em>{\text{ORT}}$。</p>
+<p><strong>对 CEI 含义的修正</strong>【推演】：论文称 CEI 为 1.0 意味着”一秒累计推理即可收回编译成本”，这在量纲上并不严格——$S$ 是无量纲比值，除以秒后得到的不是”收回成本的时间”。更有意义的收支平衡点是：累计节省的推理时间等于编译时间，$n^\ast (T_{\text{base}} - T_{\text{F}}) \ge t_c$，即</p>
+<p>$$n^\ast &#x3D; \left\lceil \frac{t_c}{T_{\text{base}} - T_{\text{F}}} \right\rceil$$</p>
+<h3 id="6-5-一组小规模数值完整计算"><a href="#6-5-一组小规模数值完整计算" class="headerlink" title="6.5 一组小规模数值完整计算"></a>6.5 一组小规模数值完整计算</h3><p><strong>数据</strong>（GPT-2 125M，取自 Table 4、5、7、12、13、16、21）：$N_{\text{before}} &#x3D; 403$，$N_{\text{after}} &#x3D; 333$；$t_c &#x3D; 1{,}000$ ms $&#x3D; 1.00$ s；$T_{\text{F}} &#x3D; 6.82$ ms，$T_{\text{OV}} &#x3D; 8.45$ ms，$T_{\text{ORT}} &#x3D; 9.13$ ms；$C(\theta{&#x3D;}0) &#x3D; 364.87$，$C(\theta{&#x3D;}1) &#x3D; 8.64$；$N &#x3D; 333$ 个虚拟寄存器，$M &#x3D; 218$ 个物理缓冲区；$D_{\text{before}} &#x3D; 86$，$D_{\text{after}} &#x3D; 50$。</p>
+<p><strong>逐步计算</strong>：</p>
+<ol>
+<li>节点缩减率：$(403 - 333) &#x2F; 403 &#x3D; 70 &#x2F; 403 &#x3D; 0.1737 \Rightarrow 17.4%$。</li>
+<li>FGR：$364.87 &#x2F; 8.64 &#x3D; 42.23$。若按”下降百分比”理解，则为 $1 - 8.64 &#x2F; 364.87 &#x3D; 97.6%$。</li>
+<li>加速比：$S_{\text{OV}} &#x3D; 8.45 &#x2F; 6.82 &#x3D; 1.2390$；$S_{\text{ORT}} &#x3D; 9.13 &#x2F; 6.82 &#x3D; 1.3387$。</li>
+<li>CEI：$1.2390 &#x2F; 1.00 &#x3D; 1.239$；$1.3387 &#x2F; 1.00 &#x3D; 1.339$。</li>
+<li>收支平衡推理次数：$n^\ast_{\text{OV}} &#x3D; 1000,\text{ms} &#x2F; (8.45 - 6.82),\text{ms} &#x3D; 1000 &#x2F; 1.63 \approx 613$ 次；$n^\ast_{\text{ORT}} &#x3D; 1000 &#x2F; 2.31 \approx 433$ 次。</li>
+<li>缓冲区缩减率：$(333 - 218) &#x2F; 333 &#x3D; 115 &#x2F; 333 &#x3D; 0.3453 \Rightarrow 34.5%$；$M &#x2F; N &#x3D; 0.655$。</li>
+<li>设备切换缩减率：$(86 - 50) &#x2F; 86 &#x3D; 36 &#x2F; 86 &#x3D; 0.4186 \Rightarrow 41.9%$。</li>
+<li>每个 attention 块平均消除节点数：$59 &#x2F; 12 \approx 4.9$ 个，与”五节点链（transpose、matmul、scale、softmax、matmul）替换为一个节点”相符【推演】；算子融合 $12 &#x2F; 12 &#x3D; 1$ 个&#x2F;层，对应每层 FFN 的 <code>linear + gelu</code>。</li>
+</ol>
+<p><strong>对 Llama-3.1-8B 重复第 2、4、6、7 步</strong>：FGR $&#x3D; 4218.47 &#x2F; 62.14 &#x3D; 67.9$；$\text{CEI}<em>{\text{OV}} &#x3D; (91.37 &#x2F; 62.48) &#x2F; 6.72 &#x3D; 0.218$；$\rho</em>{\text{buf}} &#x3D; (896 - 468) &#x2F; 896 &#x3D; 47.8%$；$\rho_D &#x3D; (264 - 93) &#x2F; 264 &#x3D; 64.8%$。四项均与论文表格一致。</p>
+<p><strong>边界情况</strong>【推导】：若 $C(\theta{&#x3D;}1) \to 0$，FGR $\to \infty$，应改为报告绝对差或对数比值；若 FORGE-UGC 比基线慢，$S &lt; 1$，CEI 仍为正数，指标无法直接反映”变慢”，应同时报告 $S - 1$；CEI 随 $t_c$ 增大单调下降，因此大模型 CEI 天然更低（Table 13 从 1.339 降到 0.233），这并不说明大模型收益小，只说明编译时间增长快于加速比增长。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：FGR 是代价分数的比值而非加速比；CEI 的量纲是"加速比/秒"，其"一秒回本"的解释需要换成收支平衡次数 $n^\ast$ 才有意义。两者都是编译期诊断量，不能替代 Table 7 的实测延迟。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程与模块拆解"><a href="#7-1-整体流程与模块拆解" class="headerlink" title="7.1 整体流程与模块拆解"></a>7.1 整体流程与模块拆解</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs text">输入: model f_θ, example_input x_ex, 配置 (θ, layout, precision, max_rounds)<br>Phase 1  trace_to_fx(model, x)            → ExportedProgram; fx_nodes_before = |V|<br>         wrap_exported_for_npu(...)       → tied_map（按张量身份匹配）<br>Phase 2  for round in 1..max_rounds(默认 2):<br>             for p in [DCE, CSE, ConstFold, AttnFusion, OpFusion, Layout]:<br>                 changed = p.run(gm); 记录 t_p, Δnodes; 若整轮无变化则停止<br>         gm.recompile()                   → fx_nodes_after, fx_fused_ops, fx_attention_fused<br>Phase 3  for node in topo_order(gm.graph):<br>             is_npu = 名称含 _npu_linear_/_npu_fused_/_npu_mm_/_npu_addmm_<br>             opcode = npu.module | cpu.module; 分配 vreg_out; 冻结 args 为 _RegRef<br>         → 指令流 I, 常量表<br>Phase 4  (a) liveness: 对每个 r 计算 [s_r, e_r] 与 dead_after<br>         (b) BufferAllocator.allocate(lifetimes, pinned): 排序→扫描→复用  → reg_to_buf, M<br>         (c) 调度: 就绪集合中优先同设备                      → π(I), D(π(I))<br>         (d) CompiledNPUExecutor(ops, constants, dead_map, input_reg, output_reg)<br>输出: execute(input_ids) → numpy<br></code></pre></td></tr></table></figure>
+
+<p>各模块的输入输出、中间状态与开销：</p>
+<table>
+<thead>
+<tr>
+<th>模块</th>
+<th>输入</th>
+<th>输出</th>
+<th>中间状态</th>
+<th>开销（GPT-2，Table 10）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Phase 1 捕获</td>
+<td><code>nn.Module</code>、示例输入</td>
+<td><code>ExportedProgram</code></td>
+<td>追踪栈、提升的参数</td>
+<td>773.5 ms（Figure 3）</td>
+</tr>
+<tr>
+<td>DCE</td>
+<td>FX 图</td>
+<td>删除不可达节点</td>
+<td>反向 BFS 的 <code>live</code> 集合</td>
+<td>7 ms</td>
+</tr>
+<tr>
+<td>CSE</td>
+<td>FX 图</td>
+<td>合并相同三元组</td>
+<td><code>canonical</code> 字典</td>
+<td>9 ms</td>
+</tr>
+<tr>
+<td>常量折叠</td>
+<td>FX 图</td>
+<td>标量恒等运算替换为字面量</td>
+<td>参数扫描</td>
+<td>11 ms</td>
+</tr>
+<tr>
+<td>attention 融合</td>
+<td>FX 图</td>
+<td>替换链为 SDPA 模块</td>
+<td><code>chain</code> 字典、转置解包</td>
+<td>38 ms，−59 节点</td>
+</tr>
+<tr>
+<td>算子融合</td>
+<td>FX 图</td>
+<td>Linear+激活合并</td>
+<td>NNFactory 缓存</td>
+<td>72 ms，−12 节点</td>
+</tr>
+<tr>
+<td>布局优化</td>
+<td>FX 图</td>
+<td>插入&#x2F;合并 <code>contiguous</code></td>
+<td><code>NPU_PREFERRED_LAYOUTS</code> 表</td>
+<td>25 ms，+1 节点</td>
+</tr>
+<tr>
+<td>Phase 3 Lowering</td>
+<td>优化后 FX 图</td>
+<td>NPUIR 指令流、常量表</td>
+<td>拓扑序、<code>_RegRef</code></td>
+<td>共 8 ms（含 Phase 4）</td>
+</tr>
+<tr>
+<td>liveness</td>
+<td>指令流</td>
+<td>区间表、<code>dead_after</code></td>
+<td>读写索引</td>
+<td>微秒级</td>
+</tr>
+<tr>
+<td>线性扫描</td>
+<td>区间表</td>
+<td><code>reg_to_buf</code>、$M$</td>
+<td><code>active</code>、<code>free_pool</code></td>
+<td>$O(N)$</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>指令流 + 依赖</td>
+<td>重排指令流</td>
+<td>就绪集合</td>
+<td>$O(n \cdot \deg)$</td>
+</tr>
+<tr>
+<td>执行</td>
+<td><code>input_ids</code></td>
+<td>numpy 输出</td>
+<td><code>regs</code> 字典</td>
+<td>无图遍历、无属性查找</td>
+</tr>
+</tbody></table>
+<h3 id="7-2-最小非平凡例子：一个简化-Transformer-块片段的手推"><a href="#7-2-最小非平凡例子：一个简化-Transformer-块片段的手推" class="headerlink" title="7.2 最小非平凡例子：一个简化 Transformer 块片段的手推"></a>7.2 最小非平凡例子：一个简化 Transformer 块片段的手推</h3><p>【推演】以下例子为本文自造，用来完整走一遍四个阶段。它包含 6 类逻辑算子——LayerNorm、Linear（Q&#x2F;K&#x2F;V 三投影与后续投影）、Attention、Add（残差）、Linear、GELU——并故意加入三类可优化节点：一个死节点、两个重复的 LayerNorm、一个标量恒等乘法。设隐藏维度 768、单头，序列长度 128。</p>
+<p><strong>Phase 1：<code>torch.export</code> 捕获得到的 FX 图</strong>（19 个 <code>call</code> 节点，权重 <code>W*</code>、<code>b*</code>、<code>w_ln</code>、<code>b_ln</code> 为常量表中的 placeholder，不计入节点数）</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><code class="hljs text">n0  x      = placeholder                                   (输入)<br>n1  xn1    = aten.layer_norm(x, (768,), w_ln, b_ln, 1e-5)  # LayerNorm 第 1 次<br>n2  q      = aten.linear(xn1, Wq, bq)<br>n3  xn2    = aten.layer_norm(x, (768,), w_ln, b_ln, 1e-5)  # 重复：CSE 目标<br>n4  k      = aten.linear(xn2, Wk, bk)<br>n5  xn3    = aten.layer_norm(x, (768,), w_ln, b_ln, 1e-5)  # 重复：CSE 目标<br>n6  v      = aten.linear(xn3, Wv, bv)<br>n7  k_t    = aten.transpose(k, -2, -1)<br>n8  qk     = aten.matmul(q, k_t)<br>n9  scale  = aten.mul(0.0883883, 1.0)                      # 标量 ×1：常量折叠目标<br>n10 scores = aten.mul(qk, scale)<br>n11 probs  = aten.softmax(scores, dim=-1)<br>n12 attn   = aten.matmul(probs, v)<br>n13 proj   = aten.linear(attn, Wo, bo)<br>n14 res    = aten.add(x, proj)<br>n15 h1     = aten.linear(res, W1, b1)<br>n16 act    = aten.gelu(h1)<br>n17 h2     = aten.linear(act, W2, b2)<br>n18 out    = aten.add(res, h2)<br>n19 dbg    = aten.mul(x, 2.0)                              # 调试残留：DCE 目标<br></code></pre></td></tr></table></figure>
+
+<p><strong>Phase 2：六个 pass 逐个执行</strong></p>
+<table>
+<thead>
+<tr>
+<th>Pass</th>
+<th>规则（论文出处）</th>
+<th>命中节点</th>
+<th>动作</th>
+<th>节点数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. DCE（§4.3.1）</td>
+<td>从 <code>output</code> 反向可达性遍历</td>
+<td>n19</td>
+<td>不可达，删除</td>
+<td>19 → 18</td>
+</tr>
+<tr>
+<td>2. CSE（§4.3.2）</td>
+<td><code>(target, args, kwargs)</code> 三元组哈希</td>
+<td>n3、n5（与 n1 相同）</td>
+<td>n4 的参数 xn2→xn1，n6 的参数 xn3→xn1；删除 n3、n5</td>
+<td>18 → 16</td>
+</tr>
+<tr>
+<td>3. 常量折叠（§4.3.3）</td>
+<td>操作数全为 Python 标量</td>
+<td>n9</td>
+<td>折叠为字面量 0.0883883；n10 变为 <code>mul(qk, 0.0883883)</code>；删除 n9</td>
+<td>16 → 15</td>
+</tr>
+<tr>
+<td>4. attention 融合（§4.3.4）</td>
+<td>从 matmul 向后匹配 [scale]→softmax→matmul，单消费者</td>
+<td>n8 → n10 → n11 → n12，并解包 n7</td>
+<td>替换 n7、n8、n10、n11、n12 为 <code>npu_fused_sdpa(q, k, v)</code></td>
+<td>15 → 11</td>
+</tr>
+<tr>
+<td>5. 算子融合（§4.3.5）</td>
+<td><code>linear + relu/gelu/silu</code>、<code>mm + add</code></td>
+<td>n15、n16</td>
+<td>替换为 <code>npu_fused_linear_gelu(res, W1, b1)</code>；n18 是 <code>add(res, linear 输出)</code>，不是裸 <code>mm + add</code>，不匹配</td>
+<td>11 → 10</td>
+</tr>
+<tr>
+<td>6. 布局优化（§4.3.6）</td>
+<td>NPU 入口非连续则插 <code>contiguous</code>；合并连续两次 <code>contiguous</code></td>
+<td>无</td>
+<td>所有 NPU 输入都是 NPU 线性层输出或连续输入，不插入</td>
+<td>10 → 10</td>
+</tr>
+</tbody></table>
+<p>第二轮 fixpoint：DCE 无不可达节点（n2 的 <code>q</code> 仍被 SDPA 使用，n4 的 <code>k</code> 被解包后仍作为 SDPA 输入），CSE 无重复，折叠无标量链，融合模式已全部替换，布局稳定——整轮无变化，停止。最终 10 个节点，缩减 $9&#x2F;19 &#x3D; 47.4%$；明显高于 GPT-2 的 17.4%，因为这个片段刻意做成了融合密集的结构。</p>
+<p>两个值得注意的细节：（a）<code>n7 k_t</code> 本身是 CPU 操作，被 attention 融合的转置解包吸收，这也是融合减少设备切换的一个来源；（b）论文 Table 10 中还有一个名为 “Device Constant” 的步骤（21 ms，+1 节点），它不在六个命名 pass 之列，论文未在正文描述其规则。</p>
+<p><strong>Phase 3：Lowering 到带虚拟寄存器的 NPUIR</strong></p>
+<p>设备路由规则（§4.4）：<code>call_module</code> 名称含 <code>_npu_linear_</code>、<code>_npu_fused_</code>、<code>_npu_mm_</code>、<code>_npu_addmm_</code> 的走 NPU，其余走 CPU。【推演】线性层与 matmul 需要先被改写为这些命名模块才能进入 NPU，论文未单独描述该改写步骤；LayerNorm、Add、Transpose、Softmax 按”其余走 CPU”处理。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs text">I0: cpu.aten.layer_norm            r1  = layer_norm(r0)             dev=CPU   dead_after: &#123;&#125;<br>I1: npu.module _npu_linear_q       r2  = linear(r1, Wq, bq)         dev=NPU   dead_after: &#123;&#125;<br>I2: npu.module _npu_linear_k       r3  = linear(r1, Wk, bk)         dev=NPU   dead_after: &#123;&#125;<br>I3: npu.module _npu_linear_v       r4  = linear(r1, Wv, bv)         dev=NPU   dead_after: &#123;r1&#125;<br>I4: npu.module _npu_fused_sdpa     r5  = sdpa(r2, r3, r4)           dev=NPU   dead_after: &#123;r2, r3, r4&#125;<br>I5: npu.module _npu_linear_o       r6  = linear(r5, Wo, bo)         dev=NPU   dead_after: &#123;r5&#125;<br>I6: cpu.aten.add                   r7  = add(r0, r6)                dev=CPU   dead_after: &#123;r6&#125;<br>I7: npu.module _npu_fused_linear_gelu r8 = linear_gelu(r7, W1, b1)  dev=NPU   dead_after: &#123;&#125;<br>I8: npu.module _npu_linear_2       r9  = linear(r8, W2, b2)         dev=NPU   dead_after: &#123;r8&#125;<br>I9: cpu.aten.add                   r10 = add(r7, r9)                dev=CPU   dead_after: &#123;r0, r7, r9&#125;  → output_reg = r10<br></code></pre></td></tr></table></figure>
+
+<p>参数冻结：每条指令的 <code>frozen_args</code> 中，张量引用被替换为 <code>_RegRef(r)</code>；<code>execute(regs)</code> 时逐个解析（Listing 7）。<code>r0</code> 是程序输入寄存器，<code>r10</code> 是输出寄存器。</p>
+<p><strong>Phase 4a：liveness 区间</strong>（指令下标 0–9）</p>
+<table>
+<thead>
+<tr>
+<th>寄存器</th>
+<th>写入</th>
+<th>读取</th>
+<th>区间 $[s, e]$</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>r0</td>
+<td>输入</td>
+<td>I0, I6, I9</td>
+<td>[0, 9]</td>
+<td>残差流，贯穿全程</td>
+</tr>
+<tr>
+<td>r1</td>
+<td>I0</td>
+<td>I1, I2, I3</td>
+<td>[0, 3]</td>
+<td>LayerNorm 输出</td>
+</tr>
+<tr>
+<td>r2</td>
+<td>I1</td>
+<td>I4</td>
+<td>[1, 4]</td>
+<td>q</td>
+</tr>
+<tr>
+<td>r3</td>
+<td>I2</td>
+<td>I4</td>
+<td>[2, 4]</td>
+<td>k</td>
+</tr>
+<tr>
+<td>r4</td>
+<td>I3</td>
+<td>I4</td>
+<td>[3, 4]</td>
+<td>v</td>
+</tr>
+<tr>
+<td>r5</td>
+<td>I4</td>
+<td>I5</td>
+<td>[4, 5]</td>
+<td>attention 输出</td>
+</tr>
+<tr>
+<td>r6</td>
+<td>I5</td>
+<td>I6</td>
+<td>[5, 6]</td>
+<td>proj 输出</td>
+</tr>
+<tr>
+<td>r7</td>
+<td>I6</td>
+<td>I7, I9</td>
+<td>[6, 9]</td>
+<td>残差和</td>
+</tr>
+<tr>
+<td>r8</td>
+<td>I7</td>
+<td>I8</td>
+<td>[7, 8]</td>
+<td>GELU 输出</td>
+</tr>
+<tr>
+<td>r9</td>
+<td>I8</td>
+<td>I9</td>
+<td>[8, 9]</td>
+<td>FFN 输出</td>
+</tr>
+<tr>
+<td>r10</td>
+<td>I9</td>
+<td>输出</td>
+<td>[9, 9]</td>
+<td>结果</td>
+</tr>
+</tbody></table>
+<p><strong>Phase 4b：线性扫描分配</strong>（按 Algorithm 2 &#x2F; Listing 8，严格不等式 <code>end &lt; start</code> 才回收）</p>
+<table>
+<thead>
+<tr>
+<th>步</th>
+<th>区间</th>
+<th>回收（$e &lt; s$）</th>
+<th>空闲池</th>
+<th>分配</th>
+<th>活跃列表（end, buf）</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>r0 [0, 9]</td>
+<td>无</td>
+<td>空</td>
+<td>新建 B0</td>
+<td>(9,B0)</td>
+<td>r0 → B0</td>
+</tr>
+<tr>
+<td>2</td>
+<td>r1 [0, 3]</td>
+<td>无</td>
+<td>空</td>
+<td>新建 B1</td>
+<td>(9,B0),(3,B1)</td>
+<td>r1 → B1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>r2 [1, 4]</td>
+<td>无</td>
+<td>空</td>
+<td>新建 B2</td>
+<td>(9,B0),(3,B1),(4,B2)</td>
+<td>r2 → B2</td>
+</tr>
+<tr>
+<td>4</td>
+<td>r3 [2, 4]</td>
+<td>无</td>
+<td>空</td>
+<td>新建 B3</td>
+<td>…,(4,B3)</td>
+<td>r3 → B3</td>
+</tr>
+<tr>
+<td>5</td>
+<td>r4 [3, 4]</td>
+<td>无（3&lt;3 为假）</td>
+<td>空</td>
+<td>新建 B4</td>
+<td>…,(4,B4)</td>
+<td>r4 → B4</td>
+</tr>
+<tr>
+<td>6</td>
+<td>r5 [4, 5]</td>
+<td>B1（3&lt;4）</td>
+<td>[B1]</td>
+<td>复用 B1</td>
+<td>(9,B0),(4,B2),(4,B3),(4,B4),(5,B1)</td>
+<td>r5 → B1</td>
+</tr>
+<tr>
+<td>7</td>
+<td>r6 [5, 6]</td>
+<td>B2、B3、B4（4&lt;5）</td>
+<td>[B2,B3,B4]</td>
+<td>复用 B2</td>
+<td>(9,B0),(5,B1),(6,B2)</td>
+<td>r6 → B2</td>
+</tr>
+<tr>
+<td>8</td>
+<td>r7 [6, 9]</td>
+<td>B1（5&lt;6）</td>
+<td>[B3,B4,B1]</td>
+<td>复用 B3</td>
+<td>(9,B0),(6,B2),(9,B3)</td>
+<td>r7 → B3</td>
+</tr>
+<tr>
+<td>9</td>
+<td>r8 [7, 8]</td>
+<td>B2（6&lt;7）</td>
+<td>[B4,B1,B2]</td>
+<td>复用 B4</td>
+<td>(9,B0),(9,B3),(8,B4)</td>
+<td>r8 → B4</td>
+</tr>
+<tr>
+<td>10</td>
+<td>r9 [8, 9]</td>
+<td>无（(8,B4) 的 8&lt;8 为假）</td>
+<td>[B1,B2]</td>
+<td>复用 B1</td>
+<td>(9,B0),(9,B3),(8,B4),(9,B1)</td>
+<td>r9 → B1</td>
+</tr>
+<tr>
+<td>11</td>
+<td>r10 [9, 9]</td>
+<td>B4（8&lt;9）</td>
+<td>[B2,B4]</td>
+<td>复用 B2</td>
+<td>(9,B0),(9,B3),(9,B1),(9,B2)</td>
+<td>r10 → B2</td>
+</tr>
+</tbody></table>
+<p>（说明：空闲池的顺序是”先回收的在前”，<code>pop(0)</code> 取队首；第 10 步的 B1 来自第 8 步回收 r1&#x2F;LayerNorm 输出后剩下的槽。）</p>
+<p><strong>结果</strong>：11 个虚拟寄存器映射到 5 个物理缓冲区，$\rho_{\text{buf}} &#x3D; 6&#x2F;11 &#x3D; 54.5%$。各缓冲区的生命周期：</p>
+<table>
+<thead>
+<tr>
+<th>物理缓冲区</th>
+<th>先后承载的寄存器与区间</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>B0</td>
+<td>r0 [0, 9]</td>
+<td>残差流独占，全程存活</td>
+</tr>
+<tr>
+<td>B1</td>
+<td>r1 [0, 3] → r5 [4, 5] → r9 [8, 9]</td>
+<td>LayerNorm 输出 → attention 输出 → FFN 输出</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>r2 [1, 4] → r6 [5, 6] → r10 [9, 9]</td>
+<td>q → proj → 最终输出</td>
+</tr>
+<tr>
+<td>B3</td>
+<td>r3 [2, 4] → r7 [6, 9]</td>
+<td>k → 残差和</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>r4 [3, 4] → r8 [7, 8]</td>
+<td>v → GELU 输出</td>
+</tr>
+</tbody></table>
+<p><strong>下界核对</strong>【推导】：I4 执行瞬间存活的寄存器是 r0、r2、r3、r4，加上刚写入的 r5，共 5 个，因此任何分配都至少需要 5 个缓冲区；线性扫描恰好达到 5 个，本例最优。注意 B1 先后承载的张量尺寸差异很大（768 维 LayerNorm 输出、attention 输出、3072 维 FFN 输出），在按字节管理的片上内存中，这种”只看个数不看大小”的复用并不直接可用（§12 进一步讨论）。</p>
+<p><strong>Phase 4c：设备亲和调度</strong></p>
+<p>自然顺序的设备序列为 <code>C N N N N N C N N C</code>，切换 4 次（I0→I1、I5→I6、I6→I7、I8→I9）。依赖关系上，I1–I3 依赖 I0，I4 依赖 I1–I3，I5 依赖 I4，I6 依赖 I0 与 I5，I7 依赖 I6，I8 依赖 I7，I9 依赖 I7 与 I8——除 I1–I3 可互换外是一条链。因此 4 次切换是下界，调度器无法再改进。【推导】对比融合前（Phase 2 第 3 步之后）的 15 节点图：设备序列 <code>C N N N C N C C N N C N C N C</code>，切换 10 次。也就是说，本例中切换次数从 10 降到 4 靠的是融合（吸收 transpose、scale、softmax），而不是调度；调度只有在存在独立分支时才有用。若模型还在 I1 与 I2 之间自然顺序下放了一个独立的 CPU 操作（例如 RoPE 的 <code>aten.arange</code> 位置计算），序列变成 <code>C N C N N N C N N C</code>，切换 6 次；贪心调度会把这个 CPU 操作推迟到 NPU 段之后，恢复到 4 次——这才是 Table 21 中调度器发挥作用的典型场景。</p>
+<p><strong>Phase 4d：执行</strong>（Listing 9）：<code>regs = dict(constants)</code>；<code>regs[r0] = to_tensor(input_ids)</code>；按序执行 I0–I9，每条指令结束后按 <code>dead_after</code> 弹出寄存器；返回 <code>regs[r10]</code>。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：手推展示了三件事——（1）六个 pass 各自命中哪类节点，attention 融合一次吸收五个节点；（2）线性扫描在同一指令"读旧写新"时因严格不等式不复用，是保守但正确的；（3）设备切换的减少主要来自融合，调度器只在有独立分支时才能进一步压缩。</div>
+
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><blockquote>
+<p>论文没有公开代码仓库，本节所有函数名、类名与行号均来自论文正文 Listing 1–9；未读取任何官方源码。标注【建议】的内容是本文给出的实现建议，不是论文内容。</p>
+</blockquote>
+<h3 id="8-1-九维工程分析"><a href="#8-1-九维工程分析" class="headerlink" title="8.1 九维工程分析"></a>8.1 九维工程分析</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文实现（出处）</th>
+<th>评注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>数据布局</strong></td>
+<td>Intel AI Boost NPU 在连续或 channels-last（NHWC）张量上效率最高；<code>FXLayoutOptimizationPass</code> 查静态表 <code>NPU_PREFERRED_LAYOUTS</code>，在检测到非连续张量处插入显式 <code>.contiguous()</code> 或 <code>.contiguous(memory_format=torch.channels_last)</code>（式 12，§4.3.6）；只在”嵌入层之后、第一个 NPU 算子之前”等最少位置插入；合并连续两次 <code>contiguous()</code></td>
+<td>面向 Transformer 时布局问题主要是 transpose&#x2F;permute 留下的非连续；Table 14 显示去掉布局优化反而使代价分数从 8.64 降到 8.62——代价模型看不见布局收益，只看见多了一个节点</td>
+</tr>
+<tr>
+<td><strong>循环结构</strong></td>
+<td>没有 tile 级循环；计算全部交给 NNFactory 已编译的 matmul&#x2F;激活内核</td>
+<td>本文不涉及循环分块、行级 Tile；对 CNN&#x2F;AIISP 场景需要补充（§12）</td>
+</tr>
+<tr>
+<td><strong>内存层次</strong></td>
+<td>两级：主机共享 LPDDR5（72.7 GB）与 NPU 内部缓冲；权重进入常量表，中间张量进入 <code>regs</code> 字典</td>
+<td>物理缓冲区是逻辑槽位，不是字节地址；没有片上 SRAM 容量约束建模</td>
+</tr>
+<tr>
+<td><strong>数据搬运</strong></td>
+<td>每次 CPU↔NPU 切换视为一次搬运，论文估计 0.3–0.8 ms&#x2F;次（§4.5.3）</td>
+<td>这个常数与实测延迟不自洽（§10.3）；片上集成 NPU 的切换代价更接近驱动提交的几十微秒量级【假设】</td>
+</tr>
+<tr>
+<td><strong>数据复用</strong></td>
+<td>线性扫描缓冲区复用，30–48% 缩减（Table 16）；tied weights 共享同一物理缓冲区（§4.2.1）</td>
+<td>复用基于区间重叠，不考虑尺寸；对带宽型复用（同一数据被多个算子读取）没有专门处理</td>
+</tr>
+<tr>
+<td><strong>调度</strong></td>
+<td>依赖图上的贪心设备亲和拓扑排序（§4.5.3）；执行顺序编译期固定</td>
+<td>无最优性证明；对链式依赖无效</td>
+</tr>
+<tr>
+<td><strong>并行</strong></td>
+<td>无显式并行；NNFactory 图内部并行由库处理</td>
+<td>多 stream、DMA 与计算重叠均未涉及</td>
+</tr>
+<tr>
+<td><strong>编译实现</strong></td>
+<td>Python 原生 FX pass，<code>FXPassBase.run(gm) -&gt; bool</code>，fixpoint 2 轮；<code>NPUIROp</code> 用 <code>__slots__</code> 存 10 个字段；autotuner 网格搜索，代价模型评估，不跑硬件，每模型 &lt; 200 ms（§4.7）</td>
+<td>捕获占编译时间 78.4%，FORGE-UGC 自身仅 216 ms（Figure 3）；pass 复杂度与层数线性相关而与参数量无关（Table 11：Granite-350M 与 Qwen2-0.5B 同为 24 层，耗时 382&#x2F;396 ms）</td>
+</tr>
+<tr>
+<td><strong>正确性</strong></td>
+<td>图 pass 在 fp16 下语义保持（Table 6 的 PPL 前后一致）；8B 模型的 int8 权重量化在 NNFactory 分发层引入小误差；CSE 只合并 <code>(target, args, kwargs)</code> 完全相同的节点；attention 融合要求单消费者</td>
+<td>风险点：按名称子串路由设备（<code>&#39;_npu_linear_&#39; in str(node.target)</code>）很脆弱；<code>suppress_errors=True</code> 会掩盖追踪期警告</td>
+</tr>
+</tbody></table>
+<h3 id="8-2-关键数据结构与调用链（论文-Listing-1–9）"><a href="#8-2-关键数据结构与调用链（论文-Listing-1–9）" class="headerlink" title="8.2 关键数据结构与调用链（论文 Listing 1–9）"></a>8.2 关键数据结构与调用链（论文 Listing 1–9）</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs text">调用链<br>compile(model, x)<br> ├─ trace_to_fx(model, x)                      Listing 1   → (graph_module, ExportedProgram)<br> ├─ wrap_exported_for_npu(...)                 Listing 2   → tied_map（张量身份匹配）<br> ├─ run_fx_passes(gm, passes, rounds=2)        式 (3)<br> │    ├─ FXDCEPass.run(gm)                     Listing 3   反向 BFS → erase_node<br> │    ├─ FXCSEPass.run(gm) + _fx_node_key      Listing 4   hash-consing → replace_all_uses_with<br> │    ├─ FXConstantFoldingPass.run(gm)         式 (7)      标量恒等折叠<br> │    ├─ FXAttentionFusionPass._match_attention_pattern / _unwrap_transpose   Listing 5<br> │    ├─ FXOperatorFusionPass → _run_npu_fused_op(x, w, b, act, op_id)         Listing 6   NNFactory 构图、compile、缓存<br> │    └─ FXLayoutOptimizationPass.run(gm)      式 (12)<br> ├─ NPUIRLowering._lower_node(node)            Listing 7   → NPUIROp(op_id, opcode, output_reg, input_regs, device, op_type, target, frozen_args, frozen_kwargs, _name)<br> ├─ LivenessAnalyzer → lifetimes, dead_after   式 (14)<br> ├─ BufferAllocator.allocate(lifetimes, pinned) Listing 8 / Algorithm 2 → (reg_to_buf, next_buf)<br> ├─ InstructionScheduler → π(I)               式 (16)(17)<br> └─ CompiledNPUExecutor(ops, constants, dead_map, input_reg, output_reg)   Listing 9<br>      execute(input_ids): regs = dict(constants); regs[input_reg] = ...; for op in ops: result = op.execute(regs); regs[op.output_reg] = result; pop dead; return regs[output_reg]<br></code></pre></td></tr></table></figure>
+
+<h3 id="8-3-教学级参考实现（Python，【建议】）"><a href="#8-3-教学级参考实现（Python，【建议】）" class="headerlink" title="8.3 教学级参考实现（Python，【建议】）"></a>8.3 教学级参考实现（Python，【建议】）</h3><p>以下实现严格对照 Listing 8 与式 (14)，可直接用 §7.2 的例子验证结果（11 → 5）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">liveness</span>(<span class="hljs-params">ops</span>):<br>    <span class="hljs-string">&quot;&quot;&quot;ops: list of dict(output_reg, input_regs). 返回 &#123;reg: (start, end)&#125; 与 dead_after.&quot;&quot;&quot;</span><br>    life, dead_after = &#123;&#125;, &#123;&#125;<br>    <span class="hljs-keyword">for</span> idx, op <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(ops):<br>        r_out = op[<span class="hljs-string">&quot;output_reg&quot;</span>]<br>        <span class="hljs-keyword">if</span> r_out &gt;= <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> r_out <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> life:<br>            life[r_out] = [idx, idx]            <span class="hljs-comment"># 首次写</span><br>        <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> op[<span class="hljs-string">&quot;input_regs&quot;</span>]:<br>            <span class="hljs-keyword">if</span> r <span class="hljs-keyword">in</span> life:<br>                life[r][<span class="hljs-number">1</span>] = idx                <span class="hljs-comment"># 最后一次读</span><br>                dead_after.setdefault(idx, []).append(r)<br>    <span class="hljs-keyword">return</span> &#123;r: <span class="hljs-built_in">tuple</span>(v) <span class="hljs-keyword">for</span> r, v <span class="hljs-keyword">in</span> life.items()&#125;, dead_after<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">linear_scan_allocate</span>(<span class="hljs-params">lifetimes, pinned=<span class="hljs-built_in">frozenset</span>(<span class="hljs-params"></span>)</span>):<br>    <span class="hljs-string">&quot;&quot;&quot;lifetimes: &#123;reg: (start, end)&#125;. 严格按 Listing 8：end &lt; start 才回收。&quot;&quot;&quot;</span><br>    order = <span class="hljs-built_in">sorted</span>(lifetimes, key=<span class="hljs-keyword">lambda</span> r: lifetimes[r][<span class="hljs-number">0</span>])<br>    reg_to_buf, free_bufs, active = &#123;&#125;, [], []<br>    next_buf = <span class="hljs-number">0</span><br>    <span class="hljs-keyword">for</span> reg <span class="hljs-keyword">in</span> order:<br>        start, end = lifetimes[reg]<br>        alive, freed = [], []<br>        <span class="hljs-keyword">for</span> end_t, buf <span class="hljs-keyword">in</span> active:<br>            (freed <span class="hljs-keyword">if</span> end_t &lt; start <span class="hljs-keyword">else</span> alive).append((end_t, buf))<br>        active = alive<br>        free_bufs.extend(b <span class="hljs-keyword">for</span> _, b <span class="hljs-keyword">in</span> freed)<br>        <span class="hljs-keyword">if</span> reg <span class="hljs-keyword">in</span> pinned <span class="hljs-keyword">or</span> <span class="hljs-keyword">not</span> free_bufs:<br>            buf = next_buf; next_buf += <span class="hljs-number">1</span><br>        <span class="hljs-keyword">else</span>:<br>            buf = free_bufs.pop(<span class="hljs-number">0</span>)<br>        reg_to_buf[reg] = buf<br>        active.append((end, buf))<br>    <span class="hljs-keyword">return</span> reg_to_buf, next_buf<br></code></pre></td></tr></table></figure>
+
+<p>生产级实现与教学实现的差别：【建议】生产级需要（1）尺寸感知——按字节大小分桶后在桶内线性扫描，或采用 first-fit 的尺寸感知变体；（2）<code>pinned</code> 集合用于权重与输入等全程存活者；（3）对多输出指令（如 <code>split</code>）的支持——论文的 <code>NPUIROp</code> 只有一个 <code>output_reg</code>；（4）把 <code>dead_after</code> 的释放从 Python 字典操作换成真正的内存池释放，否则”缓冲区”只是引用计数。</p>
+<h3 id="8-4-如何阅读与复现"><a href="#8-4-如何阅读与复现" class="headerlink" title="8.4 如何阅读与复现"></a>8.4 如何阅读与复现</h3><p>【建议】复现顺序：（1）先只做 Phase 1，用 <code>torch.export.export(model, (x,))</code> 导出一个 GPT-2 块，打印 FX 图，确认 attention 链的形状；（2）实现 DCE、CSE、常量折叠并统计节点变化，与 Table 10 的”0 个”对照——小模型上这三个 pass 本就几乎无命中；（3）实现 <code>_match_attention_pattern</code>，用 <code>node.users</code> 检查单消费者；（4）安装 <code>intel-npu-acceleration-library</code>，用 <code>NNFactory</code> 复现 Listing 6 的 <code>matmul + eltwise_add + gelu</code>；（5）最后做 liveness、线性扫描与调度，用 §7.2 的表逐行核对。论文未给出复现脚本，Table 25 的原始数据只能用于对照量级。</p>
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-理想模型与成立条件"><a href="#9-1-理想模型与成立条件" class="headerlink" title="9.1 理想模型与成立条件"></a>9.1 理想模型与成立条件</h3><p>沿用指南的两个基本式：</p>
+<p>$$T_{\text{compute}} &#x3D; \frac{F}{P_{\text{effective}}}, \qquad T_{\text{memory}} &#x3D; \frac{Q}{BW_{\text{effective}}}$$</p>
+<p>$F$ 是一次前向的浮点运算数，$P_{\text{effective}}$ 是 NPU 的有效算力；$Q$ 是必须从 DDR 读取或写入的字节数，$BW_{\text{effective}}$ 是有效带宽。完全串行时 $T \approx T_{\text{compute}} + T_{\text{memory}}$；理想充分重叠时 $T \approx \max(\cdot)$。真实执行还要加上每次分发的驱动提交与同步、依赖等待、共享带宽争用。这两个式子给出的是<strong>下界</strong>，不能当作实测延迟。</p>
+<h3 id="9-2-用-Roofline-核对论文延迟量级【推演】"><a href="#9-2-用-Roofline-核对论文延迟量级【推演】" class="headerlink" title="9.2 用 Roofline 核对论文延迟量级【推演】"></a>9.2 用 Roofline 核对论文延迟量级【推演】</h3><p><strong>假设</strong>（论文未给出这些细节，全部为本文设定）：Table 7 的延迟对应一次 128 token 的完整前向（论文描述为”从输入张量到输出 logits”）；$F \approx 2 \cdot N_{\text{param}} \cdot T$；Intel AI Boost NPU 标称 11 TOPS INT8，fp16 吞吐按不超过一半（5.5 TFLOPS）估计；共享 LPDDR5 有效带宽取 60 GB&#x2F;s；权重每次前向读一遍（fp16 2 字节&#x2F;参数，8B 模型为 int8 1 字节&#x2F;参数）；中间激活相对权重可忽略。</p>
+<table>
+<thead>
+<tr>
+<th>模型（Table 3 参数量）</th>
+<th>$F$（GFLOP）</th>
+<th>$T_{\text{compute}}$@11 TOPS</th>
+<th>$T_{\text{compute}}$@5.5 TFLOPS</th>
+<th>权重字节</th>
+<th>$T_{\text{memory}}$@60 GB&#x2F;s</th>
+<th>实测（Table 7）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>GPT-2 125M（124M）</td>
+<td>31.7</td>
+<td>2.9 ms</td>
+<td>5.8 ms</td>
+<td>248 MB</td>
+<td>4.1 ms</td>
+<td>6.82 ms</td>
+</tr>
+<tr>
+<td>Llama-3.2-1B（1.0B）</td>
+<td>256</td>
+<td>23.3 ms</td>
+<td>46.5 ms</td>
+<td>2.0 GB</td>
+<td>33 ms</td>
+<td>18.24 ms</td>
+</tr>
+<tr>
+<td>LFM2-2.6B（2.6B）</td>
+<td>666</td>
+<td>60.5 ms</td>
+<td>121 ms</td>
+<td>5.2 GB</td>
+<td>87 ms</td>
+<td>31.56 ms</td>
+</tr>
+<tr>
+<td>Llama-3.1-8B（8.0B）</td>
+<td>2048</td>
+<td>186 ms</td>
+<td>372 ms</td>
+<td>8 GB（int8）</td>
+<td>133 ms</td>
+<td>62.48 ms</td>
+</tr>
+</tbody></table>
+<p>【推演】GPT-2 的实测 6.82 ms 落在理想下界（4.1–5.8 ms）之上，是自洽的。但从 1B 模型开始，实测延迟<strong>低于按标称峰值算出的计算下界</strong>：1B 低 22%，2.6B 低 48%，8B 只有下界的三分之一。即便把 fp16 吞吐按 INT8 的满额计算，8B 的 186 ms 下界仍是实测值的三倍。这不是”优化好”能解释的——任何调度都无法让硬件超过峰值。可能的解释有四种，论文均未说明：（a）Table 7 测量的并非完整 128 token 前向，而是单个 token 的解码或仅 NPU 分发部分；（b）相当比例的计算落在 CPU 上（但 24 核 Core Ultra 9 的 fp16 算力远不足以在 62 ms 内完成 2 TFLOP）；（c）工作站中的 RTX PRO 5000 Blackwell 参与了计算（论文未提及）；（d）NPU 的实际 fp16 吞吐远高于”11 TOPS INT8”的标称值。此外，若按 §6.3 所述”128 token 输入 + 64 token 生成”测量，64 步解码每步至少重读 8 GB 权重，仅 DDR 时间就超过 8 s，与 62 ms 相差两个数量级，因此 Table 7 几乎可以肯定<strong>不含</strong>自回归生成。这一节的目的不是否定论文，而是指出：在引用其延迟数字之前，必须先用 E0 实验（§13）确认测量口径。</p>
+<h3 id="9-3-收益来源的因果链"><a href="#9-3-收益来源的因果链" class="headerlink" title="9.3 收益来源的因果链"></a>9.3 收益来源的因果链</h3><p>【原文 + 推导】论文把延迟收益归因于四个机制（§9.1）：attention 融合消除 14.6–21.9% 的节点、算子融合把 linear+激活合成一次分发、调度减少 42–65% 的切换、缓冲区分配降低峰值内存。用消融数据拆分（Table 15、Table 21）：</p>
+<table>
+<thead>
+<tr>
+<th>机制</th>
+<th>消融口径</th>
+<th>8B 模型</th>
+<th>GPT-2</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>attention 融合</td>
+<td>关闭后延迟从 62.48 升至 88.72 ms</td>
+<td>29.6%</td>
+<td>16.6%</td>
+</tr>
+<tr>
+<td>指令调度</td>
+<td>关闭后切换 93 → 264</td>
+<td>11.2%</td>
+<td>4.2%</td>
+</tr>
+<tr>
+<td>总收益（对 OpenVINO）</td>
+<td>91.37 → 62.48 ms</td>
+<td>31.6%</td>
+<td>19.3%</td>
+</tr>
+</tbody></table>
+<p>两项消融之和（40.8%）超过总收益（31.6%），说明它们的效果<strong>重叠</strong>而非可加：attention 融合吸收了 transpose、scale、softmax 这些 CPU 操作，本身就在减少切换；调度器再处理剩下的独立分支。这与论文”乘法而非加法”的说法一致，但也意味着不能把消融百分比直接累加。</p>
+<p><strong>切换单价的矛盾</strong>【推演】：Table 21 称 8B 模型切换从 264 降到 93，即消除 171 次；按 §4.5.3 的 0.3–0.8 ms&#x2F;次，应消除 51–137 ms，但该模型端到端延迟只有 62.48 ms，对 OpenVINO 的总改进也只有 28.89 ms。反过来用 Table 21 的”调度贡献 11.2%”推算：若 11.2% 以关闭调度的延迟为基准，则 $T_{\text{wo}} &#x3D; 62.48 &#x2F; (1 - 0.112) &#x3D; 70.4$ ms，节省 7.9 ms，折合每次切换约 46 µs；若以开启调度后的延迟为基准，节省 7.0 ms，折合约 41 µs。两种算法都指向<strong>几十微秒</strong>而非几百微秒。对片上集成、与 CPU 共享内存的 NPU 来说，几十微秒的驱动提交与同步开销也更符合直觉；0.3–0.8 ms 更像 PCIe 独立加速卡的搬运代价。这一常数直接决定了”调度值不值得做”的判断，§12 会据此调整迁移优先级。</p>
+<p><strong>能耗</strong>【原文 §7.7】：$E &#x3D; P_{\text{mean}} \cdot T$，FORGE-UGC、OpenVINO、ONNX Runtime 的平均功率分别为 10.2、11.8、12.1 W（RAPL 读取”CPU + NPU 子系统”），所以能耗降幅（30.2–40.9%）大于延迟降幅（18.2–35.7%）。用 GPT-2 核对：$10.2,\text{W} \times 6.82,\text{ms} &#x3D; 69.6,\text{mJ}$，与 Table 9 一致。需要注意功率按框架取常数，忽略了大模型与小模型的功率差异。</p>
+<p><strong>DDR 字节</strong>【推演】：按权重读取一次估算，GPT-2 每次前向约 248 MB，8B 约 8 GB；中间激活在 128 token 下每层仅数 MB，可忽略。因此本文场景的 DDR 流量由权重主导，缓冲区复用（减少的是中间张量的<strong>个数</strong>）对 DDR 字节影响很小，它的意义在峰值内存与分配抖动。这与端侧 Tile 级编译的场景不同——那里激活重读才是 DDR 流量大头（§12）。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：论文的收益链是"融合减少分发与中间张量 → 调度减少切换 → 执行器消除运行时开销"。但用 Roofline 核对发现 1B 以上模型的实测延迟低于标称算力的计算下界，切换单价也与自身数据相差十倍。引用其数字前必须先核实测量口径。</div>
+
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><h3 id="10-1-实验总表"><a href="#10-1-实验总表" class="headerlink" title="10.1 实验总表"></a>10.1 实验总表</h3><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>编译时间（Table 4、Figure 2）</td>
+<td>Core Ultra 9 285HX + AI Boost，Windows 11</td>
+<td>OpenVINO 2024.4（NPU 插件，LATENCY 提示）；ONNX Runtime 1.19 + OpenVINO EP</td>
+<td>FORGE 1.00–6.72 s；OV 6.93–58.43 s；ORT 7.27–62.15 s；报告加速 6.9–8.7×&#x2F;7.3–9.2×</td>
+<td>直接消费 FX 图省去导出与 IR 转换</td>
+<td>78.4% 时间在 <code>torch.export</code>；OV 的模型先经 ONNX 再转 IR，对 OV 不利（它也支持 TorchScript 路径）；ORT 用 OpenVINO EP，与 OV 本质是同一后端</td>
+</tr>
+<tr>
+<td>编译阶段分解（Figure 3）</td>
+<td>GPT-2</td>
+<td>—</td>
+<td>捕获 773.5 ms（78.4%）；六 pass 208 ms（21.1%）；Lowering+分配+调度 8 ms（0.8%）</td>
+<td>FORGE 自身仅 216 ms</td>
+<td>继续提速只能靠更快的捕获</td>
+</tr>
+<tr>
+<td>节点缩减（Table 5、Figure 4）</td>
+<td>六个模型</td>
+<td>优化前</td>
+<td>403→333（17.4%）… 1068→834（21.9%）</td>
+<td>attention 融合贡献最大</td>
+<td>三处口径不一（§10.3）</td>
+</tr>
+<tr>
+<td>数值保真（Table 6）</td>
+<td>WikiText-103 验证集 217,646 token；1000 条序列</td>
+<td>编译前</td>
+<td>PPL 前后完全一致（29.41&#x2F;16.22&#x2F;14.87&#x2F;9.76&#x2F;7.52&#x2F;6.24）</td>
+<td>pass 语义保持</td>
+<td>max-abs 与 KL 的具体数值在 HTML 中丢失，论文正文只说”低于”某阈值；PPL 只保留两位小数</td>
+</tr>
+<tr>
+<td>延迟 WikiText-103（Table 7）</td>
+<td>50 次迭代，10 次预热，batch 1，128 token</td>
+<td>同上</td>
+<td>FORGE 6.82–62.48 ms；对 OV 降 19.3–31.6%，对 ORT 降 25.3–36.1%（本文复算）</td>
+<td>延迟最低且随模型增大优势扩大</td>
+<td>测量口径存疑（§9.2）；基线精度设置为”各自默认”</td>
+</tr>
+<tr>
+<td>延迟 GLUE（Table 8）</td>
+<td>SST-2 + MNLI，128 token 补齐</td>
+<td>同上</td>
+<td>FORGE 5.94–54.50 ms；报告降 18.2–35.3%</td>
+<td>与任务无关</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>能耗（Table 9）</td>
+<td>RAPL</td>
+<td>同上</td>
+<td>69.6–637.3 mJ；对 OV 降 30.2–40.9%</td>
+<td>功率与时间同时下降</td>
+<td>功率按框架取常数；NPU 单独功耗未分离（§9.5 承认）</td>
+</tr>
+<tr>
+<td>pass 耗时（Table 10、11）</td>
+<td>GPT-2 及六个模型</td>
+<td>—</td>
+<td>六 pass 208 ms；attention 融合 38 ms&#x2F;−59；算子融合 72 ms&#x2F;−12</td>
+<td>pass 耗时随层数线性</td>
+<td>出现未命名的 “Device Constant” 步骤</td>
+</tr>
+<tr>
+<td>FGR（Table 12）</td>
+<td>代价模型</td>
+<td>θ&#x3D;0</td>
+<td>42.3–67.9</td>
+<td>融合大幅降低代价分数</td>
+<td>非延迟，不能当加速比</td>
+</tr>
+<tr>
+<td>CEI（Table 13）</td>
+<td>—</td>
+<td>OV &#x2F; ORT</td>
+<td>1.239–0.218 &#x2F; 1.339–0.233</td>
+<td>编译投资回报随模型增大下降</td>
+<td>量纲解释不严格（§6.4）</td>
+</tr>
+<tr>
+<td>pass 消融（Table 14）</td>
+<td>GPT-2 代价分数</td>
+<td>全 pass 8.64</td>
+<td>去 attention 融合 238.34（27.6×）；去算子融合 8.84；去布局 8.62</td>
+<td>attention 融合最关键</td>
+<td>只看代价分数；去布局反而更好</td>
+</tr>
+<tr>
+<td>attention 融合跨模型（Table 15）</td>
+<td>实测延迟</td>
+<td>关闭融合</td>
+<td>16.6–29.6%</td>
+<td>收益随深度增长</td>
+<td>—</td>
+</tr>
+<tr>
+<td>缓冲区分配（Table 16）</td>
+<td>—</td>
+<td>每寄存器一缓冲</td>
+<td>333→218 … 896→468（30.8–47.8%）</td>
+<td>深模型复用更多</td>
+<td>只计个数</td>
+</tr>
+<tr>
+<td>融合激进度（Table 17）</td>
+<td>GPT-2</td>
+<td>θ 扫描</td>
+<td>分数 364.87→8.64 单调下降；融合算子 0→24</td>
+<td>NPU 上激进融合总有益</td>
+<td>仅代价分数</td>
+</tr>
+<tr>
+<td>autotuning（Table 18）</td>
+<td>—</td>
+<td>默认配置</td>
+<td>分数改善 4.2–8.7%，+200 ms</td>
+<td>大模型收益更大</td>
+<td>无实测延迟</td>
+</tr>
+<tr>
+<td>方差（Table 19、Table 25）</td>
+<td>GPT-2</td>
+<td>—</td>
+<td>CV ≤ 2.34%</td>
+<td>可复现</td>
+<td>10 次 vs 3 次口径不一</td>
+</tr>
+<tr>
+<td>汇总（Table 20）</td>
+<td>—</td>
+<td>最佳基线</td>
+<td>延迟降 26.1%（均值）；编译时间降 86.7%</td>
+<td>全面改善</td>
+<td>—</td>
+</tr>
+<tr>
+<td>调度消融（Table 21）</td>
+<td>—</td>
+<td>自然顺序</td>
+<td>切换 86→50 … 264→93（41.9–64.8%）；延迟 4.2–11.2%</td>
+<td>调度有效</td>
+<td>单价假设与数据矛盾（§9.3）</td>
+</tr>
+<tr>
+<td>P99&#x2F;P50（Table 22）</td>
+<td>—</td>
+<td>—</td>
+<td>FORGE 1.20–1.21；基线 1.27–1.29</td>
+<td>尾部更紧</td>
+<td>与 §7.5 “6–15%” 的说法矛盾</td>
+</tr>
+<tr>
+<td>能力对比（Table 23）</td>
+<td>—</td>
+<td>七个框架</td>
+<td>定性表</td>
+<td>唯一同时具备五项能力</td>
+<td>作者自评</td>
+</tr>
+<tr>
+<td>跨数据集（Table 24）</td>
+<td>—</td>
+<td>—</td>
+<td>两数据集改进的均值差 &lt; 0.6 个百分点</td>
+<td>与任务无关</td>
+<td>—</td>
+</tr>
+<tr>
+<td>延迟随参数量线性拟合（式 25–27）</td>
+<td>—</td>
+<td>—</td>
+<td>单位参数代价低 30–35%</td>
+<td>趋势</td>
+<td>仅六个点</td>
+</tr>
+</tbody></table>
+<h3 id="10-2-公平性与口径分析"><a href="#10-2-公平性与口径分析" class="headerlink" title="10.2 公平性与口径分析"></a>10.2 公平性与口径分析</h3><p>【推导】（1）<strong>基线选择</strong>：ONNX Runtime 使用 OpenVINO Execution Provider，与 OpenVINO 共享同一 NPU 后端；两者 latency 差异主要来自运行时开销而非内核。因此”相对两个基线”实质上是”相对同一后端的两种封装”。（2）<strong>导出路径</strong>：OpenVINO 被配置为”先导出 ONNX 再转 IR”，而 OpenVINO 也支持 TorchScript 路径；编译时间对比包含了这部分对基线不利的设置。（3）<strong>精度</strong>：基线用”各自默认精度”，8B 模型同样走 int8 量化，但量化方案不同（NNFactory 对称 int8 vs 基线内部流程），延迟对比并不在完全相同的数值条件下。（4）<strong>测量口径</strong>：§9.2 的 Roofline 核对表明 ≥1B 模型的延迟低于算力下界，这是最需要澄清的问题。（5）<strong>消融</strong>：Table 14、17、18 只报告代价分数，不报告实测延迟；Table 15、21 报告实测但二者重叠。（6）<strong>端到端 vs 局部</strong>：所有延迟均为端到端，没有单独的算子级数字，无法判断 NPU 内核本身的效率。</p>
+<h3 id="10-3-论文自身数据的不一致【原文-推导】"><a href="#10-3-论文自身数据的不一致【原文-推导】" class="headerlink" title="10.3 论文自身数据的不一致【原文 + 推导】"></a>10.3 论文自身数据的不一致【原文 + 推导】</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>位置与说法</th>
+<th>复算 &#x2F; 实际</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>节点缩减率</td>
+<td>摘要与 Figure 4：GPT-2 17.4%；§1.5 贡献 2：14.2–21.8%；§9.1：14.6–21.9%；§10 结论：14.2–21.9%</td>
+<td>Table 5 六行：17.4、18.7、18.9、16.7、21.9、20.3，即 <strong>16.7–21.9%</strong></td>
+<td>14.2 与 14.6 都不对应 Table 5 的任何一行；14.6 是 GPT-2 上 attention 融合单项的比例（Figure 4）</td>
+</tr>
+<tr>
+<td>GPT-2 最终节点数</td>
+<td>Table 5：333；Figure 4：403→344→332；Table 10：−59−12+1+1 &#x3D; −69，即 334</td>
+<td>—</td>
+<td>三处分别为 332、333、334</td>
+</tr>
+<tr>
+<td>设备切换缩减</td>
+<td>§1.5、§8.8 标题、§9.1、§10：42–65%；§4.5.3：40–65%；Table 16 “Trans.” 列：42.1–64.8%</td>
+<td>Table 21：$(86-50)&#x2F;86 &#x3D; 41.9%$，$(264-93)&#x2F;264 &#x3D; 64.8%$，即 <strong>41.9–64.8%</strong></td>
+<td>四舍五入与表格不一致</td>
+</tr>
+<tr>
+<td>编译加速比</td>
+<td>Table 4：对 OV 6.9–8.7×，对 ORT 7.3–9.2×</td>
+<td>由 Table 4 数值复算：$11240&#x2F;1680 &#x3D; 6.69$，$11890&#x2F;1680 &#x3D; 7.08$，$62150&#x2F;6720 &#x3D; 9.25$，即 <strong>6.69–8.70× &#x2F; 7.08–9.25×</strong></td>
+<td>下界与上界都与表格不符</td>
+</tr>
+<tr>
+<td>延迟降幅</td>
+<td>摘要、Table 7、§10：18.2–35.7%；§7.5：”19.3%（GPT-2）到 35.7%（8B）”</td>
+<td>Table 7 复算：对 ORT 为 25.3%（GPT-2）到 36.1%（8B），对 OV 为 19.3% 到 31.6%</td>
+<td>18.2% 无法从 Table 7 或 Table 8 复算得到；Table 20 自己给出的是 19.3–31.6%（对最佳基线）</td>
+</tr>
+<tr>
+<td>P99 尾部</td>
+<td>§7.5：”P99 比 P50 高 6–15%”</td>
+<td>Table 22 与 §4.5.4、§8.9：P99&#x2F;P50 &#x3D; 1.20，即高 20%</td>
+<td>同一论文两种说法</td>
+</tr>
+<tr>
+<td>切换单价</td>
+<td>§4.5.3、§8.8：0.3–0.8 ms&#x2F;次；8B 消除 50–130 ms</td>
+<td>8B 总延迟 62.48 ms；总改进 28.89 ms；调度贡献 11.2% ≈ 7–8 ms；折合 41–46 µs&#x2F;次</td>
+<td>单价与自身数据相差约十倍（§9.3）</td>
+</tr>
+<tr>
+<td>重复次数</td>
+<td>§6.5、Table 25：3 次独立运行</td>
+<td>Table 19：10 次独立运行</td>
+<td>协议描述不一致</td>
+</tr>
+<tr>
+<td>FGR 含义</td>
+<td>§7.8.3：”分数降低 42–68”</td>
+<td>FGR 是比值，实际降幅 97.6–98.5%</td>
+<td>表述易误读为百分比</td>
+</tr>
+<tr>
+<td>Listing 数量</td>
+<td>§4.7：”六个 listing”</td>
+<td>实际 Listing 1–9 共九个</td>
+<td>笔误</td>
+</tr>
+<tr>
+<td>延迟 vs 算力</td>
+<td>Table 7</td>
+<td>≥1B 模型低于 11 TOPS 的计算下界（§9.2）【推演】</td>
+<td>需核实口径</td>
+</tr>
+</tbody></table>
+<h3 id="10-4-实测值、上界与估算值的区分"><a href="#10-4-实测值、上界与估算值的区分" class="headerlink" title="10.4 实测值、上界与估算值的区分"></a>10.4 实测值、上界与估算值的区分</h3><p>【推导】论文报告的实测值：Table 4、7、8、9、10、11、15、16、19、21、22、25。论文的启发式代理值（不是上界也不是实测）：代价分数（Table 12、14、17、18）、FGR。本文自行估算的值：§9.2 的 Roofline 下界、§9.3 的切换单价、§6.4 的收支平衡次数——全部标注【推演】并写明假设。</p>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><h3 id="11-1-论文自述的局限【原文-§9-5】"><a href="#11-1-论文自述的局限【原文-§9-5】" class="headerlink" title="11.1 论文自述的局限【原文 §9.5】"></a>11.1 论文自述的局限【原文 §9.5】</h3><p>单后端（Intel AI Boost）；单 batch；autotuning 为网格搜索；NPUIR 只支持固定 opcode 集合；FGR 基于未校准的代价模型；能耗依赖系统级 RAPL；8B 模型的 int8 量化误差缺少精度-准确度权衡控制。未来工作：Triton 内核编译、自演化编译器。</p>
+<h3 id="11-2-本文补充的局限【推导】"><a href="#11-2-本文补充的局限【推导】" class="headerlink" title="11.2 本文补充的局限【推导】"></a>11.2 本文补充的局限【推导】</h3><ol>
+<li><strong>融合的单消费者约束</strong>：<code>[nxt] = list(cur.users)</code> 要求链上每个节点恰好一个使用者。交叉注意力中编码器的 K&#x2F;V 被多个解码层共享、<code>output_attentions=True</code>、对 attention 分数加辅助损失，都会让匹配失败；论文未讨论失败后的回退策略（除了”不融合”）。</li>
+<li><strong>按名称子串路由设备</strong>：<code>&#39;_npu_linear_&#39; in str(node.target)</code> 这种规则把语义决策绑定在命名约定上，重命名即失效。</li>
+<li><strong>缓冲区只计个数</strong>：对片上 SRAM 无字节级约束；对端侧 NPU 需要尺寸感知。</li>
+<li><strong>固定序列长度与单输出指令</strong>：<code>to_tensor(input_ids, self.seq_len)</code> 与单一 <code>output_reg</code> 使动态形状、多输出算子（如 <code>split</code>）无法直接表达。</li>
+<li><strong>代价模型看不见布局</strong>：Table 14 中去掉布局优化分数反而更低，以该分数为目标的 autotuner 可能学会关闭布局优化。</li>
+<li><strong>调度对链式依赖无效</strong>：§7.2 已展示；Transformer 块内部大多是链式结构，调度的收益依赖 RoPE、mask 等独立 CPU 分支的存在。</li>
+<li><strong>数值保真证据不完整</strong>：HTML 版丢失了 max-abs 与 KL 的具体阈值与数值，PPL 只到两位小数。</li>
+</ol>
+<h3 id="11-3-可验证的反例"><a href="#11-3-可验证的反例" class="headerlink" title="11.3 可验证的反例"></a>11.3 可验证的反例</h3><p><strong>反例 A：分支的 attention 子图</strong>【推演】构造一个 <code>forward</code> 同时返回 <code>probs</code>（attention 概率）与 <code>attn_output</code> 的模块，用 <code>torch.export</code> 导出后在 <code>FXAttentionFusionPass</code> 上运行。预期：<code>softmax</code> 节点有两个使用者，<code>list(cur.users)</code> 抛出 <code>ValueError</code>，匹配返回 <code>None</code>，节点数与 Table 5 相比少减约 5 个&#x2F;块，延迟回落到 Table 15 “w&#x2F;o Fusion” 附近。验证方法：统计 <code>fx_attention_fused</code> 是否为 0，并对比 Figure 4 形式的逐 pass 节点曲线。</p>
+<p><strong>反例 B：GQA 的 <code>repeat_kv</code></strong>【推演】Llama-3.2-1B 与 Qwen2-0.5B 使用 GQA，标准实现中 K&#x2F;V 在线性层之后要经过 <code>repeat_kv</code>（<code>expand</code> + <code>reshape</code>）才能与 Q 做矩阵乘；这意味着 QK^T 的第二个参数不是 <code>transpose(K)</code> 而是 <code>transpose(repeat_kv(K))</code>，<code>_unwrap_transpose</code> 的模式不匹配。论文 Table 15 显示这些模型确实获得了 23.6%&#x2F;19.7% 的收益，说明作者有某种处理方式，但正文没有描述。验证方法：打印这两个模型融合后的 FX 图，检查 <code>expand</code>&#x2F;<code>reshape</code> 节点是否被吸收，或是否改写了 <code>_unwrap_transpose</code>。</p>
+<p><strong>反例 C：片上 SRAM 下的线性扫描</strong>【推演】把 §7.2 的分配结果映射到按字节分配的 2 MB 片上内存：B1 先后承载 768 维、768 维与 3072 维三种张量，若按最大尺寸预留则浪费，按最小尺寸预留则溢出。验证方法：用尺寸感知的分配器（§12）重算同一例子，比较峰值字节。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：论文最薄弱的环节不是算法，而是证据链：延迟低于算力下界、切换单价与数据矛盾、多处百分比口径不一、保真阈值缺失。接受其设计思想、但对其数字保持审慎，是合理的阅读姿态。</div>
+
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><h3 id="12-1-是否适合迁移【推演】"><a href="#12-1-是否适合迁移【推演】" class="headerlink" title="12.1 是否适合迁移【推演】"></a>12.1 是否适合迁移【推演】</h3><p>本文的场景是”主机共享内存 + 整图分发到 NPU”的 Transformer 推理，读者场景是”小算力 NPU、CNN&#x2F;AIISP&#x2F;ViT、行级 Tile、片上 Buffer、计算与搬运流水线”。两者差异很大：本文没有 Tile、没有片上容量约束、没有 DMA 重叠。但以下思想是可迁移的：（1）pass 级度量接口；（2）虚拟寄存器 + liveness 区间的缓冲区复用框架；（3）”同引擎优先”的贪心调度思想；（4）融合减少分发与中间物化的因果分析。需要放弃或重做的：按个数分配、0.3–0.8 ms 的切换单价、以节点数为主的代价模型。</p>
+<h3 id="12-2-迁移对照表"><a href="#12-2-迁移对照表" class="headerlink" title="12.2 迁移对照表"></a>12.2 迁移对照表</h3><table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>直接 FX 捕获（§4.2）</td>
+<td>模型经 ONNX → 厂商工具链多次转换，算子丢失</td>
+<td>在 ATen 级捕获，避免二次导出；tied weight 身份匹配</td>
+<td>端侧编译器多以 ONNX 为入口</td>
+<td>保留 ONNX 入口，增加 FX 入口并映射到内部 IR</td>
+<td>导出失败率、捕获时间、节点数</td>
+</tr>
+<tr>
+<td>六 pass + pass 级度量（§4.3、Table 10）</td>
+<td>融合&#x2F;切分规则分散、回归难定位</td>
+<td>每 pass 报告耗时与 Δ节点，fixpoint 迭代</td>
+<td>端侧还有 Tile 切分、内存规划等 pass</td>
+<td>把 Tile&#x2F;内存 pass 纳入同一 <code>run(gm) -&gt; bool</code> 接口并增加 ΔDDR 字节</td>
+<td>每 pass 耗时、Δ节点、ΔDDR 字节</td>
+</tr>
+<tr>
+<td>attention 模式匹配融合（§4.3.4）</td>
+<td>ViT 的 attention 被拆成 5–7 个算子，片上来回</td>
+<td>单消费者链匹配、转置解包、替换为单内核</td>
+<td>端侧需在 Tile 级实现分块 softmax（在线归一化）</td>
+<td>用行块级 streaming softmax 实现 SDPA 内核；处理 GQA 的 <code>repeat_kv</code></td>
+<td>子图延迟、片上峰值、数值误差</td>
+</tr>
+<tr>
+<td>Linear + 激活融合（§4.3.5）</td>
+<td>逐算子调度开销</td>
+<td>一次构图一次分发</td>
+<td>端侧为一个融合内核</td>
+<td>扩展到 Conv+BN+ReLU（CNN&#x2F;AIISP）、Linear+GELU（ViT）</td>
+<td>内核数、调度次数、延迟</td>
+</tr>
+<tr>
+<td>虚拟寄存器 + liveness + 线性扫描（§4.5）</td>
+<td>片上 Buffer 峰值高、DDR 临时张量多</td>
+<td>区间复用、<code>dead_after</code> 及时释放、$O(N)$</td>
+<td>片上 SRAM 按字节分配、有对齐；Tile 循环内区间跨迭代</td>
+<td>尺寸感知的分桶线性扫描；区间按 Tile 迭代索引定义；权重 pinned</td>
+<td>峰值片上字节、DDR 读写字节、分配耗时</td>
+</tr>
+<tr>
+<td>设备亲和调度（§4.5.3）</td>
+<td>AI 核&#x2F;向量核&#x2F;DMA 引擎来回切换、流水线空泡</td>
+<td>就绪集合中优先同引擎</td>
+<td>端侧切换是引擎切换与同步，代价几十微秒量级【假设】，无 PCIe 搬运</td>
+<td>把”设备”泛化为”引擎”；与 double buffer 配合，让 DMA 预取与计算重叠</td>
+<td>引擎切换次数、流水线利用率、P99</td>
+</tr>
+<tr>
+<td>代价模型 + autotuning（§4.6–§4.7）</td>
+<td>Tile&#x2F;融合配置靠经验</td>
+<td>无需硬件的快速评估</td>
+<td>端侧可用 roofline（MAC 数、DDR 字节、片上容量）校准</td>
+<td>用实测校准权重；避免只看节点数（Table 14 布局反例）</td>
+<td>预测误差、调优耗时</td>
+</tr>
+<tr>
+<td>FGR &#x2F; CEI（§5）</td>
+<td>编译时间与收益的权衡难量化</td>
+<td>编译投资回报的度量思路</td>
+<td>端侧还需考虑 DDR 字节</td>
+<td>增加”每秒编译时间换来的 DDR 字节缩减”；用收支平衡次数替代 CEI 的一秒解释</td>
+<td>收支平衡推理次数</td>
+</tr>
+</tbody></table>
+<h3 id="12-3-融合与调度专项分析【推演】"><a href="#12-3-融合与调度专项分析【推演】" class="headerlink" title="12.3 融合与调度专项分析【推演】"></a>12.3 融合与调度专项分析【推演】</h3><p><strong>从直线网络到多分支 DAG。</strong> 本文的 liveness 与调度都在一条指令流上进行，依赖图基本是链加少量扇出（Q&#x2F;K&#x2F;V）。端侧网络（AIISP 的多尺度分支、ViT 的双分支、CNN 的 FPN）依赖图是真正的 DAG：一个张量被多个分支读取时，它的区间覆盖所有消费者的最后读取，期间不能被复用；两个分支的中间结果在汇合点前同时存活，峰值由”最大反链”决定。线性扫描仍然适用（它本就处理任意区间集合），但需要用引用计数或 <code>dead_after</code> 的多消费者版本确定最后一次读取。</p>
+<p><strong>融合断点的选择。</strong> 本文的融合是”模式匹配到就融合”。端侧的融合断点还要考虑：（1）片上容量——融合后的内核需要同时容纳输入行块与输出行块，超出容量就必须断开；（2）并行度——把向量核算子融进 AI 核内核可能失去多核并行；（3）重算 vs 驻留——见下一条。建议把融合断点作为搜索变量（与 Tile 高度、驻留策略一起），而不是固定规则。</p>
+<p><strong>Kernel &gt; Stride 时的行块策略。</strong> 设行块高 $S$、卷积核高 $H_k$（$H_k &gt; S$ 时相邻输出行块需要的输入行有重叠）。以 $H_k &#x3D; 3$、$S &#x3D; 4$ 为例，输出行块 $t$（行 $4t \dots 4t{+}3$）需要输入行 $4t{-}1 \dots 4t{+}4$，与行块 $t{-}1$ 重叠 2 行（$4t{-}1$、$4t$）。四种策略：（a）<strong>重读</strong>——每块重读 2 行，DDR 多读 $2&#x2F;6 &#x3D; 33%$；（b）<strong>驻留</strong>——把上一块末尾 2 行留在片上，这 2 行的生命周期跨越两个 Tile 迭代，相当于一个深度为 1 的 ring buffer；（c）<strong>重算</strong>——重新计算上游的这 2 行，节省 DDR 但多耗算力；（d）<strong>混合</strong>——对算力便宜的上游算子重算、对昂贵的驻留。用 liveness 语言描述：驻留行块的区间是 $[t{-}1, t]$（Tile 迭代索引），比普通中间张量的 $[t, t]$ 长，线性扫描会自动给它单独的槽位；ring buffer 深度 $&#x3D; \lceil (H_k - 1)&#x2F;S \rceil$ 个行块。</p>
+<p><strong>Tile 高度、Buffer、Ring Buffer、Double Buffer 与流水线的联动。</strong> 这些量互相约束：Tile 越大，片上峰值越高但调度次数越少；double buffer 要求每块输入两个槽位（一个在算、一个在搬运），所以输入缓冲区的区间实际上是”生产于 DMA 阶段、消费于计算阶段”的两段式；ring buffer 深度决定驻留行块数。建议的建模方式：固定参数（$P_{\text{eff}}$、$BW_{\text{eff}}$、片上容量、DMA 启动与同步成本）；决策变量（Tile 高度、融合边界、驻留策略、缓冲分配、引擎顺序）；状态（已完成的 Tile、活跃张量&#x2F;行块及其位置、资源占用、流水线进度）；约束（依赖合法、片上容量、对齐、数值精度、引擎互斥）；目标 A 端到端延迟、目标 B DDR 总读写字节。历史信息中必须保留的是：每个活跃行块的”剩余消费者数”与”所在位置（片上&#x2F;DDR）”，否则状态转移会错误地释放或重复搬运。</p>
+<p><strong>延迟最优与 DDR 最优的分离。</strong> 两者常常冲突：融合减少中间写回（利于 B）但可能迫使输入重读（不利于 B）或降低并行度（不利于 A）；驻留利于 A 与 B 但占用片上容量，迫使 Tile 变小（不利于 A）。建议维护 Pareto 前沿而不是单点最优：小规模 DAG 用穷举建立 oracle；较大 DAG 用 frontier DP（状态为”已调度任务集合的边界 + 活跃张量集合 + 资源占用”）、分支限界或 beam search，并明确记录剪枝带来的最优性损失。若目标是峰值带宽而非总搬运量，需要把字节按时间窗建模，而非累加。</p>
+<h3 id="12-4-对本文机制的取舍建议【推演】"><a href="#12-4-对本文机制的取舍建议【推演】" class="headerlink" title="12.4 对本文机制的取舍建议【推演】"></a>12.4 对本文机制的取舍建议【推演】</h3><table>
+<thead>
+<tr>
+<th>优先级</th>
+<th>机制</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>高</td>
+<td>pass 级度量接口、liveness 区间 + 尺寸感知线性扫描</td>
+<td>实现成本低、对片上峰值与 DDR 字节直接有效、可度量</td>
+</tr>
+<tr>
+<td>高</td>
+<td>融合减少分发与中间物化的因果分析框架</td>
+<td>端侧每次分发与每次中间写回的代价都远高于主机场景</td>
+</tr>
+<tr>
+<td>中</td>
+<td>同引擎优先的贪心调度 + DMA&#x2F;计算重叠</td>
+<td>收益依赖独立分支的存在，需先用 E1 验证</td>
+</tr>
+<tr>
+<td>低</td>
+<td>按节点数的代价模型</td>
+<td>端侧应以 roofline（MAC、字节、容量）为基线校准</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：可迁移的是"区间复用 + 及时释放 + 同引擎聚集 + pass 可度量"这套框架；不可照搬的是"按个数分配、按节点数估代价、按毫秒计切换"。端侧的核心改造是把 liveness 区间定义到 Tile 迭代粒度，并让分配器感知字节数与对齐。</div>
+
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：在目标端侧 NPU 上跑一个 ViT 块与一个 CNN 块（含行级 Tile），记录每算子分发次数、引擎切换次数、片上峰值字节、DDR 读写字节、P50&#x2F;P99 延迟；同时用 roofline 算出计算与访存下界</td>
+<td>原始编译器输出</td>
+<td>延迟、字节、峰值、切换次数</td>
+<td>三次运行可重复；实测延迟不低于 roofline 下界（若低于，先查测量口径）</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小子图：在一个直线子图（Conv→BN→ReLU→Conv 或 Linear→GELU→Linear）上实现 liveness + 尺寸感知线性扫描，开关对比；在含一个独立 CPU&#x2F;DMA 操作的子图上实现同引擎优先调度</td>
+<td>每张量独立缓冲；自然顺序</td>
+<td>片上峰值字节、缓冲区数、引擎切换次数、分配耗时</td>
+<td>峰值字节下降且无溢出；切换次数下降；数值逐位一致</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多分支子图：ViT 块（attention + MLP + 双残差）与 AIISP 多尺度 DAG；扫描 Tile 高度 × 融合断点 × 驻留策略</td>
+<td>多种合法策略</td>
+<td>调度耗时、片上峰值、DDR 字节、延迟</td>
+<td>延迟最优与字节最优方案不同并能画出 Pareto 前沿；小图穷举 oracle 与启发式差距可量化</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：接入完整编译管线，对 3–5 个生产模型编译运行</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、P99、DDR 字节、编译时间、数值误差</td>
+<td>正确性（与参考输出误差在阈值内）且延迟或字节达到业务约束；编译时间增量可接受</td>
+</tr>
+</tbody></table>
+<p><strong>各实验细节</strong>：</p>
+<ul>
+<li><strong>E0</strong>：输入 Shape 例如 ViT 块 <code>1×128×768</code>、CNN 块 <code>1×64×H×W</code>（$H$ 取 64、128 两档）；硬件为目标端侧 NPU 开发板；变量为是否启用现有优化；采样 50 次取 P50&#x2F;P99；预期延迟 ≥ roofline 下界；若实测低于下界，排查计时是否只覆盖了部分阶段。</li>
+<li><strong>E1</strong>：输入 Shape 同上；变量为分配器开关（独立缓冲 &#x2F; 区间复用 &#x2F; 尺寸感知区间复用）与调度器开关；采集片上峰值字节与切换次数；预期峰值下降 20% 以上（阈值由 E0 的峰值与片上容量之比确定，不预设）；失败判据：出现缓冲区覆盖导致的数值错误，或峰值未降——前者检查 <code>dead_after</code> 是否漏算多消费者，后者检查区间是否因 Tile 迭代跨度过长而无法复用。</li>
+<li><strong>E2</strong>：输入为完整 ViT 块 <code>1×128×768</code> 与 3 分支 AIISP 子图；变量为 Tile 高度 ${2,4,8}$、融合断点、驻留&#x2F;重读&#x2F;重算；预期延迟最优方案的字节数高于字节最优方案；失败判据：Pareto 前沿退化为单点——说明约束（片上容量）过紧，需调整 Tile。</li>
+<li><strong>E3</strong>：变量为 E2 选出的 2–3 个策略；预期至少一个策略在延迟或字节上优于基线且编译时间增加不超过业务上限；失败判据：数值超差（优先检查融合后的累加顺序）或 P99 恶化（优先检查调度引入的同步点）。</li>
+</ul>
+<p><strong>建议实现模块与接口</strong>【推演】：<code>PassBase.run(gm) -&gt; PassReport(time_ms, d_nodes, d_ddr_bytes)</code>；<code>LivenessAnalyzer(ops, tile_axis=None)</code>，当 <code>tile_axis</code> 给出时区间以 Tile 迭代为单位；<code>SizeAwareLinearScan(intervals, sizes, alignment, capacity)</code>，按尺寸分桶并在桶内线性扫描，容量不足时报错而非静默溢出；<code>EngineAffinityScheduler(deps, engine_of, dma_overlap=True)</code>。测试用例：§7.2 的 10 指令例子（期望 5 个缓冲区）、一个双分支 DAG（期望汇合点前峰值等于最大反链）、一个 $H_k &gt; S$ 的卷积（期望 ring buffer 深度为 $\lceil (H_k{-}1)&#x2F;S \rceil$）。优先级：E1 的分配器一天内可验证；调度与 DMA 重叠需要硬件计时器支持，属于中期投入；E3 需要整网接入，属于长期改造。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：把 NPU 编译拆成可度量的六步图改写、带虚拟寄存器的类型化 IR、liveness 驱动的线性扫描复用与设备亲和调度四层，让每一个优化决策的代价与收益都能被看见。</p>
+<p><strong>核心问题</strong>：现有 NPU 部署框架依赖有损导出、优化黑盒、编译慢、无缓冲区与设备切换管理。</p>
+<p><strong>关键公式</strong>：活跃区间 $\text{Live}(r) &#x3D; [s_r, e_r]$（式 14）；缓冲区缩减率 $\rho_{\text{buf}} &#x3D; (N - M)&#x2F;N$（式 15）；切换次数 $D(I) &#x3D; \sum_k \mathbb{1}[\text{dev}<em>k \neq \text{dev}</em>{k+1}]$（式 17）；$\text{FGR} &#x3D; C(\theta{&#x3D;}0)&#x2F;C(\theta{&#x3D;}1)$；$\text{CEI} &#x3D; (T_{\text{base}}&#x2F;T_{\text{F}})&#x2F;t_c$。</p>
+<p><strong>核心算法</strong>：从 <code>aten.matmul</code> 出发的 attention 链匹配（含 K 转置解包）；按起点排序、严格不等式回收、优先复用空闲槽的线性扫描；就绪集合中优先同设备的拓扑排序。</p>
+<p><strong>收益机制</strong>：融合减少分发次数与中间张量物化（实测 16.6–29.6%）；调度减少切换（实测 4.2–11.2%，与融合重叠）；线性扫描减少 30–48% 的缓冲区；扁平执行器消除运行时图遍历与分配抖动（P99&#x2F;P50 从 1.27 降到 1.20）。</p>
+<p><strong>局限性</strong>：单后端、单 batch、固定形状、单消费者融合约束、按个数分配、代价模型未校准、若干数据口径不一致、延迟数字与算力下界的关系待澄清。</p>
+<p><strong>工程迁移价值</strong>：pass 度量接口与 liveness 复用框架可直接移植到端侧 Tile 级编译器；调度思想需改为引擎亲和并与 DMA 重叠结合。</p>
+<p><strong>下一步实验</strong>：§13 的 E0（roofline 核对）与 E1（尺寸感知分配器）。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>先让优化可度量，再让优化更强。</strong> 适用：任何多 pass 编译器；不适用：单 pass、无需调优的极简运行时。</li>
+<li><strong>用生命周期而不是用图距离决定复用。</strong> 适用：寄存器、片上 Buffer、DDR 临时张量；不适用：需要数据驻留以利用时间局部性的场景（那里”早释放”反而增加重读）。</li>
+<li><strong>减少分发与中间物化，优先于微调单个内核。</strong> 适用：每次分发代价高、中间张量落地的加速器；不适用：分发开销可忽略、内核内部才是瓶颈的场景。</li>
+<li><strong>代价模型必须用硬件校准，并用它不敏感的指标做交叉验证。</strong> 适用：任何 autotuner；Table 14 的布局反例说明只看节点数会得出错误结论。</li>
+<li><strong>融合与调度分开评估，但要承认它们的重叠。</strong> 适用：消融研究；不适用：需要把收益归因到单项的预算决策。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>FORGE-UGC 不采用 torch.compile 自定义后端的三条理由中，哪一条与 NNFactory 直接相关？A. 后端 API 不能插入 pass；B. NNFactory 要求”先编译、后整体运行”，而 Inductor 假设内核是可调用函数；C. Inductor 的缓冲区调度面向 GPU。</li>
+<li>关于 FGR，下列哪项正确？A. 它是实测加速比；B. 它是融合关闭与开启时代价模型分数的比值；C. 它随模型变大而变小。</li>
+<li>在线性扫描分配中，论文用严格不等式 <code>end_t &lt; start</code> 回收空闲槽，这意味着：A. 同一指令内”最后读 a、首次写 b”时 b 不会复用 a 的槽；B. 所有输入寄存器都被 pinned；C. 分配结果与排序无关。</li>
+</ol>
+<p><strong>公式与数值推导题</strong></p>
+<ol start="4">
+<li>用 Table 4 与 Table 7 的 LFM2-2.6B 数据（编译 3.85 s；延迟 FORGE 31.56 ms、OpenVINO 45.23 ms）计算 $\text{CEI}_{\text{OV}}$ 与收支平衡推理次数 $n^\ast$，并解释两者含义的区别。</li>
+<li>已知某模型 512 个虚拟寄存器映射到 320 个物理缓冲区，计算 $\rho_{\text{buf}}$ 与 $M&#x2F;N$；若另一个模型 $\rho_{\text{buf}} &#x3D; 45%$、$N &#x3D; 720$，求 $M$。</li>
+</ol>
+<p><strong>算法执行题</strong></p>
+<ol start="6">
+<li>对指令流 <code>I0(CPU): r1 = f(r0)</code>、<code>I1(NPU): r2 = g(r1)</code>、<code>I2(CPU): r3 = h(r1)</code>、<code>I3(NPU): r4 = k(r2, r3)</code>、<code>I4(CPU): r5 = m(r4, r0)</code>，写出所有寄存器的活跃区间，用线性扫描（严格不等式）给出分配结果与物理缓冲区数，并判断调度器能否把切换次数从自然顺序的 4 次降低。</li>
+<li>把 §7.2 例子中的 <code>n19 dbg</code> 改为被 <code>n18 out</code> 消费（即 <code>out = add(res, h2) + dbg</code>），重新走 DCE 与 CSE，说明节点数变化与融合结果有何不同。</li>
+</ol>
+<p><strong>工程设计题</strong></p>
+<ol start="8">
+<li>你要在行级 Tile 的卷积编译器中实现缓冲区复用：卷积核高 5、Tile 高 4、采用驻留策略。请给出驻留行块的 ring buffer 深度、它在 liveness 中的区间表示（以 Tile 迭代为单位），以及尺寸感知分配器需要的额外输入。</li>
+<li>设计一个端侧版的”设备亲和调度 + DMA 重叠”方案：说明如何把本文的”设备”泛化为”引擎”，就绪集合的优先级如何定义，以及 double buffer 如何影响输入缓冲区的活跃区间。</li>
+</ol>
+<p><strong>反例分析题</strong></p>
+<ol start="10">
+<li>一个 ViT 变体在 attention 中同时输出概率矩阵用于可视化。请预测 <code>FXAttentionFusionPass</code> 的行为、对节点缩减与设备切换的影响，并设计一个最小验证实验（包括需要打印的 <code>CompilationResult</code> 字段）。</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>前置论文</strong>（按阅读顺序）：</p>
+<ol>
+<li>Reed et al., <em>torch.fx: Practical Program Capture and Transformation for Deep Learning in Python</em>, MLSys 2022 —— 理解 FX 图的数据结构与 <code>call_function</code>&#x2F;<code>call_module</code> 节点，是阅读 Listing 3–6 的前提。</li>
+<li>Ansel et al., <em>PyTorch 2: Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation</em>, ASPLOS 2024 —— 理解 Dynamo&#x2F;Inductor 与 <code>torch.export</code> 的关系，以及论文 §3.2 为何不选 torch.compile 后端。</li>
+<li>Poletto &amp; Sarkar, <em>Linear Scan Register Allocation</em>, TOPLAS 21(5), 1999 —— 论文 Algorithm 2 的原始出处，重点读区间过期与活跃列表的实现。</li>
+<li>Muchnick, <em>Advanced Compiler Design and Implementation</em>, 1997（DCE 章节）与 Click, <em>Global Code Motion &#x2F; Global Value Numbering</em>, PLDI 1995（CSE 的哈希合并思想）。</li>
+</ol>
+<p><strong>直接相关论文</strong>：</p>
+<ol start="5">
+<li>Dao et al., <em>FlashAttention</em>, NeurIPS 2022；Dao, <em>FlashAttention-2</em>, ICLR 2024 —— 本文 attention 融合的 IO 感知原则来源；重点读分块 softmax 的在线归一化，这正是端侧 Tile 级实现 SDPA 所需。</li>
+<li>Lattner et al., <em>MLIR</em>, CGO 2021；Chen et al., <em>TVM</em>, OSDI 2018 —— 对照本文 §3.3 放弃 MLIR 的理由，理解多级 IR 与三段式范式。</li>
+<li>Jia et al., <em>TASO</em>, SOSP 2019；Li et al., <em>DNNFusion</em>, PLDI 2021 —— 图替换与融合规则的自动生成，是本文手工模式匹配的进阶版本。</li>
+</ol>
+<p><strong>后续与并行工作</strong>（以下两篇为论文参考文献所列，本文未独立核实其内容）：</p>
+<ol start="8">
+<li>Absar et al., <em>Hexagon-MLIR: an AI compilation stack for Qualcomm’s neural processing units</em>, arXiv:2602.19762 —— 论文 §3.1 的并行工作，含 TCM 感知切分与 double buffering，与读者场景更接近。</li>
+<li>Kumar &amp; Jha, <em>Quantifying edge intelligence: inference-time scaling formalisms for heterogeneous computing</em>, arXiv:2602.06057v2 —— 本文 §2 提到的异构编排器 QEIL，理解作者对”编译器作为系统级编排者”的愿景。</li>
+</ol>
+<p><strong>阅读重点</strong>：对端侧编译器读者，优先读 3、5、8；对 PyTorch 前端感兴趣的读者优先读 1、2。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2604.16498">arXiv:2604.16498 — FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler</a>（v1，2026-04-14）</li>
+<li>后端依赖：<a target="_blank" rel="noopener" href="https://github.com/intel/intel-npu-acceleration-library">intel&#x2F;intel-npu-acceleration-library</a>（论文引用为 Intel Corporation 2024b）</li>
+<li>Poletto, M., &amp; Sarkar, V. (1999). Linear Scan Register Allocation. <em>ACM TOPLAS</em>, 21(5), 895–913.</li>
+<li>Muchnick, S. S. (1997). <em>Advanced Compiler Design and Implementation</em>. Morgan Kaufmann.</li>
+<li>Click, C. (1995). Global Code Motion &#x2F; Global Value Numbering. <em>PLDI</em>, 246–257.</li>
+<li>Dao, T., et al. (2022). FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. <em>NeurIPS</em>, 16344–16359.</li>
+<li>Dao, T. (2024). FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning. <em>ICLR</em>.</li>
+<li>Reed, J., et al. (2022). torch.fx: Practical Program Capture and Transformation for Deep Learning in Python. <em>MLSys</em>, 4, 638–651.</li>
+<li>Ansel, J., et al. (2024). PyTorch 2: Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation. <em>ASPLOS</em>, 929–947.</li>
+<li>Lattner, C., et al. (2021). MLIR: Scaling Compiler Infrastructure for Domain Specific Computation. <em>CGO</em>, 2–14.</li>
+<li>Chen, T., et al. (2018). TVM: An Automated End-to-End Optimizing Compiler for Deep Learning. <em>OSDI</em>, 578–594.</li>
+<li>Jia, Z., et al. (2019). TASO: Optimizing Deep Learning Computation with Automatic Generation of Graph Substitutions. <em>SOSP</em>, 47–62.</li>
+<li>Li, W., et al. (2021). DNNFusion: Accelerating Deep Neural Networks Execution with Advanced Operator Fusion. <em>PLDI</em>, 883–898.</li>
+<li>Rotem, N., et al. (2018). Glow: Graph Lowering Compiler Techniques for Neural Networks. arXiv:1805.00907.</li>
+<li>Absar, M. J., et al. (2026). Hexagon-MLIR: an AI compilation stack for Qualcomm’s neural processing units. arXiv:2602.19762.</li>
+<li>Kumar, S., &amp; Jha, S. (2026). Quantifying edge intelligence: inference-time scaling formalisms for heterogeneous computing. arXiv:2602.06057v2.</li>
+<li>Merity, S., et al. (2016). Pointer Sentinel Mixture Models. arXiv:1609.07843（WikiText-103）.</li>
+<li>Wang, A., et al. (2019). GLUE: A Multi-Task Benchmark and Analysis Platform for Natural Language Understanding. <em>ICLR</em>.</li>
+<li>Intel Corporation. OpenVINO toolkit: <a target="_blank" rel="noopener" href="https://docs.openvino.ai/">https://docs.openvino.ai</a></li>
+<li>Microsoft. ONNX Runtime: <a target="_blank" rel="noopener" href="https://onnxruntime.ai/">https://onnxruntime.ai</a></li>
+<li>Williams, S., Waterman, A., &amp; Patterson, D. (2009). Roofline: An Insightful Visual Performance Model for Multicore Architectures. <em>Communications of the ACM</em>, 52(4), 65–76.</li>
+</ul>
+<!-- 事实核对记录
+1. 覆盖范围：arXiv 2604.16498v1 全文（§1–§10、附录 A、参考文献），通过 HTML 转纯文本分 6 段读完，共 2053 行。
+2. 已用论文表格数值复算并一致的项：Table 5 六行节点缩减率；Table 7 对 OV/ORT 的延迟降幅（19.3–31.6% / 25.3–36.1%）；Table 9 能耗 = 功率 × 延迟（GPT-2 与 8B 两行）；Table 10 节点/毫秒比（1.55 与 0.17）；Table 12 FGR = Score(θ=0)/Score(θ=1)（六行全部吻合）；Table 13 CEI = (T_base/T_F)/t_c（十二个值全部吻合）；Table 14 的 238.34/8.64 = 27.6；Table 15 延迟降幅（16.6%、23.6%、29.6%）；Table 16 缓冲区缩减率；Table 21 切换缩减率（41.9%–64.8%）。
+3. 论文内部不一致（已在 §10.3 列出）：节点缩减率的四种说法（17.4% GPT-2 / 14.2–21.8% / 16.7–21.9% / 14.6–21.9% / 14.2–21.9%）；GPT-2 最终节点数 332/333/334；切换缩减 40–65% / 42–65% / 41.9–64.8% / 42.1–64.8%；编译加速比复算 6.69–8.70× 与 7.08–9.25×；延迟降幅下界 18.2% 无法复算；P99 "6–15%" vs 1.20；切换单价 0.3–0.8 ms 与总延迟矛盾；3 次 vs 10 次运行；Listing 数量。
+4. 公式：HTML 版丢失式 (1)–(27) 的公式体。FGR 与 CEI 的形式由表格反推并验证；式 (18) 代价模型只按文字描述重建，权重未知；式 (10) 的具体形式未知，仅给出 GPT-2 的 59/12 ≈ 4.9 的推算。
+5. 不确定事实：作者机构（HTML 未保留）；Table 6 的 max-abs 与 KL 数值/阈值（丢失）；Table 3 中 Llama-3.2-1B 参数量写为 1.0B（实际公开模型为 1.24B，本文按论文值）；Table 23 "Explicit buffer allocation" 行在纯文本中列数不齐，未在正文复述该行；NNFactory 是否提供 SDPA 算子（论文未说明）；Linear/matmul 改写为 _npu_linear_/_npu_mm_ 模块的 pass（论文未描述）。
+6. 本文自造内容（均已标注【推演】）：§7.2 的 19 节点例子及其全部推导结果；§9.2 的 roofline 估算及其假设；§9.3 的切换单价反推；§6.4 的收支平衡次数；§12–§13 的全部迁移建议与实验设计。
+7. 未运行 hexo 或 git；未修改其他文件。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E7%AB%AF%E4%BE%A7%E7%BC%96%E8%AF%91%E5%99%A8%E4%B8%8E%E8%9E%8D%E5%90%88%E7%AD%96%E7%95%A5/" class="category-chain-item">端侧编译器与融合策略</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+        <a href="/tags/Compiler/" class="print-no-link">#Compiler</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-13-forge-ugc-npu-graph-compiler/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-14-dvm-bytecode-vm-dynamic-tensor/" title="AI Infra 论文精读（14）：DVM——用字节码虚拟机让运行时编译重新可行">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（14）：DVM——用字节码虚拟机让运行时编译重新可行</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-12-mobile-npu-fusion-power-bursts/" title="AI Infra 论文精读（12）：融合不是越多越好——移动 NPU 上编译器融合引发的功耗突发与 DVFS 余量">
+                        <span class="hidden-mobile">AI Infra 论文精读（12）：融合不是越多越好——移动 NPU 上编译器融合引发的功耗突发与 DVFS 余量</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

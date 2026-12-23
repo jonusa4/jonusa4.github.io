@@ -1,0 +1,1701 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Orion: Characterizing and Programming Apple’s Neural Engine for LLM Training and Inference（Ramchand Kumaresan；arXiv HTML 作者栏未标注机构，仅给出代码仓库链接；arXiv 2026-03）· arXiv:2603.06728 · 代码（MIT） · 本文约 12500 字">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-17-orion-apple-neural-engine/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Orion: Characterizing and Programming Apple’s Neural Engine for LLM Training and Inference（Ramchand Kumaresan；arXiv HTML 作者栏未标注机构，仅给出代码仓库链接；arXiv 2026-03）· arXiv:2603.06728 · 代码（MIT） · 本文约 12500 字">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T09:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:29:24.538Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="ANE">
+<meta property="article:tag" content="Compiler">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="推理">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 17:00" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          30k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          248 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Orion: Characterizing and Programming Apple’s Neural Engine for LLM Training and Inference（Ramchand Kumaresan；arXiv HTML 作者栏未标注机构，仅给出代码仓库链接；arXiv 2026-03）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2603.06728">arXiv:2603.06728</a> · <a target="_blank" rel="noopener" href="https://github.com/mechramc/Orion">代码（MIT）</a> · 本文约 12500 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（正文 §1–§11、表 1–12、图 1–10；该版本无附录）；另外核对了代码仓库目录树，以及 <code>core/ane_runtime.m</code>、<code>compiler/pipeline.c</code>、<code>core/lora_adapter.m</code> 中的关键函数（只做了定向检索，未通读源码）。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>Orion: Characterizing and Programming Apple’s Neural Engine for LLM Training and Inference</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Ramchand Kumaresan；HTML 版未标注机构【原文，作者栏】</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv:2603.06728v1 [cs.LG]，2026-03-06；CC BY 4.0；未标注会议或期刊</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2603.06728">arXiv:2603.06728</a>；<a target="_blank" rel="noopener" href="https://github.com/mechramc/Orion">github.com&#x2F;mechramc&#x2F;Orion</a>（Objective-C 运行时，MIT 许可）</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>NPU 逆向工程与特征刻画、端侧 LLM 推理与训练、面向私有 NPU 的编译器</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>Apple Neural Engine（ANE，M4 Max 的 H16 代，16 核）；GPT-2 124M 推理与 Stories110M 在 TinyStories 上的训练</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等偏高。需要：编译器 IR 与 pass 的概念、fp16 数值范围、IOSurface 共享内存、LoRA 的基本公式；不要求事先了解 ANE</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>中。需要 Apple Silicon（论文仅在 M4 Max 验证）、macOS 15；代码与模型转换脚本公开；但依赖 Apple 私有 API，随时可能失效</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：Orion 绕过 CoreML，直接用 Apple 私有的 <code>_ANECompiler</code>&#x2F;<code>_ANEClient</code> 把自研编译器生成的 MIL 程序跑在 ANE 上，并用”卸载 → 改写权重文件 → 重载”的增量编译绕开了”权重在编译期固化”这一阻碍训练的根本约束。</p>
+<p><strong>原来有什么问题？</strong> CoreML 是 ANE 唯一的公开入口，但它是黑盒调度器，开发者无法强制 ANE 执行、无法查看 ANE 程序、无法做梯度计算，端侧训练无从谈起【原文，§1】。<strong>作者发现了什么？</strong> 在把 LLM 跑上 ANE 的过程中，作者整理出 20 条约束（其中自称 14 条为新发现），涵盖 MIL IR 限制、内存与 I&#x2F;O 约束、编译限制和性能特征【原文，§3、表 3】。<strong>提出了什么？</strong> 一个 27 种操作的图 IR 经优化 pass 降到 ANE 原生 MIL 的编译器、一个管理 IOSurface 零拷贝 I&#x2F;O 与程序缓存的运行时、增量编译（delta compilation）以及 LoRA 适配器即输入（adapter-as-input）【原文，§4–§6】。<strong>效果如何？</strong> 训练每步的重编译开销从 4,200 ms 降到 494 ms（8.5×），整步从 5,108 ms 降到 1,345 ms（3.8×），1,000 步从约 85 分钟降到 22.4 分钟且无 NaN；GPT-2 124M 在 ANE 上解码 170 tok&#x2F;s【原文，表 6、表 9】。<strong>有哪些限制？</strong> ANE 解码反而慢于 CPU（283 tok&#x2F;s）；依赖私有 API；只在 M4 Max 验证；LoRA 尚未接入完整的推理流水线；不支持量化与学习率调度【原文，§8.1、§9】。</p>
+<p><strong>全文阅读地图</strong>：§2 背景给出 ANE 的”编译后派发”模型和私有 API 表 → §3 用一张 20 条约束的表刻画 ANE → §4 系统设计（编译器、运行时、CPU&#x2F;ANE 分工、推理与训练流水线）→ §5 增量编译（核心贡献）→ §6 LoRA 适配器即输入 → §7 三个导致 NaN 的 bug → §8 评测 → §9 讨论。读这篇论文的关键是把”权重固化”当作一条贯穿全文的主线：它既是训练的瓶颈（§5），也是 LoRA 设计的动机（§6），还是与”权重即输入”方案对比的基准（§12）。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进脉络"><a href="#3-1-技术演进脉络" class="headerlink" title="3.1 技术演进脉络"></a>3.1 技术演进脉络</h3><p><strong>第一代：通过 CoreML 间接使用 ANE。</strong> Apple 自 A11（2017）起在每颗芯片里放一颗 ANE，M4 代标称 38 TOPS（INT8）；CoreML 可以把算子调度到 ANE，但是否调度、如何调度由它运行时决定【原文，§1】。开发者当时接受这个黑盒，是因为没有别的入口。其流程是”转 CoreML 模型 → CoreML 运行时决定设备 → 执行”，不可控也不可训练。</p>
+<p><strong>第二代：社区逆向与特征刻画。</strong> Hollemans 通过 CoreML 层面的实验总结出 ANE 偏好 1×1 卷积与 [B, C, 1, S] 布局；maderix 项目逆向出私有 API 的调用顺序（编译 → 加载 → 评估），从 C 直接派发 ANE，并给出第一批硬件测量：INT8 在计算前被反量化为 fp16，实际峰值约 19 TFLOPS；32 MB SRAM 超出后性能下降约 30%；派发开销约 0.095 ms；1×1 卷积比等价 matmul 快 3 倍；16–64 个算子的深图达到 94% 利用率而单算子只有约 30%；每个进程约 119 次编译的上限【原文，§1、§2.3】。这些工作解决了”能不能直接用”的问题，但没有完整的 LLM 系统。</p>
+<p><strong>第三代：在 ANE 上做 Transformer 训练。</strong> ANEgpt 把 maderix 的 API 扩展到 110M 参数模型的前向与反向，但恢复训练后第一步就 NaN 发散，用 Python 做编排、用字符串拼接生成 MIL，没有编译器【原文，§2.3】。</p>
+<p><strong>本文的位置。</strong> Orion 把三者拼成一个完整的原生系统：用 maderix 的 API 调用顺序与硬件特征、ANEgpt 的训练 kernel 结构、Hollemans 的布局经验，再加上自己的编译器、增量编译和三个 NaN 修复【原文，§2.3】。它声称是首个把”直接 ANE 执行 + 编译器流水线 + 可恢复的稳定多步训练”合在一个运行时里的开源系统。</p>
+<p><strong>关于”38 TOPS”的一个澄清</strong>【原文，表 1 脚注】：Apple 标称 M4 代 ANE 为 38 TOPS（INT8），但 maderix 的测量表明 ANE 会先把 INT8 反量化成 fp16 再计算，实测 fp16 峰值约 19 TFLOPS；也就是说 INT8 在 ANE 上只节省访存带宽，不节省计算周期。对关心量化的读者，这是一个重要提醒：<strong>标称的 INT8 算力不一定对应可用的计算吞吐</strong>，必须以实测为准。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>ANE 的”编译后派发”模型。</strong> 定义：程序用 Apple 的 Model Intermediate Language（MIL）表达，由 <code>_ANECompiler</code> 编译成 E5 微码，再经 <code>_ANEClient</code> 评估；所有张量 I&#x2F;O 走 IOSurface 共享内存，布局固定为 [1, C, 1, S] 的 fp16【原文，§2.1】。直观理解：ANE 像一台只认”预制菜”的机器——菜谱（MIL）和食材（权重）必须先一起做成预制包（编译后的程序），上桌（评估）时只能加热，不能换料。最小例子：一个 [1, 768, 1, 16] 的张量占 $768\times16\times2&#x3D;24{,}576$ 字节。</p>
+<p><strong>权重编译期固化。</strong> 定义：权重张量被嵌进编译后的程序，编译后不可修改【原文，§2.1】。它是本文所有困难的源头：训练每一步都要更新权重，于是朴素做法是每步重编译。增量编译的发现是：程序对象有 <code>unloadWithQoS:</code>&#x2F;<code>loadWithQoS:</code> 两个方法，卸载后磁盘上的权重文件（BLOBFILE）可以改写，重载时不经过 <code>ANECCompile()</code>【原文，§5.1】。</p>
+<p><strong>IOSurface。</strong> 定义：macOS&#x2F;iOS 的跨进程共享内存对象，CPU 与 ANE 都能映射同一块物理内存，实现零拷贝【原文，§4.2】。与本文的关系：它既是 I&#x2F;O 通道，也是一组约束的来源——最小尺寸、多输入&#x2F;输出必须等大且按字母序绑定。</p>
+<p><strong>hexStringIdentifier。</strong> 定义：ANE 为程序分配的身份标识，由三个 SHA-256 哈希组合而成；当 MIL 文本与权重字典的键不变时，重载前后标识相同【原文，§5.1】。它是增量编译能”复用同一个程序对象”的关键。</p>
+<p><strong>LoRA。</strong> 定义：冻结基座 $W_{\mathrm{base}}$，用低秩矩阵 $A\in\mathbb{R}^{d\times r}$、$B\in\mathbb{R}^{r\times d}$ 做增量，$Y&#x3D;XW_{\mathrm{base}}+\alpha(XA)B$【原文，式 1】。与本文的关系：既然权重会固化，那就把会变的部分（适配器）变成输入。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CoreML</td>
+<td>公开框架，运行时自选 CPU&#x2F;GPU&#x2F;ANE</td>
+<td>稳定、官方支持</td>
+<td>不能强制 ANE、不能看程序、不能训练</td>
+<td>绕过 CoreML，直接调私有 API</td>
+</tr>
+<tr>
+<td>MLX &#x2F; llama.cpp &#x2F; MLC-LLM</td>
+<td>用 GPU 或 CPU 跑 LLM</td>
+<td>吞吐更高（MLX 在 M4 Max 上高于 ANE）</td>
+<td>完全不用 ANE</td>
+<td>把 ANE 作为独立硅片利用起来</td>
+</tr>
+<tr>
+<td>maderix</td>
+<td>逆向私有 API，硬件级基准</td>
+<td>首次直接访问 ANE</td>
+<td>没有 LLM 运行时与编译器</td>
+<td>在其上构建编译器、运行时与训练</td>
+</tr>
+<tr>
+<td>ANEgpt</td>
+<td>在 ANE 上做 110M 模型前后向</td>
+<td>首次 ANE 训练 kernel</td>
+<td>恢复训练即 NaN；Python 编排；无编译器</td>
+<td>修三个 NaN bug；Objective-C 运行时；图 IR 编译器</td>
+</tr>
+<tr>
+<td>Orion v1.0</td>
+<td>每步全量重编译 + <code>exec()</code> 重启</td>
+<td>能跑</td>
+<td>重编译占每步 83.9%</td>
+<td>v2.0 增量编译</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-形式化问题"><a href="#4-1-形式化问题" class="headerlink" title="4.1 形式化问题"></a>4.1 形式化问题</h3><p><strong>输入</strong>：Transformer 模型的计算图与权重；对推理是 token 序列，对训练是 TinyStories 的样本。<strong>输出</strong>：推理的下一 token 分布；训练的更新后权重。<strong>目标</strong>：在 ANE 上稳定、可复现地完成 LLM 推理与多步训练，并尽量提高 ANE 的有效利用率。<strong>硬约束</strong>：表 3 的 20 条 ANE 约束（见 §8.2）；每进程约 119 次编译；fp16 动态范围 $\pm65{,}504$。<strong>评价指标</strong>：解码&#x2F;预填充吞吐、每步训练时间、NaN 次数、与 CPU 基线的 argmax 一致率【原文，§8】。</p>
+<h3 id="4-2-根因与表象"><a href="#4-2-根因与表象" class="headerlink" title="4.2 根因与表象"></a>4.2 根因与表象</h3><p><strong>表象一</strong>：ANEgpt 恢复训练后第二步即 NaN。<strong>根因</strong>：三个相互作用的 bug——程序在加载检查点权重之前编译（前后向权重不一致）、fp16 溢出级联、BLOBFILE 写入损坏【原文，§7】。</p>
+<p><strong>表象二</strong>：v1.0 训练每步 5.1 s，其中 4.2 s 在重编译。<strong>根因</strong>：权重固化（约束 #7）加上每进程编译上限（约束 #5），使每步必须重编译 60 个带权 kernel 并重启进程【原文，§5】。</p>
+<p><strong>表象三</strong>：ANE 解码 170 tok&#x2F;s 低于 CPU 的 283 tok&#x2F;s。<strong>根因</strong>：单 token 解码时每个程序的派发与 IOSurface 往返开销无法被摊薄【原文，§8.1、图 6】。</p>
+<h3 id="4-3-最小定量例子：为什么权重固化对训练是致命的"><a href="#4-3-最小定量例子：为什么权重固化对训练是致命的" class="headerlink" title="4.3 最小定量例子：为什么权重固化对训练是致命的"></a>4.3 最小定量例子：为什么权重固化对训练是致命的</h3><p>【推导，数值来自原文 §5】一个 110M 模型有 60 个带权 kernel。若每个 kernel 的编译需要约 70 ms，而真正的计算只有约 0.9 s，那么每步：</p>
+<p>$$T_{\mathrm{step}}^{\mathrm{v1}}&#x3D;908+60\times70&#x3D;908+4{,}200&#x3D;5{,}108\ \mathrm{ms},$$</p>
+<p>编译占 $4{,}200&#x2F;5{,}108&#x3D;82.2%$（原文报 83.9%，见 §10 的口径讨论）。更进一步，每进程约 119 次编译的上限意味着每步 60 次编译只能撑一步（两步需 120 次），所以 v1.0 每步都要 <code>exec()</code> 重启【推导】。训练 1,000 步需要 1,000 次重启。这不是”慢一点”的问题，而是训练范式与硬件模型根本冲突。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：ANE 的所有困难都可以追溯到"编译后派发 + 权重固化"这一个模型。Orion 的两招——增量编译与适配器即输入——分别对应"权重必须变"和"权重可以不变、变的是输入"两种情形。</div>
+
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：ANE-约束目录"><a href="#5-1-创新一：ANE-约束目录" class="headerlink" title="5.1 创新一：ANE 约束目录"></a>5.1 创新一：ANE 约束目录</h3><p><strong>观察到什么？</strong> 在 18 个会话、161 项工程任务中，反复遇到 MIL 编译失败、评估报错和静默数值损坏【原文，§3】。<strong>为什么可利用？</strong> 这些失败大多是确定性的，只要在编译器里显式检查，就能把运行期崩溃变成编译期报错。<strong>改变了哪一步？</strong> 把”写 MIL → 试跑 → 看报错”变成”图 IR → 约束校验 pass → MIL”。<strong>收益</strong>：13 个前端全部通过自动 diff 工具验证与手写 MIL 结构等价【原文，§4.1】。<strong>代价</strong>：约束来自逆向，未来系统版本可能改变。<strong>去掉会怎样？</strong> 退回 ANEgpt 的字符串拼接方式，错误只能在运行期暴露。</p>
+<h3 id="5-2-创新二：增量编译"><a href="#5-2-创新二：增量编译" class="headerlink" title="5.2 创新二：增量编译"></a>5.2 创新二：增量编译</h3><p><strong>观察到什么？</strong> <code>_ANEModel</code> 对象有 <code>unloadWithQoS:</code> 与 <code>loadWithQoS:</code>；卸载后可以改磁盘上的 BLOBFILE；MIL 文本与权重字典的键不变时，<code>hexStringIdentifier</code> 不变【原文，§5.1】。<strong>为什么可利用？</strong> 编译器输出的微码与 MIL 都没变，只有权重字节需要刷新，所以根本不需要再调用编译器。<strong>改变了哪一步？</strong> 把”新建描述符 → 编译 → 加载新身份”三步换成”卸载 → 写文件 → 重载”。<strong>收益</strong>：每 kernel 约 70 ms → 约 8–9 ms；彻底消除 119 次编译上限；单进程运行【原文，§5.3、表 6】。<strong>代价</strong>：仍有约 494 ms 的磁盘 I&#x2F;O；必须正确移交临时目录的所有权，否则旧程序析构时会删掉共享目录【原文，§5.3】。<strong>去掉会怎样？</strong> 回到 v1.0 的每步重启。</p>
+<h3 id="5-3-创新三：LoRA-适配器即输入"><a href="#5-3-创新三：LoRA-适配器即输入" class="headerlink" title="5.3 创新三：LoRA 适配器即输入"></a>5.3 创新三：LoRA 适配器即输入</h3><p><strong>观察到什么？</strong> 权重固化使得换一个适配器就要重编译。<strong>改变了哪一步？</strong> 把 $A$、$B$ 从”编译期常量”改为”运行时 IOSurface 输入”，基座 $W_{\mathrm{base}}$ 仍然固化【原文，§6.1】。<strong>收益</strong>：换适配器只需换输入数据，零重编译、零缓存失效【原文，§6.3】。<strong>代价</strong>：暴露出三条新约束（#18–20：多输入等大、按字母序绑定、从字节 0 紧凑读取）；论文承认 LoRA 目前只接入了编译器前端与加载器，尚未接入完整的推理流水线【原文，§9】。</p>
+<h3 id="5-4-创新四：三个-NaN-bug-的修复"><a href="#5-4-创新四：三个-NaN-bug-的修复" class="headerlink" title="5.4 创新四：三个 NaN bug 的修复"></a>5.4 创新四：三个 NaN bug 的修复</h3><p>（i）延迟编译：先加载检查点再编译；（ii）激活钳位：softmax 与 LayerNorm 前钳位到 $[-65504,+65504]$；（iii）梯度 sanitization：写 BLOBFILE 前 NaN → 0、$\pm\infty\to\pm65504$，并在加载后做一次 NaN&#x2F;Inf 校验【原文，§7.1–§7.3】。这些是工程正确性贡献，不是新算法，但没有它们训练根本跑不起来。</p>
+<p><strong>哪些是真正的新思想？</strong>【推演】增量编译是本文最有价值的发现：它揭示了一条一般性原理——<strong>程序身份与数据分离</strong>。只要运行时用”代码 + 键”而不是”代码 + 数据字节”来识别程序，权重就可以绕过编译器更新。LoRA 即输入是已有思路（把常量变输入）在 ANE 约束下的具体实现；编译器与 NaN 修复是扎实的工程贡献。</p>
+<h3 id="5-5-新旧方案数据流对照"><a href="#5-5-新旧方案数据流对照" class="headerlink" title="5.5 新旧方案数据流对照"></a>5.5 新旧方案数据流对照</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs text">v1.0：每步全量重编译                              v2.0：增量编译<br>──────────────────────────────────                ──────────────────────────────────<br>Adam 更新 → 新权重 W&#x27;                              Adam 更新 → 新权重 W&#x27;<br>     │                                                  │<br>     ▼                                                  ▼<br>为 60 个 kernel 各自：                             为 60 个 kernel 各自：<br>  新建 _ANEInMemoryModelDescriptor（~3 ms）          M.unloadWithQoS(21)<br>  ANECCompile()（30–80 ms）                          写 W&#x27; 到 M.tmpDir 下的 BLOBFILE<br>  加载新模型身份（~30 ms）                           M.loadWithQoS(21)<br>     │                                                  │<br>     ▼                                                  ▼<br>编译计数 +60；逼近 119 上限 → exec() 重启（~50 ms）  hexStringIdentifier 不变，无编译<br>     │                                                  │<br>     ▼                                                  ▼<br>前向/反向 ~908 ms                                 前向/反向 ~849 ms<br>──────────────────────────────────                ──────────────────────────────────<br>每步 5,108 ms；1 步/进程                           每步 1,345 ms；单进程<br></code></pre></td></tr></table></figure>
+
+<p>【推导，据 §5 与图 2 整理】</p>
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>单位</th>
+<th>取值</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$N_{\mathrm{wb}}$</td>
+<td>带权 kernel 数</td>
+<td>个</td>
+<td>60</td>
+<td>否（由模型与切分决定）</td>
+</tr>
+<tr>
+<td>$t_{\mathrm{desc}}$</td>
+<td>新建描述符 + MIL 解析</td>
+<td>ms&#x2F;kernel</td>
+<td>约 3</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_{\mathrm{cc}}$</td>
+<td><code>ANECCompile()</code></td>
+<td>ms&#x2F;kernel</td>
+<td>30–80</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_{\mathrm{id}}$</td>
+<td>加载新模型身份</td>
+<td>ms&#x2F;kernel</td>
+<td>约 30</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_{\mathrm{rl}}$</td>
+<td>卸载 + 写文件 + 重载</td>
+<td>ms&#x2F;kernel</td>
+<td>约 8–9</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_{\mathrm{cmp}}$</td>
+<td>前向 + 反向计算时间</td>
+<td>ms&#x2F;step</td>
+<td>908（v1.0）&#x2F; 849（v2.0）</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_{\mathrm{step}}$</td>
+<td>每步总时间</td>
+<td>ms&#x2F;step</td>
+<td>由上两项决定</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$L_{\max}$</td>
+<td>每进程编译上限</td>
+<td>次</td>
+<td>约 119</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_{\mathrm{exec}}$</td>
+<td><code>exec()</code> 重启开销</td>
+<td>ms</td>
+<td>约 50</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$W_{\mathrm{base}},A,B,\alpha$</td>
+<td>LoRA 的基座、低秩矩阵、缩放</td>
+<td>—</td>
+<td>$A\in\mathbb{R}^{d\times r}$，$B\in\mathbb{R}^{r\times d}$</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-权重固化的开销模型"><a href="#6-2-权重固化的开销模型" class="headerlink" title="6.2 权重固化的开销模型"></a>6.2 权重固化的开销模型</h3><p><strong>要解决什么问题？</strong> 量化”每步重编译”对训练的影响，并给出增量编译的收益上界。<strong>出发点</strong>【原文，§5、§5.3】：全量编译每个 kernel 要做三件事，增量编译只做一件事。</p>
+<p>$$T_{\mathrm{step}}^{\mathrm{v1}}&#x3D;T_{\mathrm{cmp}}+N_{\mathrm{wb}},(t_{\mathrm{desc}}+t_{\mathrm{cc}}+t_{\mathrm{id}}),\qquad T_{\mathrm{step}}^{\mathrm{v2}}&#x3D;T_{\mathrm{cmp}}+N_{\mathrm{wb}},t_{\mathrm{rl}}$$</p>
+<p><strong>每一项含义</strong>：$t_{\mathrm{desc}}$ 是创建 <code>_ANEInMemoryModelDescriptor</code> 与解析 MIL；$t_{\mathrm{cc}}$ 是真正的编译；$t_{\mathrm{id}}$ 是把新身份加载进 ANE；$t_{\mathrm{rl}}$ 是一次卸载–写–重载循环。<strong>增量编译的收益</strong>：</p>
+<p>$$\Delta T&#x3D;N_{\mathrm{wb}},(t_{\mathrm{desc}}+t_{\mathrm{cc}}+t_{\mathrm{id}}-t_{\mathrm{rl}}).$$</p>
+<p><strong>成立条件</strong>：MIL 文本与权重字典的键在更新前后完全一致（否则 <code>hexStringIdentifier</code> 改变，不再是”同一个程序”）；权重写入是原子的或至少在重载前完成；临时目录的所有权被正确移交。</p>
+<p><strong>手算（一）：单 kernel 与单步</strong>【推导】。取 $t_{\mathrm{desc}}&#x3D;3$，$t_{\mathrm{cc}}&#x3D;37$（取 30–80 的低端附近以匹配实测），$t_{\mathrm{id}}&#x3D;30$：$t_{\mathrm{compile}}&#x3D;70$ ms，与 $4{,}200&#x2F;60&#x3D;70$ ms 一致。取 $t_{\mathrm{rl}}&#x3D;8.23$ ms（$494&#x2F;60$）。于是 $\Delta T&#x3D;60\times(70-8.23)&#x3D;60\times61.77&#x3D;3{,}706$ ms，正好等于 $4{,}200-494$。重编译加速比 $70&#x2F;8.23&#x3D;8.5\times$，与原文一致。</p>
+<p><strong>手算（二）：1,000 步训练的总时间差异</strong>【推导】。</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>v1.0</th>
+<th>v2.0</th>
+<th>差异</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>每步计算</td>
+<td>908 ms</td>
+<td>849 ms</td>
+<td>−59 ms</td>
+</tr>
+<tr>
+<td>每步重编译&#x2F;重载</td>
+<td>4,200 ms</td>
+<td>494 ms</td>
+<td>−3,706 ms</td>
+</tr>
+<tr>
+<td>每步总计</td>
+<td>5,108 ms</td>
+<td>1,343 ms（原文表 6 为 1,345，舍入）</td>
+<td>−3,765 ms</td>
+</tr>
+<tr>
+<td>1,000 步总计</td>
+<td>$5{,}108$ s $&#x3D;85.1$ min</td>
+<td>$1{,}343$ s $&#x3D;22.4$ min</td>
+<td>−62.7 min</td>
+</tr>
+<tr>
+<td>整步加速比</td>
+<td>—</td>
+<td>$5{,}108&#x2F;1{,}343&#x3D;3.80\times$</td>
+<td>—</td>
+</tr>
+<tr>
+<td>重编译占比</td>
+<td>$4{,}200&#x2F;5{,}108&#x3D;82.2%$</td>
+<td>$494&#x2F;1{,}343&#x3D;36.8%$</td>
+<td>−45.4 pp</td>
+</tr>
+</tbody></table>
+<p>逐项验证：$1{,}000\times5{,}108\ \mathrm{ms}&#x3D;5{,}108\ \mathrm{s}$，除以 60 得 $85.1$ min，与原文”约 85 min”一致；$1{,}000\times1{,}345\ \mathrm{ms}&#x3D;1{,}345\ \mathrm{s}&#x3D;22.4$ min，与原文一致。</p>
+<p><strong>边界与剩余空间</strong>【推演】：增量编译后仍有 494 ms 花在磁盘 I&#x2F;O 上。若将来能做到内存内修补权重（原文 §9 提到的方向），把 $t_{\mathrm{rl}}$ 降到约 1 ms，则每步约 $849+60&#x3D;909$ ms，1,000 步约 15.2 min，相对 v1.0 为 $5.6\times$。也就是说 v2.0 距离”编译开销消失”的极限还有约 7 分钟的空间。</p>
+<h3 id="6-3-编译上限与进程重启"><a href="#6-3-编译上限与进程重启" class="headerlink" title="6.3 编译上限与进程重启"></a>6.3 编译上限与进程重启</h3><p><strong>模型</strong>【推导】：每进程最多编译 $L_{\max}\approx119$ 次；v1.0 每步编译 $N_{\mathrm{wb}}&#x3D;60$ 次，所以每 $k&#x3D;\lfloor L_{\max}&#x2F;N_{\mathrm{wb}}\rfloor&#x3D;\lfloor119&#x2F;60\rfloor&#x3D;1$ 步必须重启一次。1,000 步需要 1,000 次重启，共 $1{,}000\times50\ \mathrm{ms}&#x3D;50$ s。注意 $908+4{,}200&#x3D;5{,}108$ 恰好等于表 6 的每步总时间，说明这 50 ms 的重启开销<strong>没有</strong>计入每步时间；计入后 v1.0 的 1,000 步约为 $85.1+0.83&#x3D;85.9$ min。v2.0 不再有编译，上限约束自然消失。</p>
+<h3 id="6-4-LoRA-融合式与开销"><a href="#6-4-LoRA-融合式与开销" class="headerlink" title="6.4 LoRA 融合式与开销"></a>6.4 LoRA 融合式与开销</h3><p><strong>公式</strong>【原文，式 1】：$Y&#x3D;XW_{\mathrm{base}}+\alpha\cdot(XA)B$，$W_{\mathrm{base}}\in\mathbb{R}^{d\times d}$ 固化为 BLOBFILE 权重，$A\in\mathbb{R}^{d\times r}$、$B\in\mathbb{R}^{r\times d}$ 为 IOSurface 输入。</p>
+<p><strong>手算（三）</strong>【推演，数值自造】：取 $d&#x3D;768$，$r&#x3D;8$，序列长度 $S&#x3D;16$（满足约束 #4 的最小序列维）。</p>
+<ul>
+<li>基座：$XW_{\mathrm{base}}$ 的乘加数为 $S\cdot d\cdot d&#x3D;16\times768\times768&#x3D;9{,}437{,}184$。</li>
+<li>$XA$：$16\times768\times8&#x3D;98{,}304$ 次乘加；$(XA)B$：$16\times8\times768&#x3D;98{,}304$ 次乘加；合计 $196{,}608$，占基座的 $196{,}608&#x2F;9{,}437{,}184&#x3D;2.1%$。</li>
+<li>适配器字节：$A$ 为 $768\times8\times2&#x3D;12{,}288$ B，$B$ 为 $8\times768\times2&#x3D;12{,}288$ B。注意力块的 LoRA 前端有 8 个适配器矩阵（Q、K、V、O 各一对），共 $196{,}608$ B。</li>
+<li>约束 #18 要求同一程序的所有输入 IOSurface 分配大小相同；若块内最大输入是 $X$（$16\times768\times2&#x3D;24{,}576$ B），则 8 个适配器都要按 24,576 B 分配，适配器实际数据只占一半；约束 #20 要求从缓冲区起始处紧凑写入。</li>
+</ul>
+<h3 id="6-5-fp16-钳位"><a href="#6-5-fp16-钳位" class="headerlink" title="6.5 fp16 钳位"></a>6.5 fp16 钳位</h3><p><strong>公式</strong>【原文，式 2】：$\hat x_i&#x3D;\mathrm{clamp}(x_i,-65504,+65504)$。<strong>含义</strong>：fp16 最大有限值为 65,504，超出即变为 $\pm\infty$，经 softmax 与交叉熵传播为 NaN；钳位只影响本就异常的激活。<strong>边界</strong>【推演】：若正常激活本身接近 65,504，钳位会引入偏差；对 LayerNorm 前的输入而言，这通常意味着上游已经溢出，钳位只是把 NaN 变成”大数”，根因仍需排查。</p>
+<h3 id="6-6-适配器即输入与增量重载：切换成本的量级对比"><a href="#6-6-适配器即输入与增量重载：切换成本的量级对比" class="headerlink" title="6.6 适配器即输入与增量重载：切换成本的量级对比"></a>6.6 适配器即输入与增量重载：切换成本的量级对比</h3><p>【推演】两条路径解决的是同一类问题——“权重变了但不想重编译”——但成本相差几个数量级。</p>
+<ul>
+<li><strong>增量重载</strong>：每个带权 kernel 约 8.23 ms，主要是磁盘写入；切换一次完整模型（60 个 kernel）约 494 ms。</li>
+<li><strong>适配器即输入</strong>：以 §6.4 的例子为例，一层注意力块的 8 个适配器共约 196,608 B，按约束 #18 统一分配后仍是同一量级。由于 IOSurface 是零拷贝共享内存，”传递”只是让 ANE 从这块内存读取，不涉及磁盘；额外的计算只有基座的约 2.1%。切换一次适配器所需的时间量级是一次评估调用的派发开销（毫秒级以下），而不是数百毫秒。</li>
+</ul>
+<p>因此二者适用于不同场景：<strong>训练</strong>中每步都要更新全部权重，只能走增量重载；<strong>多任务推理</strong>中基座不变、只有低秩部分变化，适配器即输入几乎免费。代价是后者要求适配器足够低秩、数量受输入约束限制，并且编译器要额外处理等大分配与字母序绑定。论文没有给出两种路径的直接对比数据【原文未明确说明】，以上为本文按公式与约束所做的估算。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：增量编译把每个带权 kernel 的更新成本从"描述符 + 编译 + 身份"三项（约 70 ms）压成"卸载–写–重载"一项（约 8 ms）；它成立的前提是程序身份只由代码与键决定，与权重字节无关。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-一次”卸载-→-改写-BLOBFILE-→-重载”的完整手推"><a href="#7-1-一次”卸载-→-改写-BLOBFILE-→-重载”的完整手推" class="headerlink" title="7.1 一次”卸载 → 改写 BLOBFILE → 重载”的完整手推"></a>7.1 一次”卸载 → 改写 BLOBFILE → 重载”的完整手推</h3><p>【原文，算法 1；源码 <code>core/ane_runtime.m</code> 的 <code>orion_program_reload_weights</code>，本文已核对该函数的存在与调用顺序】设训练进入第 $t$ 步的权重更新阶段，带权 kernel 共 60 个，编号 $k&#x3D;1,\dots,60$，每个 kernel 对应一个程序对象 $P_k$，持有模型句柄 $M_k$ 与临时目录 <code>tmpDir_k</code>（目录名即 <code>hexStringIdentifier</code>，内含 <code>model.mil</code> 与 <code>weights/</code> 子目录）【源码核对】。</p>
+<p><strong>第 0 步：Adam 更新（CPU）。</strong> 优化器在 CPU 上算出新权重 $W’$；梯度已做 sanitization（NaN → 0，$\pm\infty\to\pm65504$）。</p>
+<p><strong>第 1 步：对 $k&#x3D;1$，卸载。</strong> 调用 <code>M_1.unloadWithQoS(21)</code>，把程序从 ANE 移除；<code>loaded</code> 标志置假。</p>
+<p><strong>第 2 步：改写权重文件。</strong> 遍历 $W’$ 中的每个路径 $p$：去掉 <code>@model_path/</code> 前缀得到相对路径，把数据写到 <code>tmpDir_1/p</code>（源码用 <code>writeToFile:atomically:NO</code>，即直接覆盖）。文件格式遵循约束 #8：偏移量从块头起算 64 字节，而不是从文件起始算 128 字节；写错会得到”垃圾权重”而不报错。</p>
+<p><strong>第 3 步：重载。</strong> 调用 <code>M_1.loadWithQoS(21)</code>。此时不创建新的描述符、不解析 MIL、不调用 <code>ANECCompile()</code>；由于 MIL 文本与权重字典的键都没变，ANE 仍然认它是同一个程序。</p>
+<p><strong>第 4 步：对 $k&#x3D;2,\dots,60$ 重复第 1–3 步。</strong> 每个 kernel 约 8.23 ms，60 个合计约 494 ms。</p>
+<p><strong>第 5 步：所有权移交（只在创建新程序对象的路径上出现）。</strong> 若实现不是复用旧对象而是以旧程序为”捐赠者”（donor）创建新程序，两者共享同一个 <code>tmpDir</code>；源码在 <code>donor-&gt;tmpDir</code> 上先 <code>CFRelease</code> 再置空，并注释”Steal tmpDir ownership from donor so release won’t delete the shared dir”。否则旧程序析构时 <code>orion_release_program</code> 会删掉共享目录，新程序下次重载即失败【原文，§5.3；源码核对】。</p>
+<p><strong>第 6 步：继续下一步训练。</strong> 单进程，无 <code>exec()</code> 重启，编译计数不变。</p>
+<p><strong>状态变化汇总</strong>【推导】：ANE 上驻留的程序数在卸载瞬间减 1、重载后恢复；磁盘上 60 组 BLOBFILE 被覆盖；<code>hexStringIdentifier</code> 全部不变；编译计数保持启动时的 72（60 带权 + 12 静态）。被淘汰的方案：v1.0 的”新建描述符 + 编译 + 新身份”（每 kernel 约 70 ms）与”每步 <code>exec()</code> 重启”（约 50 ms 且丢失所有缓存）。</p>
+<h3 id="7-2-推理流水线与训练流水线"><a href="#7-2-推理流水线与训练流水线" class="headerlink" title="7.2 推理流水线与训练流水线"></a>7.2 推理流水线与训练流水线</h3><p><strong>推理（GPT-2 124M）</strong>【原文，§4.4】：（i）预填充——CPU 分词与嵌入，ANE 以 32&#x2F;64&#x2F;128&#x2F;256&#x2F;512&#x2F;1024 的序列桶跑 12 层预填充程序并填充 KV cache；（ii）解码——每个 token 经过完整模型，序列维至少为 16（约束 #4）；（iii）采样——logits 回到 CPU 做温度&#x2F;top-$p$ 采样。首次调用编译 24 个程序约 1,015 ms。</p>
+<p><strong>训练（Stories110M）</strong>【原文，§4.5】：启动时编译 72 个程序（60 带权 + 12 静态 SDPA 反向 kernel）；每步 ANE 跑 <code>fwdAttn</code>、<code>fwdFFN</code>，CPU 算 NLL 损失，ANE 跑 <code>ffnBwd</code>、<code>sdpaBwd1</code>、<code>sdpaBwd2</code>、<code>qkvBwd</code>，CPU 用 <code>cblas_sgemm</code> 算 $\nabla W$ 与 Adam，然后增量重载 60 个带权程序（约 494 ms）。</p>
+<p><strong>伪代码</strong>【推导，据 §4.5、§5.2 整理】：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">startup:<br>    load checkpoint W            # 先加载，再编译（修复 bug 1）<br>    for k in 1..72: P[k] &lt;- compile_and_load(frontend[k], W)<br>for step in 1..1000:<br>    for layer: ANE.run(P.fwdAttn[layer]); ANE.run(P.fwdFFN[layer])<br>    loss, dlogits &lt;- CPU.nll(logits, targets)<br>    for layer: ANE.run(P.ffnBwd, P.sdpaBwd1, P.sdpaBwd2, P.qkvBwd)<br>    gW &lt;- CPU.sgemm(...)         # sanitise: NaN-&gt;0, inf-&gt;+-65504<br>    W &lt;- CPU.adam(W, gW)<br>    for k in 1..60:<br>        P[k].model.unloadWithQoS(21)<br>        for (path, data) in W&#x27;[k]: write(P[k].tmpDir/path, data)   # BLOBFILE, 64B offset<br>        P[k].model.loadWithQoS(21)       # no ANECCompile(); hexStringIdentifier unchanged<br>    if step % K == 0: save_checkpoint(W)<br></code></pre></td></tr></table></figure>
+
+<h3 id="7-3-解码路径上的布局与约束手推"><a href="#7-3-解码路径上的布局与约束手推" class="headerlink" title="7.3 解码路径上的布局与约束手推"></a>7.3 解码路径上的布局与约束手推</h3><p>【推演，张量尺寸按约束 #4、#20 与 §4.2 的布局规则推得；论文未给出逐层的张量尺寸】解码一个 token 时，CPU 侧得到形状为 $[1,768]$ 的 fp16 激活。为了满足约束 #4 的最小 IOSurface 与”序列维 ≥16”，运行时把它放进 [1, 768, 1, 16] 的 surface（$768\times16\times2&#x3D;24{,}576$ 字节），真实数据只占第一列；按约束 #20，ANE 会从缓冲区字节 0 开始把它当作紧凑的 [1,C,1,S] 数据读取，所以运行时必须按 ANE 的 [1, C, 1, S] 顺序写入，而不是按 CPU 习惯的 [S, C] 顺序。接着 12 层各执行注意力与 FFN 两个程序（共 24 个），每个程序的输出若不止一个，必须等大并按字母序命名（#2、#3）；KV cache 由运行时增量更新。最后 logits 回到 CPU 做采样。整个过程里 ANE 实际计算的时间只占每 token 5.88 ms 的一小部分，其余是 24 次派发与 surface 往返——这正是 §9.2 得出”解码受开销支配”的原因。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><h3 id="8-1-编译器：图-IR-→-优化-pass-→-MIL"><a href="#8-1-编译器：图-IR-→-优化-pass-→-MIL" class="headerlink" title="8.1 编译器：图 IR → 优化 pass → MIL"></a>8.1 编译器：图 IR → 优化 pass → MIL</h3><p><strong>论文描述的流水线</strong>【原文，§4.1】：图 IR 支持 27 种操作并带有显式的张量形状；五个 pass 在定点循环中运行，最多 20 次迭代：（1）死代码消除 DCE——从输出反向标记可达节点，删除不可达节点；（2）恒等消除——删除同类型 cast、同形状 reshape、恒等转置；（3）cast 融合——消除 fp16 → fp32 → fp16 的往返；（4）SRAM 标注——估算工作集是否超过 32 MB 片上 SRAM 预算，超过则告警（性能下降约 30%）；（5）ANE 约束校验——检查被禁算子（concat）、最小张量尺寸、权重字典要求、输出变量活性。之后由 MIL 代码生成器输出带 BLOBFILE 权重引用的文本 MIL。</p>
+<p><strong>代码核对</strong>【源码核对，<code>compiler/pipeline.c</code>，34 行】：仓库中有 7 个 <code>pass_*.c</code> 文件；<code>orion_pipeline_optimize</code> 的定点循环（<code>MAX_ITERATIONS 20</code>）实际运行 <code>orion_pass_identity</code>、<code>orion_pass_cast</code>、<code>orion_pass_dce</code>，而 <code>orion_pass_conv_bias</code> 被注释掉，注释写明”ANE MIL 的 conv 不支持 bias&#x3D;，偏置保留为独立的 add(conv, bias) 节点”——这与约束 #13 一致。循环结束后 <code>orion_pipeline_ane_passes</code> 运行 <code>orion_pass_sram</code> 与 <code>orion_pass_uniform_outputs</code>；ANE 约束校验（<code>pass_ane_validate</code>）由调用方单独触发。与论文的”五个 pass”相比，代码多了一个”统一输出尺寸”pass（对应约束 #2），少启用了一个 conv 偏置融合 pass。</p>
+<p><strong>图 IR 的 27 种操作</strong>【原文，表 4】：数据类 input&#x2F;const&#x2F;identity；线性类 conv1x1&#x2F;matmul；逐元素 add&#x2F;sub&#x2F;mul&#x2F;neg；激活 relu&#x2F;tanh&#x2F;sigmoid；数学 exp&#x2F;pow&#x2F;sqrt&#x2F;rsqrt；归约 reduce_sum&#x2F;reduce_mean&#x2F;reduce_max；形状 reshape&#x2F;transpose&#x2F;split&#x2F;pad&#x2F;slice；其他 cast&#x2F;softmax&#x2F;concat_banned。</p>
+<p><strong>13 个已验证前端</strong>【原文，§4.1】：GPT-2 推理的预填充注意力、预填充 FFN、解码投影、解码 FFN、最终 LayerNorm；Stories110M 训练的前向注意力、前向 FFN、FFN 反向、SDPA 反向第 1&#x2F;2 部分、QKV 反向、分类器前向、词表 softmax。源码中它们位于 <code>compiler/frontends/</code>（<code>gpt2_prefill.c</code>、<code>gpt2_decode.c</code>、<code>gpt2_final.c</code>、<code>stories_train.c</code>、<code>classifier_softmax.c</code>、<code>lora.c</code>）。</p>
+<p><strong>运行时与调用链</strong>【源码核对】：<code>core/ane_runtime.m</code> 中的 <code>orion_release_program</code>（卸载并释放，删除 <code>tmpDir</code>）、<code>orion_program_reload_weights</code>（增量编译）；<code>core/ane_program_cache.m</code> 以（模型名、层号、序列长度、权重版本）为复合键缓存程序，命中时跳过编译【原文，§4.2】；<code>core/iosurface_tensor.m</code> 负责 CPU 的 [seq, d_model] 与 ANE 的 [1, d_model, 1, seq] 之间的转置；<code>core/lora_adapter.m</code> 的 <code>orion_lora_load</code> 从 BLOBFILE（128 字节头 + fp16）读入 IOSurface，并用统一的序列长度创建各适配器张量（对应约束 #18）。</p>
+<h3 id="8-2-20-条-ANE-约束逐条列表"><a href="#8-2-20-条-ANE-约束逐条列表" class="headerlink" title="8.2 20 条 ANE 约束逐条列表"></a>8.2 20 条 ANE 约束逐条列表</h3><p>【原文，表 3】来源：P &#x3D; 先前工作（maderix 或 hollance），O &#x3D; Orion 开发中发现，P∗ &#x3D; 先前记录并由 maderix&#x2F;ANEgpt 代码确认。</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>约束</th>
+<th>症状</th>
+<th>解法</th>
+<th>来源</th>
+<th>本文新发现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>concat MIL 算子被 ANE 编译器拒绝</td>
+<td>编译失败</td>
+<td>拆成多个程序</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>2</td>
+<td>多输出缓冲区必须等大</td>
+<td>评估时 0x1d 错误</td>
+<td>把输出填充到最大尺寸</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>3</td>
+<td>多输出 surface 按字母序排列</td>
+<td>静默数据错误</td>
+<td>按排序后的名字命名输出</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>4</td>
+<td>评估所需 IOSurface 最小约 49 KB</td>
+<td>评估时 0x1d 错误</td>
+<td>序列维填充到 ≥16</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>5</td>
+<td>每进程约 119 次编译上限</td>
+<td>静默失败或崩溃</td>
+<td><code>exec()</code> 重启；v2.0 用增量编译消除</td>
+<td>P</td>
+<td>否</td>
+</tr>
+<tr>
+<td>6</td>
+<td>SDPA 的因果掩码被静默忽略</td>
+<td>注意力结果错误</td>
+<td>手工因果掩码</td>
+<td>P∗</td>
+<td>部分</td>
+</tr>
+<tr>
+<td>7</td>
+<td>权重在编译期固化</td>
+<td>权重过时</td>
+<td>更新后重编译；v2.0 用增量重载</td>
+<td>P</td>
+<td>否</td>
+</tr>
+<tr>
+<td>8</td>
+<td>BLOBFILE 偏移是 uint64 的 64 字节而非 128</td>
+<td>垃圾权重</td>
+<td>在 MIL 引用中写正确偏移</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>9</td>
+<td>MIL 文本须为 NSData* 而非 NSString*</td>
+<td>立即崩溃</td>
+<td>编码为 UTF-8 数据</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>10</td>
+<td>gelu 不是合法 MIL 激活</td>
+<td>编译失败</td>
+<td>用 tanh 近似</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>11</td>
+<td>权重字典必须是 @{} 而非 nil</td>
+<td>立即崩溃</td>
+<td>传空字典</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>12</td>
+<td>matmul 转置标志需要具名常量</td>
+<td>MIL 被拒</td>
+<td>生成 const 节点</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>13</td>
+<td>conv 不支持 bias&#x3D; 参数</td>
+<td>MIL 被拒</td>
+<td>拆成独立的 add</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>14</td>
+<td>输出变量必须引用（优化后）存活的节点</td>
+<td>程序无效</td>
+<td>DCE 后更新引用</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>exec()</code> 重启开销约 50 ms</td>
+<td>延迟成本</td>
+<td>每进程批量多步</td>
+<td>P</td>
+<td>否</td>
+</tr>
+<tr>
+<td>16</td>
+<td>32K 通道的卷积被拒绝</td>
+<td>编译失败</td>
+<td>CPU 回退或分块</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>17</td>
+<td>1×1 卷积比 matmul 快 3 倍</td>
+<td>性能差距</td>
+<td>优先用卷积形式</td>
+<td>P</td>
+<td>否</td>
+</tr>
+<tr>
+<td>18</td>
+<td>多输入 surface 必须等大分配</td>
+<td>评估时 0x1d 错误</td>
+<td>所有输入按最大尺寸分配</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>19</td>
+<td>多输入 surface 按字母序绑定</td>
+<td>静默数据错误</td>
+<td>按排序后的名字命名输入</td>
+<td>O</td>
+<td>是</td>
+</tr>
+<tr>
+<td>20</td>
+<td>ANE 把平坦缓冲区当作紧凑的 [1,C,1,S] 读取</td>
+<td>静默数据错误</td>
+<td>数据从缓冲区起始处写入</td>
+<td>O</td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p><strong>论文内部的计数不一致</strong>【原文，§3 与表 3 对照】：正文说”六条（#5、#7、#15、#17 以及部分 #6）由先前工作首次记录”，但括号里只列了 5 条编号；正文与摘要又说”其余 14 条为本文新发现”。按表 3 的来源列统计，标 P 的有 #5、#7、#15、#17 共 4 条，标 P∗ 的有 #6 共 1 条，标 O 的有 15 条。因此”14 条新发现”与表 3 的 15 条 O 不一致，而”六条先前记录”与括号中的 5 条编号也不一致。本文照录表的来源列，不做取舍。</p>
+<p><strong>按类别的组织</strong>【原文，§3】：MIL IR 限制（#1、6、10、12、13、16）；内存与 I&#x2F;O 约束（#2、3、4、8、9、11、18、19、20）；编译限制（#5、7、14、15）；性能特征（#16、17）。注意 #16 同时出现在”MIL IR 限制”与”性能特征”两个类别中。</p>
+<h3 id="8-3-如何阅读与复现代码"><a href="#8-3-如何阅读与复现代码" class="headerlink" title="8.3 如何阅读与复现代码"></a>8.3 如何阅读与复现代码</h3><p>【源码核对，仅依据仓库目录树】建议的阅读顺序：（1）<code>compiler/graph.h</code>、<code>compiler/graph.c</code>——图 IR 的节点与边；（2）<code>compiler/pipeline.c</code>——pass 的组织方式；（3）<code>compiler/pass_*.c</code>——各 pass 的具体规则；（4）<code>compiler/frontends/</code>——13 个前端如何用 <code>core/mil_builder.m</code> 拼出 MIL；（5）<code>compiler/codegen.m</code> 与 <code>compiler/mil_diff.m</code>——代码生成与结构等价性检查；（6）<code>core/ane_runtime.m</code>——编译、加载、卸载、增量重载与私有 API 调用；（7）<code>kernels/training/stories_train.m</code>——训练循环。对应的测试在 <code>tests/</code> 下，与本文机制直接相关的有 <code>test_delta_compile.m</code>、<code>test_program_swap.m</code>、<code>test_lora.m</code>、<code>test_ane_passes.m</code>、<code>test_program_cache.m</code>、<code>test_train_smoke.m</code>；<code>model/convert/hf_to_blobs_gpt2.py</code> 是论文所说的”一次性权重转换”脚本；<code>archive/milgen/</code> 保留了手写 MIL 生成器，可作为对照。构建入口为根目录的 <code>Makefile</code>，命令行在 <code>apps/cli/</code>。本文没有运行过这些测试，上述路径只保证存在于仓库目录树中。</p>
+<h3 id="8-4-九维分析表"><a href="#8-4-九维分析表" class="headerlink" title="8.4 九维分析表"></a>8.4 九维分析表</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文&#x2F;源码说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>ANE 原生布局为 [1, C, 1, S] 的 fp16，CPU 侧为 [seq, d_model]，运行时负责转置【原文，§4.2】；线性层优先表达为 1×1 卷积（约束 #17）</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>编译器：最多 20 次迭代的定点循环【原文，§4.1】；训练：每层顺序执行前向&#x2F;反向程序，再对 60 个 kernel 顺序重载【原文，§4.5、§5.2】</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>32 MB 片上 SRAM，超出后性能降约 30%（SRAM 标注 pass 只告警不改变代码）【原文，§2.1、§4.1】；IOSurface 共享内存零拷贝</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>每次派发的 IOSurface 往返是解码的主要开销；增量编译每步要写 60 组 BLOBFILE 到磁盘【原文，§5.3、§8.1】</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>程序缓存以（模型名、层号、序列长度、权重版本）为键，命中跳过编译【原文，§4.2】；增量编译复用整个程序对象与微码</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>CPU&#x2F;ANE 分工见表 5：Transformer 前后向（dx）在 ANE；采样、Adam、$\nabla W$ 累加、NLL 损失、分类器反向、嵌入查表在 CPU【原文，§4.3】</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>$\nabla W$ 用 <code>cblas_sgemm</code> 配合 GCD 并行【原文，§4.3、§4.5】；ANE 内部并行由微码决定，论文未说明</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>27 算子图 IR → 优化 pass → 文本 MIL + BLOBFILE 引用 → <code>_ANECompiler</code> → E5 微码；私有类经 <code>dlopen()</code> 与 <code>objc_getClass()</code> 从 <code>AppleNeuralEngine.framework</code> 加载【原文，§2.2、§4.1】</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>13 个前端与手写 MIL 做自动 diff；ANE 与 CPU 推理对同一提示生成完全相同的 64 个 token，最大 logit 误差 0.073；训练 0 NaN；BLOBFILE 加载后 NaN&#x2F;Inf 校验【原文，§4.1、§8.1、§7.3】</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这 20 条约束里有一大半的共同点是"出错时不报错，而是给出错误的数据"（#3、#6、#7、#8、#19、#20）。编译器必须主动把这类约束变成检查项，否则只能靠逐层比对数值来发现。</div>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-训练：算力去了哪里"><a href="#9-1-训练：算力去了哪里" class="headerlink" title="9.1 训练：算力去了哪里"></a>9.1 训练：算力去了哪里</h3><p>【推演，以下为按论文数字做的估算】训练吞吐 0.612（v1.0）&#x2F; 0.656（v2.0）TFLOPS 是按<strong>计算时间</strong>而不是整步时间计算的：两者之比 $0.612\times913&#x2F;849&#x3D;0.658$ 与 0.656 吻合。相对 ANE 实测峰值约 19 TFLOPS，ANE 利用率只有约 3.5%；若按整步时间计算，v1.0 约 0.11 TFLOPS、v2.0 约 0.42 TFLOPS。利用率低的原因在表 5：$\nabla W$、分类器反向、嵌入、损失、Adam 都在 CPU 上，ANE 只承担前后向的 dx 部分，而且 32K 通道的分类器无法用卷积表达。</p>
+<p><strong>收益的因果链</strong>：增量编译不改任何计算，只改”权重更新”这一步的实现，所以计算时间几乎不变（908 → 849 ms，差异可能是测量噪声），整步加速 $5{,}108&#x2F;1{,}345&#x3D;3.8\times$ 完全来自 $4{,}200\to494$ ms【原文，图 8】。</p>
+<p><strong>每步处理了多少 token？</strong>【推演】论文没有直接给出序列长度，但可以从吞吐反推：$0.612\ \mathrm{TFLOPS}\times0.913\ \mathrm{s}\approx5.6\times10^{11}$ FLOP&#x2F;步。若按前向加反向约 $6\times N_{\mathrm{param}}$ FLOP&#x2F;token 估算，每步约 $5.6\times10^{11}&#x2F;(6\times1.1\times10^{8})\approx850$ 个 token；在 grad_accum 为 4 的设置下约合每个微批 212 个 token。这一数字只是量级，用来说明 ANE 利用率的分母——即便 ANE 只负责前后向的 dx 部分，3.5% 的利用率仍表明大量时间花在派发、往返与 CPU 侧算子上。</p>
+<h3 id="9-2-推理：解码为什么慢于-CPU"><a href="#9-2-推理：解码为什么慢于-CPU" class="headerlink" title="9.2 推理：解码为什么慢于 CPU"></a>9.2 推理：解码为什么慢于 CPU</h3><p><strong>手算（四）</strong>【推导，数值来自表 9 与图 6、图 10】：ANE 解码 170 tok&#x2F;s，即每 token 5.88 ms；CPU 283 tok&#x2F;s，即 3.53 ms。GPT-2 124M 每 token 的乘加约 $1.24\times10^8$，对应 ANE 路径的有效算力约 $2\times1.24\times10^8&#x2F;5.88\times10^{-3}\approx42$ GFLOP&#x2F;s，远低于 19 TFLOPS，说明解码完全受开销支配而非算力或带宽支配。图 10 给出裸派发开销约 0.03 ms，而解码每 token 约 5.78 ms 的差距被解释为 12 层上的 IOSurface 往返；按 24 个程序（12 层 × 注意力&#x2F;FFN）平摊，每个程序约 0.24 ms。</p>
+<p><strong>预填充</strong>：首次调用含约 1,015 ms 编译（24 个程序，约 42 ms&#x2F;程序），之后缓存的预填充吞吐为 165 tok&#x2F;s【原文，表 9】。这一数字低于解码的 170 tok&#x2F;s，与”长序列能摊薄派发开销”的论述方向相反；论文未解释（见 §10.3）。</p>
+<p><strong>单个算子的收益</strong>【原文，表 11】：词表 32,000 的 softmax 在 ANE 上 2.40 ms、CPU 81.11 ms（33.8×）；分类器前向 1.06 ms 对 10.77 ms（10.2×）；RMSNorm 反向 0.21 ms 对 0.18 ms（约 1×）。这说明 ANE 对”大宽度、可并行”的算子有优势，对小算子或串行逻辑没有。</p>
+<p><strong>理想模型的适用性</strong>：对 ANE 上的单个程序，$T_{\mathrm{compute}}&#x3D;F&#x2F;P_{\mathrm{effective}}$ 与 $T_{\mathrm{memory}}&#x3D;Q&#x2F;BW_{\mathrm{effective}}$ 之和再叠加固定的派发与 IOSurface 往返开销，才能解释实测；对解码这种 $F$ 极小的情形，固定开销项占主导，这也是 maderix 发现”16–64 算子的深图利用率 94%、单算子约 30%”的原因【原文，§2.3】。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>GPT-2 124M 推理（表 9、图 6）</td>
+<td>Mac Studio M4 Max（16 ANE 核、40 GPU 核、16 CPU 核、64 GB），macOS 15</td>
+<td>CPU 解码（<code>cblas_sgemm</code>）283 tok&#x2F;s、3.48 ms&#x2F;tok</td>
+<td>ANE 解码 170 tok&#x2F;s、5.76 ms&#x2F;tok（p50）；ANE 预填充首调 12 tok&#x2F;s、缓存后 165 tok&#x2F;s；首调编译约 1,015 ms</td>
+<td>ANE 可直接运行 LLM；首调有编译成本</td>
+<td>ANE 解码慢于 CPU；预填充缓存后吞吐低于解码</td>
+</tr>
+<tr>
+<td>CPU–ANE 一致性（§8.1）</td>
+<td>提示 “The meaning of life is”，贪心 64 token</td>
+<td>CPU fp32</td>
+<td>token 级 100% 一致；最大 logit 误差 0.073（12 层）</td>
+<td>布局、fp16↔fp32 转换、SDPA 分解未引入可观察分歧</td>
+<td>仅一个提示</td>
+</tr>
+<tr>
+<td>训练 v1.0 vs v2.0（表 6、表 10、图 7–9）</td>
+<td>Stories110M，TinyStories，lr $3\times10^{-4}$，grad_accum 4</td>
+<td>v1.0 全量重编译 + <code>exec()</code> 重启</td>
+<td>计算 908 → 849 ms；重编译 4,200 → 494 ms；整步 5,108 → 1,345 ms（3.8×）；1,000 步约 85 → 22.4 min；0 NaN</td>
+<td>增量编译消除了训练的主要瓶颈</td>
+<td>v2.0 损失终值高于 v1.0（9.6 对 6.2）</td>
+</tr>
+<tr>
+<td>稳定性压力测试（表 7、表 8）</td>
+<td>5 条独立恢复链，每链 5 步，每步新进程；lr $10^{-5}$</td>
+<td>无</td>
+<td>25 步 0 NaN&#x2F;Inf；5&#x2F;5 链单调下降；第 1 步损失 13.975±0.003，第 5 步 13.913±0.007；913±30 ms&#x2F;步；0.612 TFLOPS</td>
+<td>检查点–恢复周期无漂移</td>
+<td>仅证明机械稳定，不证明收敛</td>
+</tr>
+<tr>
+<td>单算子对比（表 11）</td>
+<td>Stories110M 的三个算子</td>
+<td>CPU</td>
+<td>softmax 33.8×；分类器前向 10.2×；RMSNorm 反向约 1×</td>
+<td>ANE 对特定算子有数量级优势</td>
+<td>只测了三个算子</td>
+</tr>
+<tr>
+<td>框架对比（表 12）</td>
+<td>定性比较</td>
+<td>MLX、llama.cpp、MLC-LLM、CoreML</td>
+<td>Orion 是唯一直接面向 ANE 且支持训练的</td>
+<td>填补空白</td>
+<td>不比较绝对性能</td>
+</tr>
+</tbody></table>
+<h3 id="10-1-头条数字核对"><a href="#10-1-头条数字核对" class="headerlink" title="10.1 头条数字核对"></a>10.1 头条数字核对</h3><ul>
+<li><strong>4,200 → 494 ms、8.5×</strong>：$4{,}200&#x2F;494&#x3D;8.50$，核对通过【推导】。</li>
+<li><strong>整步 3.8×</strong>：$5{,}108&#x2F;1{,}345&#x3D;3.80$，核对通过；但 $849+494&#x3D;1{,}343$，表 6 写 1,345，属舍入。</li>
+<li><strong>重编译占比</strong>：$4{,}200&#x2F;5{,}108&#x3D;82.2%$，原文写 83.9%；$494&#x2F;1{,}345&#x3D;36.7%$，原文写 36.8%。前者差 1.7 个百分点，无法由表中数字复现【推导】。</li>
+<li><strong>170+ tok&#x2F;s</strong>：表 9 的 ANE 解码为 170 tok&#x2F;s，摘要写”170+”；同一张表里 CPU 为 283 tok&#x2F;s，论文也在 §8.1 与 §9 承认 ANE 解码更慢【原文】。引用这一数字时应同时注明 CPU 基线。</li>
+</ul>
+<h3 id="10-2-公平性与口径"><a href="#10-2-公平性与口径" class="headerlink" title="10.2 公平性与口径"></a>10.2 公平性与口径</h3><p>v1.0 与 v2.0 使用相同的模型、数据集、学习率与梯度累积，速度比较是公平的。但损失曲线的比较不公平：v1.0 每步一个进程、v2.0 单进程，两者的数据加载器看到的样本顺序不同，原文把 v2.0 曲线”停在哪更高”归因于此，并强调加速”纯粹是机械性的”【原文，图 7 说明】。读者应把 v2.0 的结果理解为”同样步数下更省时间”，而不是”同样时间的更好模型”。</p>
+<h3 id="10-3-论文内部的不一致与未解释之处"><a href="#10-3-论文内部的不一致与未解释之处" class="headerlink" title="10.3 论文内部的不一致与未解释之处"></a>10.3 论文内部的不一致与未解释之处</h3><ol>
+<li><strong>v2.0 损失终值 8.9 对 9.6</strong>：§7.4 写 v2.0 1,000 步”loss: 12.3 → 8.9”，图 7 说明写”loss 12.3 → 9.6”【原文】。两处不一致，本文无法判断哪一个是最终值。</li>
+<li><strong>派发开销 0.095 ms 对 0.03 ms</strong>：表 1 与 §1 引用 maderix 的”约 0.095 ms”，图 10 说明写 Orion 自己测得的”约 0.03 ms”【原文】。两者可能测量口径不同（是否含 XPC 往返），论文未说明。</li>
+<li><strong>IOSurface 往返”每次派发约 2.3 ms”</strong>：图 6 说明如此表述；但解码每 token 总共只有 5.76 ms，若 24 个程序每个都 2.3 ms 则远超此数，而图 10 把 5.78 ms 归因于”跨 12 层”的往返。三个数字之间无法同时成立【推导】。</li>
+<li><strong>缓存命中跳过的编译开销”约 11 ms&#x2F;程序”</strong>（§4.2）与 §5.3 的分解（描述符约 3 ms + 编译 30–80 ms + 身份约 30 ms，实测约 70 ms&#x2F;kernel）不一致【原文】；推理首调的 1,015 ms&#x2F;24 ≈ 42 ms&#x2F;程序又是第三个数字。</li>
+<li><strong>约束计数</strong>：见 §8.2。</li>
+<li><strong>“12 个静态 SDPA 反向 kernel，每层 6 个”</strong>：按此说法模型只有 2 层，与 110M 参数模型的规模不符；论文未写明 Stories110M 的层数，60 个带权 kernel 与层数的关系也未说明【原文，§4.5】。</li>
+<li><strong>约束 #4 的”约 49 KB”与示例的 24,576 字节</strong>：正文说最小 IOSurface 约 49 KB，紧接着的示例把 [1,768,1,1]（3,072 字节）填充到 [1,768,1,16]（24,576 字节）即满足要求；两个数字的关系未解释【原文，§3】。</li>
+<li><strong>分类器前向在 ANE 上</strong>：约束 #16 说 32K 通道卷积被拒、需要 CPU 回退，§4.3 把”分类器反向”放在 CPU；但表 11 显示”分类器前向”在 ANE 上只需 1.06 ms，§4.1 也把”分类器前向”列为已验证前端。前向究竟以卷积还是 matmul、是否分块，论文未说明【原文】。</li>
+<li><strong>预填充缓存后 165 tok&#x2F;s 低于解码 170 tok&#x2F;s</strong>：与”开销在长序列下被摊薄”的论述方向相反，论文未解释【原文，表 9】。</li>
+</ol>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><p><strong>论文自述的局限</strong>【原文，§9】：依赖私有 API；增量编译仍占每步 36.8%；只在 M4 Max 验证；训练未评估下游任务；不支持 INT8&#x2F;INT4 量化；没有学习率调度；LoRA 未接入完整推理流水线。</p>
+<p><strong>【推演】补充的失效场景与可验证反例</strong>：</p>
+<ol>
+<li><strong>系统更新改变私有 API</strong>。若 <code>hexStringIdentifier</code> 的计算把权重字节也纳入哈希，增量编译就退化为”重载一个新程序”，收益消失。<strong>验证方法</strong>：在升级 macOS 前后各跑一次增量编译，记录重载耗时与标识是否变化。</li>
+<li><strong>权重字典的键发生变化</strong>。例如给模型新增一个 LoRA 融合层会改变键集合，此时不能走增量路径。<strong>验证方法</strong>：故意改名一个权重键，观察是否触发重新编译或加载失败。</li>
+<li><strong>磁盘写入的原子性</strong>。源码用 <code>atomically:NO</code> 直接覆盖文件，若写入中途崩溃，BLOBFILE 可能处于半新半旧状态；训练重启后加载检查点可恢复，但若直接复用临时目录就会读到损坏权重。<strong>验证方法</strong>：在写文件阶段注入中断，检查加载后的 NaN&#x2F;Inf 校验是否报警。</li>
+<li><strong>增量编译对小模型不划算</strong>。当 $N_{\mathrm{wb}}\cdot t_{\mathrm{rl}}$ 大于一次全量编译（例如只有 2 个带权 kernel 且 $t_{\mathrm{cc}}$ 很小）时没有收益；不过增量编译的主要动机之一是绕开 119 次上限，即使更慢也可能必要。<strong>验证方法</strong>：对 $N_{\mathrm{wb}}\in{2,8,32,60}$ 分别测量两条路径。</li>
+<li><strong>fp16 钳位掩盖溢出</strong>。钳位把 NaN 变成大数，损失曲线看起来平滑，但模型可能已在错误的方向上更新。<strong>验证方法</strong>：统计每步被钳位的元素比例，若持续大于 0 则排查上游缩放。</li>
+<li><strong>ANE 解码的适用边界</strong>。对 GPT-2 124M 这类小模型，ANE 解码不如 CPU；只有当模型足够大、每 token 计算量足以摊薄约 5.8 ms 的往返开销时，ANE 才可能在解码上胜出。<strong>验证方法</strong>：对不同参数量的模型测解码吞吐并拟合 $T_{\mathrm{tok}}&#x3D;a+b\cdot N_{\mathrm{param}}$。</li>
+</ol>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>是否适合迁移？</strong> 读者场景是闭源或半闭源的小算力 NPU、CNN&#x2F;AIISP&#x2F;ViT、整网融合与行级 Tile。Orion 的具体做法（私有 API、IOSurface、BLOBFILE）不可直接搬，但它系统暴露的<strong>约束类型</strong>与<strong>应对模式</strong>几乎一一对应到我们的日常问题：片上 SRAM 预算对应片内 Buffer；最小序列维 16 对应最小 Tile 高度；多输出等大与字母序对应融合 kernel 的输出绑定；concat 被禁对应融合断点；深图利用率高对应整网融合的动机；权重固化对应离线模型中的常量折叠。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SRAM 标注 pass（32 MB 预算，超出降 30%）</td>
+<td>片内 Buffer 有限的 NPU 上决定融合范围与 Tile</td>
+<td>在编译期估算工作集并与片内预算比较，超限告警或切分</td>
+<td>预算大小与”超出后的代价”因芯片而异</td>
+<td>把 pass 的估算改为按 Buffer 实际容量、对齐与 Double Buffer 需求计算</td>
+<td>片内峰值占用估计误差、实测性能拐点</td>
+</tr>
+<tr>
+<td>1×1 卷积优先与 [1,C,1,S] 布局</td>
+<td>NPU 对特定布局&#x2F;算子形式有强烈偏好</td>
+<td>编译器把等价算子改写为硬件偏好的形式并统一布局</td>
+<td>偏好的形式各不相同</td>
+<td>针对目标 NPU 建立算子形式–性能表</td>
+<td>改写前后单算子耗时、整网一致性</td>
+</tr>
+<tr>
+<td>深图利用率高（16–64 算子 94%，单算子约 30%）</td>
+<td>小算子过多导致派发开销主导</td>
+<td>整网融合以摊薄派发</td>
+<td>融合受片内 Buffer 与算子兼容性约束</td>
+<td>按 Buffer 预算选融合断点</td>
+<td>融合前后派发次数、利用率</td>
+</tr>
+<tr>
+<td>concat 被禁、conv 不支持 bias</td>
+<td>某些算子组合无法融合</td>
+<td>把”禁止组合”写成编译期校验，自动拆分</td>
+<td>禁止列表因芯片而异</td>
+<td>维护约束表并在图优化 pass 中检查</td>
+<td>编译期拦截率、运行期失败率</td>
+</tr>
+<tr>
+<td>多输出等大、按字母序绑定</td>
+<td>融合 kernel 有多个输出时的内存与绑定顺序</td>
+<td>编译器自动填充并确定性重命名输出</td>
+<td>绑定规则不同</td>
+<td>在代码生成阶段统一处理</td>
+<td>输出数据正确性</td>
+</tr>
+<tr>
+<td>最小 IOSurface（序列维 ≥16）</td>
+<td>行级 Tile 的最小高度约束</td>
+<td>对不足最小高度的尾块做填充</td>
+<td>最小值不同</td>
+<td>Tile 规划器加入最小高度约束</td>
+<td>尾块填充开销、正确性</td>
+</tr>
+<tr>
+<td>增量编译：程序身份与数据分离</td>
+<td>离线模型权重固化，微调&#x2F;更新需重新编译</td>
+<td>若运行时以”代码 + 键”识别程序，则可绕过编译器更新权重</td>
+<td>取决于厂商运行时的身份计算方式</td>
+<td>验证目标平台的程序标识是否依赖权重字节</td>
+<td>重载耗时、是否触发重编译</td>
+</tr>
+<tr>
+<td>LoRA 适配器即输入</td>
+<td>多任务共享基座、避免重编译</td>
+<td>把会变的低秩部分改为运行时输入，基座仍固化</td>
+<td>多输入等大与最小尺寸约束增加 I&#x2F;O 开销</td>
+<td>把适配器作为图输入并参数化形状</td>
+<td>切换延迟、重编译次数、I&#x2F;O 字节</td>
+</tr>
+<tr>
+<td>约束驱动的 CPU&#x2F;NPU 分工</td>
+<td>部分算子无法在 NPU 上表达或更慢</td>
+<td>按约束与实测收益决定算子落点</td>
+<td>—</td>
+<td>建立算子级收益表</td>
+<td>端到端延迟、一致性</td>
+</tr>
+</tbody></table>
+<p><strong>闭源 NPU”权重固化”约束对编译器设计的一般性影响</strong>【推演】：（1）编译器应把”程序结构”与”权重数据”在产物格式上分离，并保证结构相同、数据不同的两次编译得到相同的标识，这是增量更新的前提；（2）编译器应提供一个开关，把选定的常量提升为输入（即 LoRA 即输入的推广），代价是输入数量、等大分配与最小尺寸带来的 I&#x2F;O 开销；（3）编译次数或编译时间受限的平台需要程序缓存与编译预算管理，长跑服务不能依赖”随时重编译”；（4）训练场景下，优化器与权重写入应放在编译器之外的数据路径上，编译器只负责一次性的结构编译。<strong>与昇腾 OM 的类比</strong>【推演】：OM 离线模型同样在转换阶段把权重打包进模型文件，这与 ANE 的 BLOBFILE 固化在形式上相似；若业务需要频繁更新权重，通常要么重新转换模型，要么把权重改为输入——后者正是 Orion 的 LoRA 路径。具体到某个版本的 CANN 是否提供不重编译而更新 OM 权重的接口，本文未核实，应以官方文档为准，不作为结论。</p>
+<p><strong>融合与调度专项分析</strong>【推演】：Orion 的 CPU&#x2F;ANE 分工本质上是一张多分支 DAG 的静态切分——Transformer 前后向在 ANE，损失、优化器、分类器反向在 CPU，数据经 IOSurface 零拷贝交换。它给我们的直接启示有三点。其一，融合断点由”算子可表达性”决定（concat、32K 通道卷积、gather 不在 MIL），而不是只由性能决定；编译器需要一张禁用表并在断点处保证输出命名与尺寸满足绑定规则。其二，行级 Tile 的最小高度（约束 #4 的 16）与片上 SRAM 预算（32 MB）共同决定 Tile 的可行区间，SRAM 标注 pass 应从”告警”升级为”参与 Tile 决策”。其三，分支共享数据的生命周期问题在 Orion 中体现为临时目录的所有权移交——两个程序对象共享同一个目录，必须恰好有一方负责删除；这与我们管理跨算子共享 Buffer 的引用计数是同一类问题。</p>
+<p><strong>把”特征刻画”当作一种方法</strong>【原文，§9 “Implications for other NPUs”】：作者认为表 3 中的多数约束很可能是 ANE 微架构与编译器的产物，而不是 NPU 的本质限制，但”未文档化的限制、静默失败、编译期权重固化”这一模式可能同样存在于其他厂商的 NPU 上，并建议用”通过系统化探测来刻画约束”的方法论研究其他平台。【推演】对我们而言，这意味着面对一颗新的小算力 NPU 时，第一步不是急着写算子，而是像 Orion 的 161 项工程任务那样，用最小程序逐条探测：哪些算子被拒、最小张量尺寸、多输入&#x2F;输出的绑定规则、程序标识是否依赖权重字节、编译次数上限、派发开销与深图利用率曲线。这些探测结果直接决定编译器的约束表、Tile 规划器的下限与融合断点的选择。</p>
+<p><strong>建模思路</strong>【推演】：若把”每个算子放 CPU 还是 NPU、相邻算子是否融合、Tile 取多高”形式化为决策，固定参数为各算子在两类设备上的耗时、派发开销、片内 Buffer 容量、最小 Tile 高度；状态为（已调度算子集合、活跃张量及其位置、Buffer 占用）；约束为依赖合法、Buffer 不超限、禁止组合不融合、Tile 高度下限；目标 A 为端到端延迟最小，目标 B 为 CPU 与 NPU 之间的搬运字节最小。小图可穷举，大图可用 frontier 方法加剪枝，但需明确剪枝后的最优性边界。Orion 本身没有做这种联合优化，它的分工是手工设定的，这也是一个可改进之处。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>在目标 NPU 上建立基线：测单个 1×1 卷积、单个 matmul、以及 1&#x2F;4&#x2F;16&#x2F;64 算子链的耗时；测派发开销与片上 Buffer 容量拐点</td>
+<td>厂商参考数据</td>
+<td>单算子耗时、派发开销、Buffer 超限后的性能降幅</td>
+<td>三次重复偏差 &lt;5%</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小机制：实现 SRAM&#x2F;Buffer 标注 pass 与约束校验 pass，在一个含 concat、小尺寸输出、conv+bias 的子图上验证能全部在编译期拦截</td>
+<td>无 pass 的基线编译器</td>
+<td>拦截率、误报率</td>
+<td>已知违规 100% 被拦截，合法图无误报</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多分支子图：在含多输出的融合 kernel 上验证”等大填充 + 确定性命名”策略；在不同 Tile 高度（含最小高度以下的尾块）上验证正确性</td>
+<td>手工绑定</td>
+<td>正确性、填充开销、尾块耗时</td>
+<td>输出与参考逐元素一致</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：对目标 ViT&#x2F;CNN 网络按 Buffer 预算选融合断点，并验证”权重即输入”的开关对切换延迟的影响</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、派发次数、片内峰值、重编译次数</td>
+<td>延迟达标且正确性一致</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>E0 细节</strong>：输入 Shape 取推理常用的 $1\times C\times H\times W$ 一档；变量仅算子链长度与工作集大小；预期算子链越长、每次派发摊薄越多。失败判据：深图没有收益——排查算子间是否存在隐式同步。</li>
+<li><strong>E1 细节</strong>：输入为 10 个手工构造的违规子图与 10 个合法子图；预期全部正确分类。失败判据：出现运行期才暴露的错误——补充约束表。</li>
+<li><strong>E2 细节</strong>：输入为 2–4 个输出的融合 kernel，输出尺寸各异；预期填充后绑定正确。失败判据：输出错位——检查绑定顺序是否按名称排序。</li>
+<li><strong>E3 细节</strong>：采样 3 个典型网络；预期融合后派发次数下降一个数量级以上。失败判据：片内峰值超限导致回退——缩小融合范围。</li>
+</ul>
+<p><strong>模块与接口</strong>【推演】：<code>PassBufferBudget(graph, buffer_bytes)</code>、<code>PassConstraintCheck(graph, constraint_table)</code>、<code>PassUniformOutputs(graph)</code>、<code>PassConstToInput(graph, node_list)</code>。优先级：P0 为约束校验与输出统一；P1 为 Buffer 预算参与 Tile 决策；P2 为常量提升为输入。一天内可验证的是 E1；需要长期投入的是 E3 的联合调度。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：闭源 NPU 的”编译后派发 + 权重固化”不是不可逾越的——只要程序身份与数据分离，就能绕过编译器更新权重；只要把会变的部分变成输入，就能避免重编译。</p>
+<p><strong>核心问题</strong>：如何在不经过 CoreML 的情况下直接在 ANE 上稳定地推理与训练 LLM。</p>
+<p><strong>关键公式</strong>：$T_{\mathrm{step}}&#x3D;T_{\mathrm{cmp}}+N_{\mathrm{wb}},t_{\mathrm{update}}$，其中全量编译 $t_{\mathrm{update}}&#x3D;t_{\mathrm{desc}}+t_{\mathrm{cc}}+t_{\mathrm{id}}\approx70$ ms，增量重载 $t_{\mathrm{update}}&#x3D;t_{\mathrm{rl}}\approx8$ ms；LoRA $Y&#x3D;XW_{\mathrm{base}}+\alpha(XA)B$（式 1）；钳位 $\hat x&#x3D;\mathrm{clamp}(x,\pm65504)$（式 2）。</p>
+<p><strong>核心算法</strong>：卸载 → 改写 BLOBFILE → 重载（算法 1）。</p>
+<p><strong>收益机制</strong>：每步重编译 4,200 → 494 ms，整步 3.8×；消除 119 次编译上限与进程重启。</p>
+<p><strong>局限性</strong>：ANE 解码慢于 CPU；私有 API；仅 M4 Max；增量编译仍占 36.8%；LoRA 未端到端；论文内部多处数字不一致。</p>
+<p><strong>工程迁移价值</strong>：一张可直接对照的约束清单（禁止算子、最小尺寸、多输出绑定、片上预算、派发开销），以及”程序身份与数据分离”这一设计原则。</p>
+<p><strong>下一步实验</strong>：E1 约束校验 pass；验证目标平台的程序标识是否依赖权重字节。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>把运行期静默错误变成编译期检查</strong>。适用：硬件存在大量”不报错但给错数据”的行为。不适用：行为本身未被记录的新平台——此时先做特征刻画。</li>
+<li><strong>程序身份与数据分离</strong>。适用：需要频繁更新权重的编译型加速器。不适用：运行时把数据字节纳入程序标识的平台。</li>
+<li><strong>会变的量做成输入，不变的量留给编译器</strong>。适用：变化部分远小于不变部分（如低秩适配器）。不适用：输入数量或尺寸约束使 I&#x2F;O 开销超过重编译节省时。</li>
+<li><strong>用深图摊薄派发开销，但以片上预算为界</strong>。适用：派发开销相对计算不可忽略的小算力 NPU。不适用：单个算子已超出片上预算、必须切分的情形。</li>
+<li><strong>加速比要和基线一起报</strong>。Orion 的 170 tok&#x2F;s 只有与 CPU 的 283 tok&#x2F;s 并列才有意义。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>增量编译之所以可行，关键在于什么？A. ANE 支持运行时修改权重；B. 程序身份由 MIL 文本与权重字典的键决定，与权重字节无关；C. <code>ANECCompile()</code> 被并行化；D. BLOBFILE 被缓存到 SRAM。</li>
+<li>以下哪条约束会在不报错的情况下产生错误数据？A. #1 concat 被拒；B. #9 MIL 须为 NSData*；C. #19 多输入按字母序绑定；D. #11 权重字典不能为 nil。</li>
+<li>为什么 Orion 把 Adam 与 $\nabla W$ 放在 CPU 上？A. CPU 的 sgemm 更快；B. ANE 上权重不可变且部分算子不可表达；C. 为了节省 IOSurface；D. 为了利用 GCD。</li>
+</ol>
+<p><strong>公式与数值推导题</strong><br>4. 若某模型有 24 个带权 kernel，$t_{\mathrm{desc}}&#x3D;3$ ms、$t_{\mathrm{cc}}&#x3D;50$ ms、$t_{\mathrm{id}}&#x3D;30$ ms、$t_{\mathrm{rl}}&#x3D;9$ ms，计算每步节省的时间；若每步计算 600 ms，整步加速比是多少？<br>5. 对 $d&#x3D;512$、$r&#x3D;4$、$S&#x3D;16$，计算 LoRA 分支相对基座的乘加比例，以及一对适配器的 fp16 字节数。</p>
+<p><strong>算法执行题</strong><br>6. 写出 <code>orion_program_reload_weights</code> 对一个 kernel 的三步操作及各自的失败后果。<br>7. 若新旧程序共享同一临时目录而未做所有权移交，下一次重载会发生什么？说明原因。</p>
+<p><strong>工程设计题</strong><br>8. 你要为一个闭源 NPU 的编译器增加”权重即输入”开关。说明需要修改图 IR 的哪些部分、输入绑定要满足哪些约束、如何评估其开销。<br>9. 设计一个片上 Buffer 预算 pass：输入是什么、如何估算工作集、超限时给出什么建议、如何验证估算准确性。</p>
+<p><strong>反例分析题</strong><br>10. 某平台的程序标识把权重字节的哈希也纳入计算。在此平台上增量编译会发生什么？请提出两种替代方案并说明各自的代价。</p>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>前置论文与资料</strong>：</p>
+<ul>
+<li>Hu et al. LoRA: Low-Rank Adaptation of Large Language Models（ICLR）——式 1 的来源。</li>
+<li>Eldan &amp; Li. TinyStories（arXiv:2305.07759）——训练数据集。</li>
+<li>Hollemans. Everything we know about the Apple Neural Engine（hollance&#x2F;neural-engine）——布局与算子偏好的早期总结。</li>
+<li>maderix. Inside the M4 Apple Neural Engine（两篇 Substack 文章）与 maderix&#x2F;ANE 仓库——私有 API 调用顺序与硬件测量。</li>
+</ul>
+<p><strong>直接相关论文</strong>：</p>
+<ul>
+<li>Xu et al. Characterizing and Optimizing AI Inference on Mobile NPUs（MobiSys）——Android 侧 NPU 的类似”未文档化约束”。</li>
+<li>Park et al. NPU-bench（IISWC）——系统化 NPU 基准方法。</li>
+<li>Shao et al. On-device Training of Large Language Models: A Survey（arXiv:2407.15390）——端侧训练现状。</li>
+<li>Dao et al. FlashAttention（NeurIPS）——对比 GPU 上可自定义 kernel 与 ANE 上固定指令集的差别。</li>
+</ul>
+<p><strong>后续改进方向</strong>【推演】：内存内权重修补；把 LoRA 接入完整推理流水线并量化 I&#x2F;O 开销；学习率调度与下游任务评估；在其他 Apple Silicon 与其他厂商 NPU 上复现约束清单。</p>
+<p><strong>阅读顺序</strong>：Hollemans → maderix → 本文 → LoRA → NPU-bench。先建立对 ANE 的直觉，再读本文的约束与增量编译，最后把方法迁移到其他平台。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2603.06728">arXiv:2603.06728</a></li>
+<li>代码：<a target="_blank" rel="noopener" href="https://github.com/mechramc/Orion">github.com&#x2F;mechramc&#x2F;Orion</a>（MIT）；本文核对了 <code>compiler/pipeline.c</code>、<code>core/ane_runtime.m</code>、<code>core/lora_adapter.m</code> 的关键函数</li>
+<li>Hu et al. LoRA: Low-Rank Adaptation of Large Language Models. ICLR.</li>
+<li>Eldan &amp; Li. TinyStories. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2305.07759">arXiv:2305.07759</a></li>
+<li>Hollemans. Everything we know about the Apple Neural Engine. <a target="_blank" rel="noopener" href="https://github.com/hollance/neural-engine">github.com&#x2F;hollance&#x2F;neural-engine</a></li>
+<li>maderix. Apple Neural Engine: Low-level Access and Benchmarking Tools. <a target="_blank" rel="noopener" href="https://github.com/maderix/ANE">github.com&#x2F;maderix&#x2F;ANE</a></li>
+<li>Dao et al. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. NeurIPS.</li>
+<li>Chen et al. TVM: An Automated End-to-End Optimizing Compiler for Deep Learning. OSDI.</li>
+<li>Chen et al. MLC-LLM: Universal LLM Deployment Engine with ML Compilation. arXiv:2312.04527.</li>
+<li>Shao et al. On-device Training of Large Language Models: A Survey. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2407.15390">arXiv:2407.15390</a></li>
+<li>Park et al. NPU-bench: A Comprehensive Benchmark Suite for Neural Processing Units. IISWC.</li>
+<li>Xu et al. Characterizing and Optimizing AI Inference on Mobile NPUs. MobiSys.</li>
+</ul>
+<!-- 事实核对记录：覆盖 arXiv:2603.06728v1 HTML 全文（2026-12-23 抓取），无附录。源码核对限于目录树与三个文件的定向检索，未通读。核对项：4,200/494 = 8.50；5,108/1,345 = 3.80；4,200/5,108 = 82.2%（原文 83.9%）；494/1,345 = 36.7%（原文 36.8%）；v2.0 损失终值 8.9（§7.4）对 9.6（图 7）；派发开销 0.095 ms（表 1）对 0.03 ms（图 10）；IOSurface 往返 2.3 ms/次（图 6）与每 token 5.76 ms 不相容；缓存命中编译开销 11 ms（§4.2）对 70 ms/kernel（§5.3）；约束来源计数：表 3 标 O 的有 15 条，正文称 14 条新发现、6 条先前记录但只列出 5 个编号；"12 个静态 SDPA 反向 kernel，每层 6 个"暗示 2 层；约束 #4 的 49 KB 与示例 24,576 字节关系未说明；约束 #16 与表 11 分类器前向在 ANE 上的表述待确认；预填充缓存后 165 tok/s 低于解码 170 tok/s 未解释。§6 手算中的 t_cc = 37 ms 为拟合实测 70 ms 所取，标注为推导。 -->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+        <a href="/tags/Compiler/" class="print-no-link">#Compiler</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+        <a href="/tags/ANE/" class="print-no-link">#ANE</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-17-orion-apple-neural-engine/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-18-quad-multi-lora-edge-npu/" title="AI Infra 论文精读（18）：QUAD——把 LoRA 权重当作运行时输入，一个模型服务多任务">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（18）：QUAD——把 LoRA 权重当作运行时输入，一个模型服务多任务</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-16-droidprefill-gui-agent-mobile-npu/" title="AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理">
+                        <span class="hidden-mobile">AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

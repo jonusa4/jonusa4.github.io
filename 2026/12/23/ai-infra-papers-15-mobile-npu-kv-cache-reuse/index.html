@@ -1,0 +1,2158 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs（Zhengxiang Huang, Shengheng Chen, Chaoyue Niu 等，上海交通大学 &amp; 阿里巴巴集团，EuroSys ‘27）· arXiv:2609.34727 · 代码：论文未给出官方代">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-15-mobile-npu-kv-cache-reuse/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs（Zhengxiang Huang, Shengheng Chen, Chaoyue Niu 等，上海交通大学 &amp; 阿里巴巴集团，EuroSys ‘27）· arXiv:2609.34727 · 代码：论文未给出官方代">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T08:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:44:12.837Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="KV-Cache">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="Prefill">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="推理">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 16:00" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          39k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          324 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs（Zhengxiang Huang, Shengheng Chen, Chaoyue Niu 等，上海交通大学 &amp; 阿里巴巴集团，EuroSys ‘27）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.34727">arXiv:2609.34727</a> · 代码：论文未给出官方代码链接 · 本文约 16000 字，阅读约 65 分钟。覆盖范围：arXiv 全文（含附录 A–G、算法 1–4、式 1–9）。<br>标注约定：<strong>【原文】</strong>&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；<strong>【推导】</strong>&#x3D; 本文明示的推导或解释；<strong>【推演】</strong>&#x3D; 本文作者的工程推演；<strong>【假设】</strong>&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Zhengxiang Huang、Shengheng Chen、Chaoyue Niu（通讯作者）、Yujie Sun、Zhaode Wang、Zeyu Zhao、Chengfei Lv、Fan Wu、Guihai Chen；上海交通大学、阿里巴巴集团 <strong>【原文】</strong></td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>EuroSys ‘27（22nd European Conference on Computer Systems，2027 年 4 月 19–23 日，摩洛哥拉巴特），DOI 10.1145&#x2F;3842654.3848526；arXiv 2609.34727 <strong>【原文】</strong></td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.34727">arXiv:2609.34727</a>；论文正文与附录均未给出官方代码仓库 <strong>【原文】</strong></td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>端侧 LLM 推理系统；跨请求 KV Cache 复用（前缀 + 非前缀）；移动 NPU 上的静态图执行</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>ExecuTorch + Qualcomm QNN HTP 后端；Hexagon NPU V75 &#x2F; V79 &#x2F; V81（分别对应 Snapdragon 8 Gen 3 &#x2F; 8 Elite &#x2F; 8 Elite Gen 5，即 Meizu 21、Xiaomi 15 Pro、Honor Magic 8，Table 2）<strong>【原文】</strong></td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中高。需要：Transformer prefill 与 KV cache、RoPE 位置编码、选择性重算（CacheBlend）、INT8&#x2F;INT4 量化与 Hadamard 旋转（SpinQuant）、动态规划、移动 SoC 存储层级（TCM &#x2F; LPDDR &#x2F; Flash）</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>一台带 Hexagon NPU 的 Android 手机 + ExecuTorch HTP 后端；需自行实现静态选择性重算图（含 chunk-pad-mask、scatter-gather、FP16 偏差计算）、多静态图 DP 调度器、SQLite 元数据 + 外部文件的 KV 存储与预取&#x2F;驱逐策略。无公开代码，复现成本高</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：把云端”按需选 token 重算”的动态非前缀 KV 复用算法，改造成一组<strong>预先编译好的静态 NPU 图</strong>（chunk-pad-mask 吸收形状动态性、FP16 偏差计算吸收数值动态性、DP 合并 chunk 吸收复用模式动态性），再用<strong>分层 KV 存储与二维流水</strong>把搬运藏到计算后面。</p>
+<ul>
+<li><strong>原来有什么问题</strong>：端侧长上下文 prompt 的 TTFT 随长度近线性增长，2k token 就到数秒；相同长度下移动 NPU 比云端 GPU 慢 2–5 倍（§1，Figure 1）。云端 KV 复用方案（vLLM&#x2F;SGLang 前缀缓存、CacheBlend 非前缀重算）依赖可编程 GPU 和充裕带宽，无法直接搬到静态图 NPU。</li>
+<li><strong>作者发现了什么</strong>：非前缀选择性重算有 5 种动态性（§2.1，Figure 4），其中 4 种可以用固定形状 + 掩码 + scatter-gather 在图内消化；第 5 种（复用模式动态性）本质上是”用哪张静态图、每次塞多少 token”的调度问题。此外，新 token 总是被重算，因此可以安全地”搭车”到选择性重算图里（§4.2）。</li>
+<li><strong>提出了什么</strong>：图内机制（chunk-pad-mask、强制末 token、scatter-gather、FP16 偏差 + $1&#x2F;\sqrt{D_{head}}$ 缩放）、按负载分布最小化期望延迟的静态图尺寸配置（式 2、3）、多静态图 DP 合并调度（式 4，附录 B 算法 1–3）、树–哈希–语义混合的闪存 KV 库、代价感知预取&#x2F;驱逐（式 6–9）、chunk × shard 二维 IO–CPU–NPU 流水（§6）。</li>
+<li><strong>效果如何</strong>：相对 ExecuTorch 无复用，prefill 加速 1.5×–5.4×；相对前缀缓存 1.3×–2.5×；TTFT 降低 40%–60%，精度损失 ≤ 4%；能耗降低 52%–77%（Xiaomi 15 Pro，Qwen3-4B，Table 3）<strong>【原文 §7】</strong>。</li>
+<li><strong>有哪些限制</strong>：消融只在单一配置上做（Qwen3-1.7B &#x2F; LoCoMo &#x2F; Xiaomi 15 Pro）；局部性模型的权重与函数形式未给出；多张静态图之间的切换开销未讨论；仅在 Qualcomm HTP 上实测；$r$ 固定为 0.25，未报告对 $r$ 的敏感性。</li>
+</ul>
+<p><strong>全文阅读地图</strong>：背景（§2：三类 token、CacheBlend 流程、移动 NPU 与存储层级）→ 瓶颈（§3：动态性 vs 静态性；56 MB 的 KV 与 200 ms 的闪存加载）→ 核心洞察（§4.1：chunk-pad-mask 与期望延迟最优尺寸；§4.2：新 token 可搭车 → DP）→ 算法（式 4，附录 B）→ 实现（§5 分层存储、附录 C&#x2F;D 的 LCS 与 SQLite 组织、§6 二维流水）→ 实验（§7：三工作负载 × 四模型 × 三手机）→ 局限（见本文 §11）。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进：从”每次全算”到”静态图上的选择性重算”"><a href="#3-1-技术演进：从”每次全算”到”静态图上的选择性重算”" class="headerlink" title="3.1 技术演进：从”每次全算”到”静态图上的选择性重算”"></a>3.1 技术演进：从”每次全算”到”静态图上的选择性重算”</h3><p><strong>【原文】</strong> 部分依据 §2.1、§8；<strong>【推导】</strong> 部分是本文对演进脉络的归纳。</p>
+<ol>
+<li><p><strong>最原始的方案：每个请求全量 prefill。</strong> 为什么？因为简单且无损：KV cache 只在单个请求的 decode 阶段内复用，请求结束即丢弃。计算量 $O(n \cdot d^2)$（$n$ 为 prompt 长度），数据流是逐层逐 token 写 KV、再读 KV 做注意力。当应用开始”把历史对话、检索到的文档、技能描述都塞进 prompt”时，同一份上下文被反复计算，TTFT 随 $n$ 线性上升（Figure 1(a)）。</p>
+</li>
+<li><p><strong>第一次改进：前缀缓存（prefix caching）。</strong> vLLM 的 PagedAttention（Kwon et al., 2023）把 KV 分页管理，SGLang 的 RadixAttention（Zheng et al., 2024）用基数树组织跨请求共享的前缀，ChunkAttention（Ye et al., 2024）进一步做前缀感知的 KV 块共享。由于前缀的 KV 不依赖后续 token，这种复用是<strong>无损</strong>的 <strong>【原文 §2.1】</strong>。遗留问题：只对”位于 prompt 开头的连续公共前缀”有效。</p>
+</li>
+<li><p><strong>第二次改进：非前缀复用。</strong> Prompt Cache（Gim et al., 2024）直接复用非前缀 chunk 的 KV，但由于丢失了位置依赖和跨 chunk 注意力，精度显著下降 <strong>【原文 §2.1】</strong>。CacheBlend（Yao et al., 2025）走了折中路线：在前几层比较”缓存 KV”和”全量重算 KV”，选出偏差最大的 top-$K$ 个 token 在后续层重算，其余直接复用；由于 KV 偏差跨层强相关，前几层的选择对后面仍然有效。计算量降到全量的 $r$ 倍（$r$ 为重算比例）<strong>【原文 §2.1】</strong>。遗留问题：这是为 GPU 上的 batch 推理设计的，整个流程充满了 GPU 喜欢而 NPU 讨厌的动态性。</p>
+</li>
+<li><p><strong>并行的存储侧演进：云端 KV 存储系统。</strong> Mooncake（Qin et al., 2025）以 KV 为中心、用本地存储换重算；RAGCache（Jin et al., 2025）用知识树组织检索增强的 KV；LMCache（Liu et al., 2025a）提供统一的 KV 缓存层；InfiniGen（Lee et al., 2024）只预取”必要”的 KV。它们都假设 GPU 侧带宽为 TB&#x2F;s 级、DRAM 为数百 GB 到 TB 级 <strong>【原文 Table 1】</strong>。</p>
+</li>
+<li><p><strong>端侧引擎的现状。</strong> ExecuTorch、MLC-LLM、llama.cpp、MediaPipe、mllm（Xu et al., 2025）、PowerInfer 2（Xue et al., 2024）等工作集中在高效 GEMM 核、异构调度、量化、稀疏性上；<strong>它们对跨请求 KV 复用、运行时分层 KV 管理和无损非前缀复用几乎没有支持</strong> <strong>【原文 §1、§8】</strong>。</p>
+</li>
+<li><p><strong>本文的位置。</strong> 它是第一个在移动 NPU 上实现前缀 + 非前缀 KV 复用的系统：不是发明新的复用算法（算法沿用 CacheBlend），而是<strong>把动态算法编译到静态执行模型上</strong>，并补齐端侧缺失的存储层级与流水调度 <strong>【原文 §1】</strong>。</p>
+</li>
+</ol>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>KV cache 与 prefill&#x2F;TTFT。</strong> Transformer 对第 $i$ 个 token 计算每层的 Key&#x2F;Value 张量并缓存；prefill 阶段处理整个 prompt，首 token 延迟即 TTFT。最小例子：$d_{head}&#x3D;128$、28 层、8 个 KV 头、INT8 量化，则每 token 的 KV 为 $2\times28\times8\times128&#x3D;57{,}344$ 字节 ≈ 56 KB——这正是论文给出的 Qwen3-1.7B 数值 <strong>【原文 §3.2】</strong>；【推导】该数值与上述结构反推一致（具体头数以模型配置为准）。</p>
+<p><strong>三类 token。</strong> 前缀可复用 token（位于与历史 prompt 相同的开头）、非前缀可复用 token（chunk 内容相同但位置不同）、新 token <strong>【原文 §2.1，Figure 3】</strong>。</p>
+<p><strong>RoPE 重旋转（rerotation）。</strong> 非前缀 chunk 的 KV 是在”旧位置”下算出来的；放到新 prompt 的新位置时，K 张量需要按位置差重旋转。端侧量化流程还要额外做 SpinQuant 的 Hadamard 变换反变换与反量化&#x2F;再量化 <strong>【原文 §6.1】</strong>。</p>
+<p><strong>静态图与 AOT 编译。</strong> 移动 NPU 的矩阵单元按固定形状的 tile 流水处理张量（Qualcomm 称 HMX tile），图构建、优化、编译只能离线完成；Qualcomm HTP、MediaTek APU、Apple ANE 都是这个模式 <strong>【原文 §2.2】</strong>。一个直接的后果：<strong>一张静态图跑一次的耗时几乎与有效 token 数无关</strong>——塞 1 个 token 和塞满付出的代价一样，这是本文 DP 调度器要利用的核心事实。</p>
+<p><strong>端侧存储层级。</strong> Cache&#x2F;TCM 2–8 MB；CPU LPDDR 8–16 GB、约 60 GB&#x2F;s；Flash 128 GB–1 TB、约 500 MB&#x2F;s。对比云端：HBM 1–3 TB&#x2F;s、CPU DRAM 50–300 GB&#x2F;s、分布式存储 0.5–2 GB&#x2F;s <strong>【原文 Table 1】</strong>。注意云端”最慢”的分布式存储仍比手机闪存快 1–4 倍。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>全量 prefill（ExecuTorch 原始实现）</td>
+<td>每请求独立计算全部 KV</td>
+<td>无损、实现简单</td>
+<td>重复上下文反复计算，TTFT 随长度线性增长</td>
+<td>跨请求复用 KV，只重算偏差大的 token</td>
+</tr>
+<tr>
+<td>前缀缓存（vLLM &#x2F; SGLang &#x2F; ChunkAttention）</td>
+<td>基数树匹配相同前缀直接复用</td>
+<td>无损；前缀命中时几乎零开销</td>
+<td>只覆盖开头连续前缀；端侧内存小导致频繁驱逐</td>
+<td>保留前缀树，并增加非前缀复用</td>
+</tr>
+<tr>
+<td>Prompt Cache 直接非前缀复用</td>
+<td>内容相同的 chunk 直接拿 KV</td>
+<td>复用空间大、计算最少</td>
+<td>丢失位置依赖与跨 chunk 注意力，精度下降约 30%（§7.2）</td>
+<td>选择性重算 top-$K$ 偏差 token</td>
+</tr>
+<tr>
+<td>CacheBlend（云端）</td>
+<td>前几层比偏差、重算 top-$K$</td>
+<td>精度损失小、计算降到 $r$ 倍</td>
+<td>依赖 GPU 动态执行与 TB&#x2F;s 带宽</td>
+<td>把算法映射到静态图 + 分层存储 + 流水</td>
+</tr>
+<tr>
+<td>云端 KV 存储系统（Mooncake &#x2F; RAGCache &#x2F; LMCache）</td>
+<td>分布式、多级 KV 池</td>
+<td>容量大、带宽高</td>
+<td>不适配手机带宽与容量</td>
+<td>树–哈希–语义混合闪存库 + 代价感知预取&#x2F;驱逐</td>
+</tr>
+<tr>
+<td>端侧引擎（mllm &#x2F; PowerInfer 2 &#x2F; MNN）</td>
+<td>高效 kernel、异构、稀疏</td>
+<td>单请求性能好</td>
+<td>无跨请求 KV 复用</td>
+<td>在其上增加复用层与调度器</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-输入、输出、目标、约束与假设"><a href="#4-1-输入、输出、目标、约束与假设" class="headerlink" title="4.1 输入、输出、目标、约束与假设"></a>4.1 输入、输出、目标、约束与假设</h3><p><strong>【原文】</strong> 综合 §2–§3；<strong>【推导】</strong> 为本文整理。</p>
+<ul>
+<li><strong>输入</strong>：一个 token 序列，在运行时被划分为有序的段 $P_j&#x3D;(s_j,e_j,p_j)$，$p_j\in{0,1,2}$ 分别表示前缀可复用、非前缀可复用、新 token（附录 B）。段可以任意交错（动态性 ⑤）。</li>
+<li><strong>输出</strong>：一组静态图调用序列（选择性重算图 SR 或 prefill 图 P，每次调用的 token 区间），以及重算后写回的 KV cache；目标是最小化总延迟 $T[L-1]$。</li>
+<li><strong>硬约束</strong>：所有图调用必须匹配预编译的固定形状 $L_S$ 或 $L_P$；SR 图每次调用中被强制重算的新 token 数 $\Delta$ 必须满足 $\Delta\le\lfloor q\cdot r\rfloor$（$q$ 为剩余容量，$r$ 为最小重算比例）；末 token 必须被选中；KV 的加载、重旋转、存储必须与 NPU 执行正确同步。</li>
+<li><strong>评价指标</strong>：平均 TTFT（ms）、任务精度、prefill 平均功率与能耗（Android BatteryManager）<strong>【原文 §7.1】</strong>。注意三者不是一回事：TTFT 是延迟，功率是瞬时速率，能耗 &#x3D; 功率 × 时间；论文报告功率基本持平（6.34 W vs 6.68 W）而能耗随延迟同步下降 <strong>【原文 §7.2】</strong>。</li>
+<li><strong>假设</strong>：单用户、batch size &#x3D; 1；代表性负载的长度分布 $\mathrm{freq}(n)$ 可离线采集；同一请求内 token 顺序不变；KV 用 INT8（SpinQuant）存储，权重大体 INT4，激活 UINT16 <strong>【原文 附录 A】</strong>。</li>
+</ul>
+<h3 id="4-2-根因与表象"><a href="#4-2-根因与表象" class="headerlink" title="4.2 根因与表象"></a>4.2 根因与表象</h3><p><strong>表象</strong>：端侧 TTFT 高。直接原因是 prefill 计算量大，但深层原因有两层：</p>
+<p><strong>根因一（计算侧）：算法是动态的，硬件是静态的。</strong> §2.1 列出 5 种动态性 <strong>【原文 Figure 4(a)】</strong>：① 输入形状动态；② 重算 token 子集动态；③ 数值范围动态——$\Delta KV[i]&#x3D;|KV_{\text{layer }0}[i]-\widehat{KV}_{\text{layer }0}[i]|_F^2$（式 1）的取值从 0 到 2000，且不同 prompt 分布差异很大（Figure 4(b)），静态 INT8&#x2F;INT16 量化会上溢或下溢；④ 末 token 必须被选中；⑤ 复用模式动态。§3.1 把它们对应到具体冲突：形状动态 ↔ 固定张量尺寸，流程动态 ↔ 固定算子图，数值动态 ↔ 固定量化参数，模式动态 ↔ 固定调用策略 <strong>【原文 §3.1】</strong>。</p>
+<p><strong>根因二（存储侧）：KV 大，带宽小，容量紧。</strong> 一个 1024 token 的 prompt 对应 56 MB 的 KV；在 Xiaomi 15 Pro 上从闪存加载并映射进内存池约 200 ms <strong>【原文 §3.2】</strong>。【推导】这相当于有效带宽约 $56,\text{MB}&#x2F;0.2,\text{s}\approx 280$ MB&#x2F;s，仅是 Table 1 标称 500 MB&#x2F;s 的一半多——“映射进内存池”本身就有开销。如果这段加载不能藏到计算后面，它足以吃掉复用带来的收益。</p>
+<h3 id="4-3-最小反例：为什么”直接搬云端方案”不成立"><a href="#4-3-最小反例：为什么”直接搬云端方案”不成立" class="headerlink" title="4.3 最小反例：为什么”直接搬云端方案”不成立"></a>4.3 最小反例：为什么”直接搬云端方案”不成立</h3><p><strong>【推演】</strong> 假设云端 CacheBlend 原样搬到 HTP：GPU 上可以用一个 kernel 对变长 token 做 top-$K$，但 NPU 图的形状在编译期就固定。一种朴素做法是”按 token 类型逐个调用图”：非前缀 token 走 SR 图，新 token 走 prefill 图。设 SR 图容量 8、prefill 图容量 2、每 token 延迟 SR 0.625 ms、prefill 1.5 ms（比例与论文 Figure 7(b) 的 2–3 倍一致）。考虑 6 个非前缀 token 接 3 个新 token：朴素方案是 SR 调用 1 次（6 个有效 token，浪费 2 个槽位）+ prefill 调用 2 次，共 $5+3+3&#x3D;11$ ms；而把 1 个新 token 搭进 SR 图、剩下 2 个新 token 用 1 次 prefill，只需 $5+3&#x3D;8$ ms，省 27%。这就是 §4.2 DP 要系统性解决的问题，本文 §7 会完整手推。</p>
+<p>另一个反例是数值方面的：<strong>【原文】</strong> 把偏差计算直接量化到 INT8&#x2F;UINT16 会显著掉精度（§4.1），所以必须在图里保留 FP16 片段并加 $1&#x2F;\sqrt{D_{head}}$ 缩放防溢出。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文要解决的不是"要不要复用"，而是"复用算法如何在固定形状、固定量化参数、固定调用模式的硬件上跑得比全量 prefill 更快"，同时让 56 MB 量级的 KV 搬运不出现在关键路径上。</div>
+
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：chunk-pad-mask-强制末-token-scatter-gather（图内）"><a href="#5-1-创新一：chunk-pad-mask-强制末-token-scatter-gather（图内）" class="headerlink" title="5.1 创新一：chunk-pad-mask + 强制末 token + scatter-gather（图内）"></a>5.1 创新一：chunk-pad-mask + 强制末 token + scatter-gather（图内）</h3><ul>
+<li><strong>观察到什么</strong>：选择性重算的 5 种动态性里，①②④ 都只影响”哪些 token 参与计算”，而不改变算子的种类和连接方式 <strong>【原文 §4.1】</strong>。</li>
+<li><strong>为什么可利用</strong>：固定形状图可以处理”变长”输入，只要多出来的槽位被掩码排除；top-$K$ 的”选谁”是数据相关的，但”做 top-$K$”这个算子本身是静态的。</li>
+<li><strong>改变了哪一步</strong>：把非前缀 token 切成 $L_S$ 大小的片，不足则补齐（pad）；在偏差计算前加有效掩码，补齐位不参与 top-$K$；用掩码保证末 token 必被选中（Figure 6 绿色箭头）；top-$K$ 之后用 scatter-gather 把重算的 KV 写回被复用的 KV cache 对应位置 <strong>【原文 §4.1，Figure 6】</strong>。</li>
+<li><strong>收益来源与代价</strong>：收益是把”重算比例 $r$”的计算量真正落到 NPU 上；代价是补齐带来的浪费（由 §5.2 的尺寸优化和 §5.3 的 DP 合并共同压缩）和 gather&#x2F;scatter 的额外访存。</li>
+<li><strong>去掉会怎样</strong>：没有掩码，补齐位可能被选进 top-$K$，既浪费重算槽位又可能把无效值写回 KV；没有强制末 token，最后一步的 logits 无从产生，decode 无法启动。</li>
+</ul>
+<h3 id="5-2-创新二：按负载分布最小化期望延迟的静态图尺寸（式-2、3）"><a href="#5-2-创新二：按负载分布最小化期望延迟的静态图尺寸（式-2、3）" class="headerlink" title="5.2 创新二：按负载分布最小化期望延迟的静态图尺寸（式 2、3）"></a>5.2 创新二：按负载分布最小化期望延迟的静态图尺寸（式 2、3）</h3><ul>
+<li><strong>观察到什么</strong>：静态图的每 token 延迟在小输入时很高，随输入增大急剧下降，最后缓慢收敛；超过拐点后继续增大图尺寸不再提升硬件利用率，只会增加补齐开销（Figure 7(a)）<strong>【原文 §4.1】</strong>。</li>
+<li><strong>改变了哪一步</strong>：不再凭经验定图尺寸，而是在 32 的倍数（HMX tile 对齐）中选期望延迟最小者；优化结果是 $L_P&#x3D;128$、$L_S&#x3D;512$，SR 图处理非前缀 token 的延迟比 prefill 图低 2–3 倍 <strong>【原文 Figure 7(b)、§7.1】</strong>。</li>
+<li><strong>去掉会怎样</strong>：消融中禁用图尺寸优化使延迟增加 48% <strong>【原文 §7.4】</strong>。详细推导与手算见本文 §6。</li>
+</ul>
+<h3 id="5-3-创新三：新-token-可以”搭车”SR-图-→-DP-合并-chunk（式-4）"><a href="#5-3-创新三：新-token-可以”搭车”SR-图-→-DP-合并-chunk（式-4）" class="headerlink" title="5.3 创新三：新 token 可以”搭车”SR 图 → DP 合并 chunk（式 4）"></a>5.3 创新三：新 token 可以”搭车”SR 图 → DP 合并 chunk（式 4）</h3><ul>
+<li><strong>观察到什么</strong>：新 token 无论走哪张图都会被完整计算；在 SR 图里它们被强制选中。因此把新 token 塞进未填满的 SR 图调用，不会改变任何 token 的计算语义 <strong>【原文 §4.2】</strong>。</li>
+<li><strong>为什么可利用</strong>：静态图调用的延迟与填充率无关，浪费的槽位是”免费”的。</li>
+<li><strong>改变了哪一步</strong>：从”按 token 类型决定调用”变成”在每一步比较两种结尾 chunk 的代价，取全局最优”；约束是 SR 调用中新 token 占用 $\lceil\Delta&#x2F;r\rceil$ 个容量单位。</li>
+<li><strong>收益与代价</strong>：Figure 8 的例子中 prefill 调用从 4 次减到 2 次、延迟降约 25% <strong>【原文 Figure 8】</strong>；消融中禁用合并算法延迟增加 23% <strong>【原文 §7.4】</strong>。代价是 $O(L)$ 的 DP 计算（相对 NPU 执行可忽略）。详细手推见 §7。</li>
+</ul>
+<h3 id="5-4-创新四：树–哈希–语义混合的闪存-KV-库-代价感知预取-驱逐"><a href="#5-4-创新四：树–哈希–语义混合的闪存-KV-库-代价感知预取-驱逐" class="headerlink" title="5.4 创新四：树–哈希–语义混合的闪存 KV 库 + 代价感知预取&#x2F;驱逐"></a>5.4 创新四：树–哈希–语义混合的闪存 KV 库 + 代价感知预取&#x2F;驱逐</h3><ul>
+<li><strong>观察到什么</strong>：前缀树只能回答”有没有相同前缀”；非前缀复用需要”内容相同的 chunk”（哈希可答）和”内容相近的子串”（需要语义索引 + LCS）；而驱逐前缀链中间的 chunk 会让后代全部退化为非前缀复用（Figure 10、Figure 20）<strong>【原文 §5.2、§5.3、附录 F】</strong>。</li>
+<li><strong>改变了哪一步</strong>：SQLite 只存元数据（chunk key、prompt 哈希、局部性统计、文件路径），KV 张量作为独立文件放在文件系统上（Figure 19）<strong>【原文 附录 D】</strong>；驱逐代价由”自身重算代价 + 级联代价”组成（式 8、9）；预取&#x2F;驱逐按局部性得分 $R(c)$ 与代价 $C(c)$ 的乘积排序 <strong>【原文 附录 G】</strong>。</li>
+<li><strong>去掉会怎样</strong>：换成朴素的 SQLite BLOB 存储，匹配开销高一个数量级、总延迟近乎翻倍；禁用驱逐策略使非前缀命中率降至约三分之一、延迟增加 60% <strong>【原文 §7.4】</strong>。</li>
+</ul>
+<h3 id="5-5-创新五：chunk-×-shard-二维流水（§6）"><a href="#5-5-创新五：chunk-×-shard-二维流水（§6）" class="headerlink" title="5.5 创新五：chunk × shard 二维流水（§6）"></a>5.5 创新五：chunk × shard 二维流水（§6）</h3><ul>
+<li><strong>观察到什么</strong>：移动 NPU 按模型分片（shard）执行，prompt 又按 chunk 处理；KV 加载是 IO 密集、重旋转是访存密集、NPU 执行是计算密集，三者可以用不同的硬件单元并行 <strong>【原文 §6.1】</strong>。</li>
+<li><strong>改变了哪一步</strong>：CPU 在 NPU 跑 Chunk 0 的若干 shard 时，准备 Chunk 0 后续 shard 和 Chunk 1 的 KV；新产生的 KV 先标脏、由后台线程在 IO 总线空闲时批量落盘 <strong>【原文 §6.1、§6.2】</strong>。</li>
+<li><strong>收益</strong>：分片级并行使前缀 chunk 和首个非前缀 chunk 的不可重叠加载延迟减少 4 倍（Figure 12）；禁用流水后延迟变为 1.5 倍，禁用异步存储后延迟近乎翻倍 <strong>【原文 §7.4】</strong>。</li>
+</ul>
+<h3 id="5-6-新旧方案对照与数据流"><a href="#5-6-新旧方案对照与数据流" class="headerlink" title="5.6 新旧方案对照与数据流"></a>5.6 新旧方案对照与数据流</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>云端 CacheBlend 类方案</th>
+<th>本文方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>执行模型</td>
+<td>GPU 动态 kernel，变长 shape</td>
+<td>两类预编译静态图（SR $L_S$、P $L_P$）</td>
+</tr>
+<tr>
+<td>token 选择</td>
+<td>运行时动态 top-$K$</td>
+<td>图内 FP16 偏差 + 掩码 top-$K$ + scatter-gather</td>
+</tr>
+<tr>
+<td>数值精度</td>
+<td>FP16&#x2F;BF16 全程</td>
+<td>偏差与比较 FP16，KV INT8（SpinQuant），激活多为 UINT16</td>
+</tr>
+<tr>
+<td>复用模式</td>
+<td>一个大 kernel 处理整段</td>
+<td>DP 决定每个结尾 chunk 用哪张图、塞多少 token</td>
+</tr>
+<tr>
+<td>KV 存取</td>
+<td>HBM &#x2F; CPU DRAM &#x2F; 远端存储</td>
+<td>TCM &#x2F; 共享缓冲 &#x2F; CPU 内存池 &#x2F; 闪存 四级</td>
+</tr>
+<tr>
+<td>搬运隐藏</td>
+<td>带宽充裕，基本不需要</td>
+<td>chunk × shard 二维流水 + 异步落盘</td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs text">             闪存 KV 库 (SQLite 元数据 + 文件)          CPU 内存池 (~1e2 MB)<br>  前缀树 / 64bit 哈希 / 语义索引 ──预取──▶ 哈希表索引的 KV chunk<br>         │ 异步加载 (IO 线程)                        │<br>         ▼                                           ▼<br>  ┌────────────── CPU：重旋转 (RoPE + Hadamard 反变换/再量化) ──────────────┐<br>  │                              │ 写入 CPU–NPU 共享缓冲 (~1e1 MB)              │<br>  ▼                              ▼                                              │<br>NPU：DMA 到 TCM ──▶ SR 图 / P 图按 shard 逐个执行 ──▶ 新 KV 标脏 ────────────┘<br>         (chunk c 的 shard s)            (chunk c 的 shard s+1, c+1 由 CPU 并行准备)<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：五项创新分别对应五种动态性和一条带宽约束：图内机制吸收 ①②③④，DP 吸收 ⑤，分层存储与流水吸收"KV 大、带宽小"。它们互为条件——没有尺寸优化和合并，图利用率低；没有流水，重旋转和闪存加载会重新出现在关键路径上。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值范围</th>
+<th>决策变量？</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$n$</td>
+<td>一次请求中需要某类图处理的 token 数</td>
+<td>个</td>
+<td>$[1, N]$</td>
+<td>否（随机量，分布 $\mathrm{freq}(n)$）</td>
+</tr>
+<tr>
+<td>$\mathrm{freq}(n)$</td>
+<td>长度为 $n$ 的出现频率</td>
+<td>无量纲</td>
+<td>$\sum_n \mathrm{freq}(n)&#x3D;1$</td>
+<td>否（离线统计）</td>
+</tr>
+<tr>
+<td>$L_P,\ L_S$</td>
+<td>prefill 图 &#x2F; SR 图的固定输入长度</td>
+<td>token</td>
+<td>32 的倍数</td>
+<td><strong>是</strong>（离线）</td>
+</tr>
+<tr>
+<td>$\mathrm{Latency}_P(L_P),\ \mathrm{Latency}_S(L_S)$</td>
+<td>单次调用延迟</td>
+<td>ms</td>
+<td>实测</td>
+<td>否（实测函数）</td>
+</tr>
+<tr>
+<td>$G$</td>
+<td>图类型，$G\in{P,S}$</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>$P_j&#x3D;(s_j,e_j,p_j)$</td>
+<td>第 $j$ 段的起止与类型</td>
+<td>索引</td>
+<td>$p_j\in{0,1,2}$</td>
+<td>否（匹配阶段决定）</td>
+</tr>
+<tr>
+<td>$L$</td>
+<td>序列总长 $&#x3D;e_{m-1}+1$</td>
+<td>token</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T[i]$</td>
+<td>处理到位置 $i$ 的最小延迟</td>
+<td>ms</td>
+<td>—</td>
+<td>否（DP 状态）</td>
+</tr>
+<tr>
+<td>$t_s,\ t_p$</td>
+<td>SR 图 &#x2F; prefill 图每次调用延迟</td>
+<td>ms</td>
+<td>常数</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$r$</td>
+<td>最小重算比例</td>
+<td>无量纲</td>
+<td>$(0,1]$，论文取 0.25</td>
+<td>否（配置）</td>
+</tr>
+<tr>
+<td>$l_s(i),\ l_p(i)$</td>
+<td>以 $i$ 结尾可塞进一次 SR &#x2F; P 调用的最长合法后缀</td>
+<td>token</td>
+<td>$\le L_S$ &#x2F; $\le L_P$</td>
+<td>否（由 $P,i$ 决定）</td>
+</tr>
+<tr>
+<td>$q$</td>
+<td>剩余容量</td>
+<td>容量单位</td>
+<td>$[0,L_S]$</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\Delta KV[i]$</td>
+<td>第 $i$ 个 token 的 KV 偏差</td>
+<td>无量纲</td>
+<td>0–2000（Figure 4(b)）</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$D_{head}$</td>
+<td>注意力头维度</td>
+<td>—</td>
+<td>模型常数</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$R(c_i),\ R_s,R_t,R_m$</td>
+<td>chunk 局部性得分及空间&#x2F;时间&#x2F;语义分量</td>
+<td>无量纲</td>
+<td>归一化后</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$w_s,w_t,w_m$</td>
+<td>局部性权重</td>
+<td>无量纲</td>
+<td>论文未给出</td>
+<td><strong>未说明</strong></td>
+</tr>
+<tr>
+<td>$C_{\mathrm{cpu}},\ C_{\mathrm{flash}},\ C_{\mathrm{cascade}}$</td>
+<td>驱逐代价</td>
+<td>ms</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_{\mathrm{load}}(c_i)$</td>
+<td>chunk 从闪存加载到内存的延迟</td>
+<td>ms</td>
+<td>实测</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-式-1：KV-偏差"><a href="#6-2-式-1：KV-偏差" class="headerlink" title="6.2 式 1：KV 偏差"></a>6.2 式 1：KV 偏差</h3><p>$$\Delta KV[i]&#x3D;\left|KV_{\text{layer }0}[i]-\widehat{KV}_{\text{layer }0}[i]\right|_F^{2}$$</p>
+<ul>
+<li><strong>解决什么问题</strong>：决定第 $i$ 个非前缀 token 要不要重算。</li>
+<li><strong>从哪出发</strong>：Frobenius 范数平方 &#x3D; 对应元素差的平方和；$KV_{\text{layer }0}[i]$ 是本请求第 0 层真实算出的 K&#x2F;V 向量，$\widehat{KV}_{\text{layer }0}[i]$ 是缓存中拿来的旧 K&#x2F;V。</li>
+<li><strong>每一项含义</strong>：偏差越大，说明该 token 在新上下文下”变了很多”，必须重算；偏差小则可复用。</li>
+<li><strong>成立条件</strong>：偏差跨层强相关（CacheBlend 的经验观察）<strong>【原文 §2.1】</strong>；比较必须在足够精度下进行。</li>
+<li><strong>数值例子</strong>：<strong>【推演】</strong> 设某 token 的 K 与 V 各 128 维，每维差 0.1，则 $\Delta KV&#x3D;2\times128\times0.01&#x3D;2.56$；若每维差 2.8，则 $\Delta KV\approx 2000$，这正是论文给出的量程上限 <strong>【原文 §2.1】</strong>。</li>
+<li><strong>边界与数值稳定</strong>：量程跨越三个数量级且分布随 prompt 变化，所以静态 INT8 不可行；论文用 FP16 并乘 $1&#x2F;\sqrt{D_{head}}$ 把中间张量压回 FP16 可表示范围 <strong>【原文 §4.1】</strong>。【推导】FP16 最大 65504，$\Delta KV$ 本身不会溢出，溢出风险来自求和前的中间量与后续乘法，缩放因子是保守防护。</li>
+</ul>
+<h3 id="6-3-式-2、3：按负载分布选择静态图尺寸"><a href="#6-3-式-2、3：按负载分布选择静态图尺寸" class="headerlink" title="6.3 式 2、3：按负载分布选择静态图尺寸"></a>6.3 式 2、3：按负载分布选择静态图尺寸</h3><p><strong>第一步，它要解决什么问题。</strong> 给定一类静态图，尺寸 $L$ 定多大，才能让”处理任意长度输入”的期望延迟最小？</p>
+<p><strong>第二步，出发点。</strong> 静态图一次调用耗时是常数 $\mathrm{Latency}(L)$，与填了多少有效 token 无关；长度为 $n$ 的输入需要 $\lceil n&#x2F;L\rceil$ 次调用。</p>
+<p><strong>第三步，推导。</strong> 由上述两个事实直接得到式 2：</p>
+<p>$$\mathrm{Latency}_P(n)&#x3D;\left\lceil\frac{n}{L_P}\right\rceil\cdot\mathrm{Latency}_P(L_P),\qquad \mathrm{Latency}_S(n)&#x3D;\left\lceil\frac{n}{L_S}\right\rceil\cdot\mathrm{Latency}_S(L_S)$$</p>
+<p>对 $n$ 按负载分布取期望，得到式 3：</p>
+<p>$$\mathbb{E}(\mathrm{Latency}<em>G)&#x3D;\sum</em>{n&#x3D;1}^{N}\mathrm{freq}(n)\cdot\mathrm{Latency}_G(n),\qquad G\in{P,S}$$</p>
+<p><strong>第四步，每一项的含义。</strong> $\lceil n&#x2F;L\rceil$ 是”调用次数”，包含补齐浪费；$\mathrm{Latency}(L)$ 随 $L$ 单调增但每 token 成本递减（Figure 7(a)）；$\mathrm{freq}(n)$ 把”典型长度”信息引入。两项的拉扯是：$L$ 小 → 每次便宜但调用多、利用率低；$L$ 大 → 每次贵但调用少、补齐多。</p>
+<p><strong>第五步，成立条件。</strong> (a) 单次调用延迟只依赖 $L$，不依赖填充率（静态图成立）；(b) 负载分布 $\mathrm{freq}$ 稳定且离线可得；(c) 调用之间无额外切换开销（本文 §11 指出这一点论文未说明）；(d) 候选 $L$ 限定为 32 的倍数。</p>
+<p><strong>第六步，小规模数值手算（【推演】，数值为自造）。</strong> 设单次调用延迟可用线性模型 $\mathrm{Latency}(L)&#x3D;a+bL$ 近似，取 $a&#x3D;20$ ms（固定启动开销）、$b&#x3D;0.4$ ms&#x2F;token。候选 $L\in{32,64,128,256,512}$：</p>
+<table>
+<thead>
+<tr>
+<th>$L$</th>
+<th>$\mathrm{Latency}(L)$</th>
+<th>每 token 延迟</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>32</td>
+<td>$20+12.8&#x3D;32.8$</td>
+<td>1.025</td>
+</tr>
+<tr>
+<td>64</td>
+<td>$20+25.6&#x3D;45.6$</td>
+<td>0.713</td>
+</tr>
+<tr>
+<td>128</td>
+<td>$20+51.2&#x3D;71.2$</td>
+<td>0.556</td>
+</tr>
+<tr>
+<td>256</td>
+<td>$20+102.4&#x3D;122.4$</td>
+<td>0.478</td>
+</tr>
+<tr>
+<td>512</td>
+<td>$20+204.8&#x3D;224.8$</td>
+<td>0.439</td>
+</tr>
+</tbody></table>
+<p>假设 prefill 图处理的”新 token 数”分布为：</p>
+<table>
+<thead>
+<tr>
+<th>$n$</th>
+<th>48</th>
+<th>96</th>
+<th>160</th>
+<th>300</th>
+<th>480</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$\mathrm{freq}(n)$</td>
+<td>0.25</td>
+<td>0.20</td>
+<td>0.20</td>
+<td>0.20</td>
+<td>0.15</td>
+</tr>
+</tbody></table>
+<p>逐项计算 $\lceil n&#x2F;L\rceil\cdot\mathrm{Latency}(L)$，再按频率加权：</p>
+<table>
+<thead>
+<tr>
+<th>$L$</th>
+<th>$n&#x3D;48$</th>
+<th>$n&#x3D;96$</th>
+<th>$n&#x3D;160$</th>
+<th>$n&#x3D;300$</th>
+<th>$n&#x3D;480$</th>
+<th>$\mathbb{E}[\mathrm{Latency}]$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>32</td>
+<td>$2\times32.8&#x3D;65.6\to16.40$</td>
+<td>$3\times32.8&#x3D;98.4\to19.68$</td>
+<td>$5\times32.8&#x3D;164\to32.80$</td>
+<td>$10\times32.8&#x3D;328\to65.60$</td>
+<td>$15\times32.8&#x3D;492\to73.80$</td>
+<td><strong>208.28</strong></td>
+</tr>
+<tr>
+<td>64</td>
+<td>$1\times45.6\to11.40$</td>
+<td>$2\times45.6&#x3D;91.2\to18.24$</td>
+<td>$3\times45.6&#x3D;136.8\to27.36$</td>
+<td>$5\times45.6&#x3D;228\to45.60$</td>
+<td>$8\times45.6&#x3D;364.8\to54.72$</td>
+<td><strong>157.32</strong></td>
+</tr>
+<tr>
+<td>128</td>
+<td>$1\times71.2\to17.80$</td>
+<td>$1\times71.2\to14.24$</td>
+<td>$2\times71.2&#x3D;142.4\to28.48$</td>
+<td>$3\times71.2&#x3D;213.6\to42.72$</td>
+<td>$4\times71.2&#x3D;284.8\to42.72$</td>
+<td><strong>145.96</strong></td>
+</tr>
+<tr>
+<td>256</td>
+<td>$1\times122.4\to30.60$</td>
+<td>$1\to24.48$</td>
+<td>$1\to24.48$</td>
+<td>$2\times122.4&#x3D;244.8\to48.96$</td>
+<td>$2\times244.8\to36.72$</td>
+<td><strong>165.24</strong></td>
+</tr>
+<tr>
+<td>512</td>
+<td>$1\times224.8\to56.20$</td>
+<td>$1\to44.96$</td>
+<td>$1\to44.96$</td>
+<td>$1\to44.96$</td>
+<td>$1\to33.72$</td>
+<td><strong>224.80</strong></td>
+</tr>
+</tbody></table>
+<p>（箭头右侧为乘以频率后的贡献，单位 ms。）最优为 $L_P^*&#x3D;128$，期望延迟 145.96 ms。校验：$L&#x3D;64$ 列 $11.40+18.24+27.36+45.60+54.72&#x3D;157.32$；$L&#x3D;128$ 列 $17.80+14.24+28.48+42.72+42.72&#x3D;145.96$。</p>
+<p>对 SR 图做同样的事：取 $b&#x3D;0.15$ ms&#x2F;token（SR 每 token 更便宜），非前缀长度分布 $n\in{256,512,768}$、频率 ${0.3,0.4,0.3}$，候选 ${128,256,512}$，$\mathrm{Latency}_S(128)&#x3D;39.2$、$(256)&#x3D;58.4$、$(512)&#x3D;96.8$ ms：</p>
+<table>
+<thead>
+<tr>
+<th>$L_S$</th>
+<th>$n&#x3D;256$</th>
+<th>$n&#x3D;512$</th>
+<th>$n&#x3D;768$</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>128</td>
+<td>$2\times39.2\times0.3&#x3D;23.52$</td>
+<td>$4\times39.2\times0.4&#x3D;62.72$</td>
+<td>$6\times39.2\times0.3&#x3D;70.56$</td>
+<td>156.80</td>
+</tr>
+<tr>
+<td>256</td>
+<td>$58.4\times0.3&#x3D;17.52$</td>
+<td>$2\times58.4\times0.4&#x3D;46.72$</td>
+<td>$3\times58.4\times0.3&#x3D;52.56$</td>
+<td><strong>116.80</strong></td>
+</tr>
+<tr>
+<td>512</td>
+<td>$96.8\times0.3&#x3D;29.04$</td>
+<td>$96.8\times0.4&#x3D;38.72$</td>
+<td>$2\times96.8\times0.3&#x3D;58.08$</td>
+<td>125.84</td>
+</tr>
+</tbody></table>
+<p>这组假想分布下 $L_S^*&#x3D;256$，而论文实测最优为 512。差异来源 <strong>【推导】</strong>：线性模型下每 token 延迟单调下降，最优点完全由 $\lceil\cdot\rceil$ 的阶梯效应决定；真实硬件的每 token 延迟在 512 附近才饱和（Figure 7(a) 的拐点），分布也更偏向长 chunk，于是拐点即最优点。这正说明图尺寸必须<strong>按实测延迟曲线 + 目标负载分布</strong>配置，不能照搬。</p>
+<p><strong>第七步，边界与特殊情况。</strong> (i) 若 $\mathrm{freq}$ 集中在某个 $n_0$，最优 $L$ 倾向取 $\ge n_0$ 的最小 32 倍数（一次调用且少补齐）；(ii) 若负载双峰（很短的系统回复与很长的文档），单一 $L$ 必然妥协——这是单静态图的固有局限，论文用”两类图 + DP”缓解而非消除；(iii) $n$ 恰为 $L$ 的倍数时无补齐；(iv) $N$ 很大时求和项多，但 $\mathrm{freq}$ 稀疏，计算量可忽略。</p>
+<h3 id="6-4-式-6–9：局部性与驱逐代价（概要）"><a href="#6-4-式-6–9：局部性与驱逐代价（概要）" class="headerlink" title="6.4 式 6–9：局部性与驱逐代价（概要）"></a>6.4 式 6–9：局部性与驱逐代价（概要）</h3><p><strong>【原文】</strong> 式 6：$R(c_i)&#x3D;w_sR_s(c_i)+w_tR_t(c_i)+w_mR_m(c_i)$，空间（同文档&#x2F;同前缀树）、时间（LRU+LFU 组合）、语义（共现查找表）三项加权；预取只用空间与语义项，避免污染内存 <strong>【原文 附录 E】</strong>。式 7：CPU 内存池中前缀 chunk 的驱逐代价是其闪存重载延迟 $T_{\mathrm{load}}$，非前缀 chunk 因可被流水隐藏取 0。式 8：$C_{\mathrm{cascade}}&#x3D;\sum_{c_j\in\mathrm{Des}(c_i)}f(c_j)\cdot\mathrm{Latency}<em>S(|c_i|)$，即每个后代 chunk 以”前缀命中频率因子”加权、退化为非前缀后多付的 SR 图开销。式 9：$C</em>{\mathrm{flash}}(c_i)&#x3D;\mathrm{Latency}<em>P(|c_i|)+C</em>{\mathrm{cascade}}(c_i)$。附录 G：按 $R(c)\cdot C(c)$ 排序，高局部性高代价者保留。</p>
+<p><strong>小数值例子（【推演】）</strong>：某 chunk 长 512 token，$t_p&#x3D;90$ ms（128 token 一次），则 $\mathrm{Latency}<em>P(512)&#x3D;4\times90&#x3D;360$ ms；SR 图处理 512 token 约 $360&#x2F;2.5&#x3D;144$ ms。若它有 2 个后代、每个 $f&#x3D;0.5$，则 $C</em>{\mathrm{cascade}}&#x3D;2\times0.5\times144&#x3D;144$ ms，$C_{\mathrm{flash}}&#x3D;504$ ms；叶子 chunk 的 $C_{\mathrm{flash}}&#x3D;360$ ms。在局部性相同的情况下，前缀链中段的 chunk 更应保留。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：式 2、3 的本质是"固定调用成本 × 阶梯状调用次数"对负载分布取期望；式 6–9 的本质是"保留一个 chunk 的价值 = 它将来被用的概率 × 丢掉它的恢复代价"，其中恢复代价要计入前缀链断裂的级联效应。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>一次请求的处理分为五步 <strong>【原文 §4–§6，附录 B】</strong>：</p>
+<ol>
+<li><strong>匹配与分段</strong>：用前缀树找前缀命中；用 64 位哈希找完全相同的非前缀 chunk；用语义索引 + 后缀自动机 LCS（附录 C，算法 4）找子 chunk 级复用。输出有序段列表 $P_j&#x3D;(s_j,e_j,p_j)$。</li>
+<li><strong>图尺寸与参数</strong>：离线按式 3 确定 $L_P,L_S$；运行时读入 $t_s,t_p,r$。</li>
+<li><strong>DP 调度（算法 1）</strong>：对每个位置 $i$ 计算两种候选结尾 chunk 的最长合法后缀 $l_s(i),l_p(i)$（算法 3、2），取代价更小者，记录决策。</li>
+<li><strong>回溯生成调用序列</strong>：从 $L-1$ 沿 $\mathrm{dec}[\cdot]$ 反向收集 (起点, 图类型)。</li>
+<li><strong>执行与流水</strong>：按序列调用 SR&#x2F;P 图；CPU 并行做 KV 加载与重旋转；新 KV 标脏异步落盘。</li>
+</ol>
+<p>每个 SR 调用的张量形状：输入 KV 片 $[L_S, n_{kv}, 2, D_{head}]$（INT8）、有效掩码 $[L_S]$、偏差 $[L_S]$（FP16）、选中索引 $[K]$，$K&#x3D;\lfloor rL_S\rfloor$ 且为 32 的倍数；输出为写回后的 KV 片。每个 prefill 调用：输入 token id $[L_P]$ 与位置，输出 KV $[L_P,\dots]$ 与（若含末 token）logits。</p>
+<h3 id="7-2-模块拆解与伪代码"><a href="#7-2-模块拆解与伪代码" class="headerlink" title="7.2 模块拆解与伪代码"></a>7.2 模块拆解与伪代码</h3><p><strong>算法 1（DP 主循环，【原文】附录 B）</strong>：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs text">输入: 段列表 P_j=(s_j,e_j,p_j); SR 容量 L_s, 延迟 t_s; prefill 容量 L_p, 延迟 t_p; 比例 r<br>输出: T[L-1] 与决策表 dec<br>1  L ← e_&#123;m-1&#125;+1<br>2  T[i]←+∞, dec[i]←∅  (i=0..L-1)<br>3  for i←0 to L-1:<br>4      if i 在前缀复用区: T[i]←0; continue<br>5      l_s ← ComputeSRLength(P,i,L_s,r)        # 算法 3<br>6      l_p ← ComputePrefillLength(P,i,L_p)     # 算法 2<br>7      v_s ← T[i-l_s]+t_s   (i-l_s&lt;0 时 T 取 0)<br>8      v_p ← T[i-l_p]+t_p   (i-l_p&lt;0 时 T 取 0)<br>9      if v_s&lt;v_p: T[i]←v_s; dec[i]←(i-l_s, SR)<br>10     else:       T[i]←v_p; dec[i]←(i-l_p, P)<br>11 return T[L-1], dec<br></code></pre></td></tr></table></figure>
+
+<p><strong>算法 2（prefill 最长后缀）</strong>：从 $i$ 向前扫描，每段取 $\Delta&#x3D;\min(q,\ a)$（$q$ 剩余容量，$a$ 当前段可用后缀长），直到 $q&#x3D;0$ 或碰到前缀复用段。前缀段不能进 prefill 图——它们的 KV 已有，重算既浪费也无效。</p>
+<p><strong>算法 3（SR 最长后缀）</strong>：同样向前扫描，但新 token 段（$p_j&#x3D;2$）每吸收 $\Delta$ 个就消耗 $\lceil\Delta&#x2F;r\rceil$ 个容量单位，且 $\Delta\le\lfloor qr\rfloor$；非前缀段每个 token 消耗 1 个单位。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs text">ComputeSRLength(P,i,L_s,r):<br>1  定位 j 使 i∈[s_j,e_j]; q←L_s; ℓ←0; x←i<br>2  while q&gt;0 and 段 j 不是前缀复用段:<br>3      a ← x-s_j+1<br>4      if p_j==2:  Δ←min(⌊q·r⌋, a); if Δ==0 break<br>5                  ℓ←ℓ+Δ; q←q-⌈Δ/r⌉<br>6      else:       Δ←min(q,a); ℓ←ℓ+Δ; q←q-Δ<br>7      x←x-Δ; if x&lt;s_j: j←j-1<br>8  return ℓ<br></code></pre></td></tr></table></figure>
+
+<h3 id="7-3-DP-的正确性要素"><a href="#7-3-DP-的正确性要素" class="headerlink" title="7.3 DP 的正确性要素"></a>7.3 DP 的正确性要素</h3><ul>
+<li><strong>状态为何足够</strong>：$T[i]$ 只依赖”处理到哪”。未来候选chunk的合法性由 $i$ 与静态段列表决定（$l_s(i),l_p(i)$ 是 $i$ 的函数），未来调用的代价是常数 $t_s,t_p$，与更早的历史无关。注意力因果性只要求 chunk 按序执行，DP 天然满足。<strong>【推导】</strong> 需要补充的历史只有一项：前缀复用区的边界（决定 $T&#x3D;0$ 的起点），它已编码在段列表里。</li>
+<li><strong>初始条件</strong>：前缀复用区内 $T[i]&#x3D;0$；其余 $T[i]&#x3D;+\infty$。</li>
+<li><strong>终止条件</strong>：$T[L-1]$。</li>
+<li><strong>状态转移</strong>：式 4（&#x3D; 附录 B 式 5）：$T[i]&#x3D;\min{T[i-l_s(i)]+t_s,\ T[i-l_p(i)]+t_p}$。</li>
+<li><strong>最优子结构（【推导】）</strong>：设最优调度以 chunk $[i-\ell+1,i]$ 结尾，其代价 &#x3D; 前 $i-\ell$ 个 token 的某调度代价 + 该 chunk 的固定代价。若前缀部分不是最优（$&gt;T[i-\ell]$），用最优替换后总代价更小，矛盾。故 $T[i]$ 等于两类结尾 chunk 中的最小者。注意：这一最优性是在”每类只考虑最长合法后缀”这一候选族内成立的；论文未讨论更短的 SR 后缀是否可能更优（见 §11）。</li>
+<li><strong>回溯</strong>：$\mathrm{dec}[i]&#x3D;(\text{起点},\text{类型})$；从 $L-1$ 跳到起点−1 继续直到落入前缀区。</li>
+<li><strong>复杂度</strong>：状态 $O(L)$；每个状态调用算法 2、3 各一次，每次扫描至多跨 $m$ 段、每段 $O(1)$（用 $\min$ 一次算出 $\Delta$），故时间 $O(L\cdot m)$、空间 $O(L)$。【推演】用前缀和可把段内可用长度 $a$ 的计算与段定位做到 $O(1)$，整体 $O(L+m)$。对 4k–32k 的上下文，这是微秒到毫秒级，相对秒级的 NPU 执行可忽略。</li>
+<li><strong>平局处理</strong>：算法 1 用严格小于判断，平局时选 prefill。下面的例子会看到平局出现以及为何不影响最优值。</li>
+</ul>
+<h3 id="7-4-最小非平凡例子：3-段请求完整手推"><a href="#7-4-最小非平凡例子：3-段请求完整手推" class="headerlink" title="7.4 最小非平凡例子：3 段请求完整手推"></a>7.4 最小非平凡例子：3 段请求完整手推</h3><p><strong>【推演】</strong> 参数：$L_s&#x3D;8$，$L_p&#x3D;2$，$r&#x3D;0.5$，$t_s&#x3D;5$ ms，$t_p&#x3D;3$ ms（每 token：SR 0.625 ms，prefill 1.5 ms，比值 2.4，与论文 2–3 倍一致）。token 布局：</p>
+<table>
+<thead>
+<tr>
+<th>段</th>
+<th>区间</th>
+<th>类型</th>
+<th>token 数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$P_0$</td>
+<td>0–3</td>
+<td>前缀复用</td>
+<td>4</td>
+</tr>
+<tr>
+<td>$P_1$</td>
+<td>4–9</td>
+<td>非前缀复用</td>
+<td>6</td>
+</tr>
+<tr>
+<td>$P_2$</td>
+<td>10–12</td>
+<td>新 token</td>
+<td>3</td>
+</tr>
+</tbody></table>
+<p>$L&#x3D;13$。$T[0..3]&#x3D;0$。</p>
+<p><strong>第一步：两种最长后缀。</strong></p>
+<table>
+<thead>
+<tr>
+<th>$i$</th>
+<th>所在段</th>
+<th>$l_s(i)$</th>
+<th>$l_s$ 的构成（新 token 消耗 $\lceil\Delta&#x2F;r\rceil$）</th>
+<th>$l_p(i)$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>4</td>
+<td>$P_1$</td>
+<td>1</td>
+<td>1 个非前缀</td>
+<td>1</td>
+</tr>
+<tr>
+<td>5</td>
+<td>$P_1$</td>
+<td>2</td>
+<td>2 个非前缀</td>
+<td>2</td>
+</tr>
+<tr>
+<td>6</td>
+<td>$P_1$</td>
+<td>3</td>
+<td>3 个非前缀</td>
+<td>2</td>
+</tr>
+<tr>
+<td>7</td>
+<td>$P_1$</td>
+<td>4</td>
+<td>4 个非前缀</td>
+<td>2</td>
+</tr>
+<tr>
+<td>8</td>
+<td>$P_1$</td>
+<td>5</td>
+<td>5 个非前缀</td>
+<td>2</td>
+</tr>
+<tr>
+<td>9</td>
+<td>$P_1$</td>
+<td>6</td>
+<td>6 个非前缀（剩 2 容量，但前面是前缀区，停）</td>
+<td>2</td>
+</tr>
+<tr>
+<td>10</td>
+<td>$P_2$</td>
+<td>7</td>
+<td>1 个新 token 消耗 $\lceil1&#x2F;0.5\rceil&#x3D;2$，再吸收 6 个非前缀，共 8</td>
+<td>2（1 新 + 1 非前缀）</td>
+</tr>
+<tr>
+<td>11</td>
+<td>$P_2$</td>
+<td>6</td>
+<td>2 个新 token 消耗 4，再吸收 4 个非前缀</td>
+<td>2</td>
+</tr>
+<tr>
+<td>12</td>
+<td>$P_2$</td>
+<td>5</td>
+<td>3 个新 token 消耗 6，再吸收 2 个非前缀</td>
+<td>2</td>
+</tr>
+</tbody></table>
+<p>注意 $i&#x3D;9$：SR 图还剩 2 个容量，但往前就是前缀区，不能吸收，所以 $l_s&#x3D;6&lt;8$——这正是”未填满的 SR 调用”。</p>
+<p><strong>第二步：逐位置计算候选与决策。</strong></p>
+<table>
+<thead>
+<tr>
+<th>$i$</th>
+<th>候选 SR：$T[i-l_s]+5$</th>
+<th>候选 P：$T[i-l_p]+3$</th>
+<th>被淘汰</th>
+<th>$T[i]$</th>
+<th>$\mathrm{dec}[i]$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>4</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[3]+3&#x3D;3$</td>
+<td>SR（5&gt;3）</td>
+<td>3</td>
+<td>(3, P)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[3]+3&#x3D;3$</td>
+<td>SR</td>
+<td>3</td>
+<td>(3, P)</td>
+</tr>
+<tr>
+<td>6</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[4]+3&#x3D;6$</td>
+<td>P（6&gt;5）</td>
+<td>5</td>
+<td>(3, SR)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[5]+3&#x3D;6$</td>
+<td>P</td>
+<td>5</td>
+<td>(3, SR)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[6]+3&#x3D;8$</td>
+<td>P</td>
+<td>5</td>
+<td>(3, SR)</td>
+</tr>
+<tr>
+<td>9</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[7]+3&#x3D;8$</td>
+<td>P</td>
+<td>5</td>
+<td>(3, SR)</td>
+</tr>
+<tr>
+<td>10</td>
+<td>$T[3]+5&#x3D;5$</td>
+<td>$T[8]+3&#x3D;8$</td>
+<td>P</td>
+<td>5</td>
+<td>(3, SR)</td>
+</tr>
+<tr>
+<td>11</td>
+<td>$T[5]+5&#x3D;8$</td>
+<td>$T[9]+3&#x3D;8$</td>
+<td>平局→按算法 1 选 P</td>
+<td>8</td>
+<td>(9, P)</td>
+</tr>
+<tr>
+<td>12</td>
+<td>$T[7]+5&#x3D;10$</td>
+<td>$T[10]+3&#x3D;8$</td>
+<td>SR（10&gt;8）</td>
+<td>8</td>
+<td>(10, P)</td>
+</tr>
+</tbody></table>
+<p><strong>逐步解读。</strong></p>
+<ul>
+<li>$i&#x3D;4,5$：只有 1–2 个非前缀 token，SR 图和 prefill 图都要跑一次完整的调用，而 prefill 更便宜（3 &lt; 5），于是 DP <strong>把这几个非前缀 token 交给 prefill 图全算</strong>。这不是错误：静态图的调用代价与填充无关，尾部的少量 token 用小图更划算。这是”按类型调用”的朴素方案做不到的决策。</li>
+<li>$i&#x3D;6$ 到 $9$：从 3 个 token 起 SR 图开始占优，$T$ 稳定在 5。</li>
+<li>$i&#x3D;10$：SR 候选 $[4,10]$ 一次吞下 6 个非前缀 + 1 个新 token，容量 $6+2&#x3D;8$ 刚好填满，代价仍是 5 ms——新 token <strong>免费搭车</strong>。prefill 候选 $[9,10]$ 则要在 $T[8]&#x3D;5$ 之上再花 3。</li>
+<li>$i&#x3D;11$：两条路都是 8。SR 路 $[6,11]$（4 非前缀 + 2 新，容量 $4+4&#x3D;8$）要求起点在 6，前缀部分 $T[5]&#x3D;3$；prefill 路 $[10,11]$ 接在 $T[9]&#x3D;5$ 之后。平局按算法 1 选 prefill。即便选 SR，$T[11]$ 也是 8，而 $i&#x3D;12$ 的最优路径不经过 $T[11]$，所以平局不影响最终结果。</li>
+<li>$i&#x3D;12$：SR 候选 $[8,12]$ 需 $T[7]+5&#x3D;10$；prefill 候选 $[11,12]$ 接在 $T[10]&#x3D;5$ 之后只要 8。prefill 胜出。</li>
+</ul>
+<p><strong>第三步：回溯。</strong> $12\to\mathrm{dec}[12]&#x3D;(10,\mathrm P)$：chunk $[11,12]$ 用 prefill；跳到 $10\to\mathrm{dec}[10]&#x3D;(3,\mathrm{SR})$：chunk $[4,10]$ 用 SR；跳到 $3$：前缀区，结束。</p>
+<p><strong>最终调度</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>调用</th>
+<th>区间</th>
+<th>有效 token</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>（复用）</td>
+<td>0–3</td>
+<td>4</td>
+<td>前缀 KV 直接加载，无图调用</td>
+</tr>
+<tr>
+<td>SR</td>
+<td>4–10</td>
+<td>7（6 非前缀 + 1 新）+ 1 补齐</td>
+<td>$K&#x3D;\lfloor0.5\times8\rfloor&#x3D;4$：新 token 10 强制重算，另 3 个槽位给偏差最大的非前缀 token；其余 3 个非前缀 token 复用</td>
+</tr>
+<tr>
+<td>P</td>
+<td>11–12</td>
+<td>2</td>
+<td>含末 token 12，产生 logits</td>
+</tr>
+</tbody></table>
+<p>总延迟 $5+3&#x3D;8$ ms。</p>
+<p><strong>与朴素方案对比</strong>：按类型调用是 SR $[4,9]$（6 个有效 token，浪费 2 槽）5 ms + P $[10,11]$ 3 ms + P $[12]$ 3 ms &#x3D; <strong>11 ms</strong>，三次调用。DP 方案少一次 prefill 调用，省 3 ms（27%），与论文 Figure 8 “prefill 调用 4→2、延迟降约 25%”的量级一致 <strong>【原文 §4.2】</strong>。</p>
+<p><strong>若 $r$ 更小会怎样（【推演】）</strong>：$r&#x3D;0.25$ 时 SR 图一次最多吸收 $\lfloor8\times0.25\rfloor&#x3D;2$ 个新 token，且每个消耗 4 个容量单位；本例 $i&#x3D;10$ 仍可吸收 1 个新 token（消耗 4，再加 4 个非前缀），结果不变；但 $i&#x3D;12$ 的 SR 候选只能吸收 2 个新 token，搭车空间收窄。这说明 $r$ 同时约束精度（重算比例）和合并自由度。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：DP 的价值来自两个事实——静态图调用代价与填充无关，以及新 token 在任何图里都被完整计算。前者让"少量尾部 token 走小图"和"新 token 填满大图"都成为合法且可能更优的选择，后者让填满不改变语义。</div>
+
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p>论文没有公开源码，以下”论文事实”列依据正文与附录，”建议实现”列为 <strong>【推演】</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文事实【原文】</th>
+<th>建议实现【推演】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>KV INT8（SpinQuant Hadamard 旋转），权重 INT4、激活多为 UINT16，偏差与 top-$K$ 为 FP16（附录 A，Figure 18）；SQLite 存元数据，KV 张量为独立文件（附录 D，Figure 19）</td>
+<td>KV chunk 按 $[L_S, n_{kv}, 2, D_{head}]$ 连续存放，对齐到 DMA 粒度；共享缓冲按”上下文长度 × 每 token 字节”一次性分配，避免运行时重分配</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>外层 chunk × shard 二维；SR 图内：偏差 → 掩码 → top-$K$ → gather 重算 → scatter 写回（Figure 6）</td>
+<td>把 top-$K$ 实现为固定 $K$ 的排序&#x2F;选择算子，$K$ 为 32 倍数以对齐 HMX tile</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>TCM 2–8 MB；CPU–NPU 共享缓冲 $10^1$ MB（当前会话 KV）；CPU 内存池 $10^2$ MB（哈希表索引）；闪存 GB 级（§5.1，Table 1）</td>
+<td>内存池用行 ID → 文件偏移的开放哈希表，无树结构；闪存端用前缀树 + 哈希 + 语义索引三套元数据</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>NPU 用 DMA 把共享缓冲中的 KV 搬进 TCM（§5.1）；IO 线程异步闪存→内存；CPU 做重旋转后写入共享缓冲（§6.1）</td>
+<td>加载与重旋转分线程，按 shard 粒度下发；每 shard 的 KV 就绪后发信号量给 NPU 调度器</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>前缀复用（树）、chunk 级非前缀复用（哈希）、子 chunk 复用（语义索引 + LCS）（§5.2）</td>
+<td>LCS 用后缀自动机，稀疏转移哈希表，$O(</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>算法 1–3 的 DP 决定 chunk 划分与图选择（§4.2）</td>
+<td>Python 参考实现如下；生产实现放入请求预处理阶段，输出调用列表给运行时</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>IO（闪存加载）&#x2F; CPU（重旋转）&#x2F; NPU（执行）三路并行；chunk × shard 二维流水（§6.1）</td>
+<td>每个 shard 一个”就绪”事件；CPU 线程池至少 2 线程（IO 与重旋转分离）</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>离线编译 SR 图与 prefill 图各一张；尺寸按式 3 优化；对齐粒度 32（§4.1、§4.3）</td>
+<td>在 ExecuTorch 的 HTP 后端下用 <code>to_edge_transform</code> + 固定 shape 导出两张 <code>.pte</code>&#x2F;<code>.bin</code>；FP16 子图用混合精度 pass 标注</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>有效掩码排除补齐位；末 token 强制选中；FP16 偏差 + $1&#x2F;\sqrt{D_{head}}$ 缩放；精度损失 ≤ 4%（§7.2）</td>
+<td>单测：全量 prefill 与 SR 输出的 logits 对比；对 $\Delta KV$ 做 FP16 溢出检测；掩码边界（恰好整除、末 token 在首位）专项测试</td>
+</tr>
+</tbody></table>
+<p><strong>教学用 DP 参考实现（Python，对应算法 1–3）</strong>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">compute_prefill_length</span>(<span class="hljs-params">segs, i, Lp</span>):<br>    j = seg_index(segs, i); q, ell, x = Lp, <span class="hljs-number">0</span>, i<br>    <span class="hljs-keyword">while</span> q &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> segs[j][<span class="hljs-number">2</span>] != <span class="hljs-number">0</span>:            <span class="hljs-comment"># 0 = 前缀复用段</span><br>        a = x - segs[j][<span class="hljs-number">0</span>] + <span class="hljs-number">1</span><br>        d = <span class="hljs-built_in">min</span>(q, a); ell += d; q -= d; x -= d<br>        <span class="hljs-keyword">if</span> x &lt; segs[j][<span class="hljs-number">0</span>]: j -= <span class="hljs-number">1</span><br>    <span class="hljs-keyword">return</span> ell<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">compute_sr_length</span>(<span class="hljs-params">segs, i, Ls, r</span>):<br>    j = seg_index(segs, i); q, ell, x = Ls, <span class="hljs-number">0</span>, i<br>    <span class="hljs-keyword">while</span> q &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> segs[j][<span class="hljs-number">2</span>] != <span class="hljs-number">0</span>:<br>        a = x - segs[j][<span class="hljs-number">0</span>] + <span class="hljs-number">1</span><br>        <span class="hljs-keyword">if</span> segs[j][<span class="hljs-number">2</span>] == <span class="hljs-number">2</span>:                      <span class="hljs-comment"># 新 token 段</span><br>            d = <span class="hljs-built_in">min</span>((q * r).__floor__(), a)<br>            <span class="hljs-keyword">if</span> d == <span class="hljs-number">0</span>: <span class="hljs-keyword">break</span><br>            ell += d; q -= math.ceil(d / r)<br>        <span class="hljs-keyword">else</span>:                                    <span class="hljs-comment"># 非前缀段</span><br>            d = <span class="hljs-built_in">min</span>(q, a); ell += d; q -= d<br>        x -= d<br>        <span class="hljs-keyword">if</span> x &lt; segs[j][<span class="hljs-number">0</span>]: j -= <span class="hljs-number">1</span><br>    <span class="hljs-keyword">return</span> ell<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">chunk_merge</span>(<span class="hljs-params">segs, Ls, Lp, ts, tp, r</span>):<br>    L = segs[-<span class="hljs-number">1</span>][<span class="hljs-number">1</span>] + <span class="hljs-number">1</span><br>    T = [<span class="hljs-built_in">float</span>(<span class="hljs-string">&#x27;inf&#x27;</span>)] * L; dec = [<span class="hljs-literal">None</span>] * L<br>    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(L):<br>        <span class="hljs-keyword">if</span> in_prefix(segs, i): T[i] = <span class="hljs-number">0</span>; <span class="hljs-keyword">continue</span><br>        ls = compute_sr_length(segs, i, Ls, r)<br>        lp = compute_prefill_length(segs, i, Lp)<br>        vs = (T[i - ls] <span class="hljs-keyword">if</span> i - ls &gt;= <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>) + ts<br>        vp = (T[i - lp] <span class="hljs-keyword">if</span> i - lp &gt;= <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>) + tp<br>        <span class="hljs-keyword">if</span> vs &lt; vp: T[i], dec[i] = vs, (i - ls, <span class="hljs-string">&#x27;SR&#x27;</span>)<br>        <span class="hljs-keyword">else</span>:       T[i], dec[i] = vp, (i - lp, <span class="hljs-string">&#x27;P&#x27;</span>)<br>    <span class="hljs-keyword">return</span> T[L - <span class="hljs-number">1</span>], dec<br></code></pre></td></tr></table></figure>
+
+<p>生产级实现需要补齐：段列表来自匹配阶段的输出而非手写；<code>segs[j][2]</code> 的取值在跨过 $j&lt;0$ 时要终止；对 $L$ 达数万的请求，$T$、<code>dec</code> 可用数组而非列表；决策要转换为 (图类型, 起, 止, 有效长度) 的调用描述并交给运行时。</p>
+<p><strong>关于 LCS（附录 C，算法 4）</strong>：对较短的序列建后缀自动机（至多 $2|X|-1$ 个状态），把较长序列流式喂入；转移用稀疏哈希表存 token id → 状态，内存与词表大小无关；期望 $O(|X|+|Y|)$。chunk 上限 512 token，因此状态数 ≤ 1023。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：实现上有三处"反直觉"但关键的细节：SQLite 只存元数据不存 BLOB（否则碎片化使插入/加载延迟到秒级）；重旋转放在 CPU 而不是 NPU（它是访存密集且需 FP 运算，正好与 NPU 的计算密集互补）；SR 图的 $K$ 必须是 32 的倍数以填满 HMX tile。</div>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-基础量"><a href="#9-1-基础量" class="headerlink" title="9.1 基础量"></a>9.1 基础量</h3><ul>
+<li><strong>每 token KV 字节</strong>：Qwen3-1.7B INT8 约 56 KB&#x2F;token <strong>【原文 §3.2】</strong>；1024 token 即 56 MB。</li>
+<li><strong>带宽</strong>：闪存 → 内存池有效约 280 MB&#x2F;s（由 56 MB &#x2F; 200 ms 反推，<strong>【推导】</strong>）；LPDDR 约 60 GB&#x2F;s，56 MB 约 0.93 ms <strong>【推演】</strong>；TCM 2–8 MB。</li>
+<li><strong>计算</strong>：3072 token 全量 prefill 为 2.15–5.93 s（跨模型与设备）<strong>【原文 §7.3】</strong>，即 0.70–1.93 ms&#x2F;token <strong>【推演】</strong>；SR 图处理非前缀 token 的每 token 延迟比 prefill 低 2–3 倍 <strong>【原文 Figure 7(b)】</strong>，按 2.5 倍取 0.28–0.77 ms&#x2F;token。</li>
+</ul>
+<h3 id="9-2-理想模型"><a href="#9-2-理想模型" class="headerlink" title="9.2 理想模型"></a>9.2 理想模型</h3><p>$$T_{\text{compute}}&#x3D;\frac{F}{P_{\text{effective}}},\qquad T_{\text{memory}}&#x3D;\frac{Q}{BW_{\text{effective}}}$$</p>
+<p>$F$ 是实际执行的 MAC 数（只含被重算的 token），$Q$ 是搬运字节数（KV 加载 + 重旋转读写 + 落盘）。</p>
+<ul>
+<li><strong>完全串行</strong>：$T\approx T_{\text{load}}+T_{\text{rerot}}+T_{\text{compute}}$。</li>
+<li><strong>理想重叠</strong>：$T\approx\max(T_{\text{load}},T_{\text{rerot}},T_{\text{compute}})+$ 流水启动&#x2F;排空。</li>
+<li><strong>二维流水的填充项</strong>：设有 $S$ 个 shard、$C$ 个 chunk，每个 (chunk, shard) 的加载、重旋转、计算时间为 $\ell,\rho,\gamma$，共 $SC$ 个单元。理想流水总时间 $\approx(\ell+\rho+\gamma)+(SC-1)\cdot\max(\ell,\rho,\gamma)$。若 $\gamma$ 最大，则非计算部分只剩首单元的 $\ell+\rho$；论文报告全系统下 NPU 执行占 TTFT 的 95% 以上 <strong>【原文 §7.4】</strong>，与 $\ell,\rho\ll\gamma$ 的推断一致。真实执行还要加 DMA 启动、同步、共享 DDR 争用、闪存映射开销，因此<strong>不能把理想下界当实测值</strong>。</li>
+</ul>
+<h3 id="9-3-一个场景的串行与重叠对比（【推演】，取高端机上-Qwen3-1-7B-的-0-7-ms-token）"><a href="#9-3-一个场景的串行与重叠对比（【推演】，取高端机上-Qwen3-1-7B-的-0-7-ms-token）" class="headerlink" title="9.3 一个场景的串行与重叠对比（【推演】，取高端机上 Qwen3-1.7B 的 0.7 ms&#x2F;token）"></a>9.3 一个场景的串行与重叠对比（【推演】，取高端机上 Qwen3-1.7B 的 0.7 ms&#x2F;token）</h3><p>设 1024 个非前缀 token，$r&#x3D;0.25$，SR 图每 token 0.28 ms：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>无复用</th>
+<th>复用，串行，KV 在闪存</th>
+<th>复用，串行，KV 在内存池</th>
+<th>复用，理想重叠，KV 在闪存</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>闪存加载</td>
+<td>0</td>
+<td>200 ms</td>
+<td>≈0</td>
+<td>被隐藏</td>
+</tr>
+<tr>
+<td>内存 → 共享缓冲</td>
+<td>0</td>
+<td>≈1 ms</td>
+<td>≈1 ms</td>
+<td>被隐藏</td>
+</tr>
+<tr>
+<td>重旋转（仅 K，28 MB，读写 56 MB，CPU 有效 10 GB&#x2F;s）</td>
+<td>0</td>
+<td>≈5.6 ms</td>
+<td>≈5.6 ms</td>
+<td>被隐藏</td>
+</tr>
+<tr>
+<td>NPU 计算</td>
+<td>$1024\times0.7&#x3D;717$ ms</td>
+<td>$1024\times0.28&#x3D;287$ ms</td>
+<td>287 ms</td>
+<td>287 ms + 首单元填充</td>
+</tr>
+<tr>
+<td>合计</td>
+<td>717 ms</td>
+<td>≈494 ms</td>
+<td>≈294 ms</td>
+<td>≈290–300 ms</td>
+</tr>
+<tr>
+<td>相对无复用</td>
+<td>—</td>
+<td>−31%</td>
+<td>−59%</td>
+<td>−58% 至 −60%</td>
+</tr>
+</tbody></table>
+<p>这张表解释了三件事：为什么 CPU 内存池不可少（消融中去掉它延迟 +20%）；为什么闪存加载必须被流水隐藏（否则 200 ms 直接吃掉近三分之一的收益）；为什么论文的 TTFT 降低落在 40%–60%。</p>
+<h3 id="9-4-收益因果链"><a href="#9-4-收益因果链" class="headerlink" title="9.4 收益因果链"></a>9.4 收益因果链</h3><ol>
+<li><strong>计算量</strong>：非前缀 token 的计算从 $n$ 降到 $r\cdot n$（加上末 token），SR 图一次处理 $L_S&#x3D;512$ 个 token 而 prefill 图一次只有 128，调用次数减少带来更好的 HMX 利用率。</li>
+<li><strong>补齐浪费</strong>：式 3 的尺寸优化把每 token 延迟压到拐点附近；DP 合并把尾部的浪费槽位用新 token 填满或把少量尾部 token 改派给小图。</li>
+<li><strong>搬运</strong>：分层存储让热 KV 尽量命中内存池；代价感知驱逐避免前缀链断裂带来的额外 SR 开销；二维流水把剩余的加载与重旋转藏到计算后面；异步落盘把写闪存藏到 decode 阶段。</li>
+<li><strong>能耗</strong>：功率基本不变（6.34 W vs 6.68 W），延迟降低直接转化为能耗降低——HotpotQA 24.76→11.89 J（−52.0%），LoCoMo 32.61→10.75 J（−67.0%），SkillsBench 18.02→4.13 J（−77.1%）<strong>【原文 Table 3】</strong>。</li>
+</ol>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：复用的净收益 = 省下的计算 − 暴露在关键路径上的搬运。本文所有存储侧设计（内存池、预取、驱逐、二维流水、异步落盘）都在做同一件事：把第二项压到接近零，使实际延迟逼近 $\max(T_{\text{compute}},T_{\text{memory}})$ 而不是二者之和。</div>
+
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><h3 id="10-1-实验总表"><a href="#10-1-实验总表" class="headerlink" title="10.1 实验总表"></a>10.1 实验总表</h3><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>端到端 TTFT（Figure 13）</td>
+<td>3 工作负载（HotpotQA 400 条、LoCoMo-MC10 74 问、SkillsBench 10 技能 39 任务）× 4 模型（Qwen3-1.7B&#x2F;4B、Llama3.2-1B&#x2F;3B-Instruct，主要 INT4）× 3 手机；$L_S&#x3D;512$、$L_P&#x3D;128$、$r&#x3D;0.25$</td>
+<td>no reuse（原始 ExecuTorch）；prefix caching（作者复现的 SGLang Radix-Tree）；full reuse（作者复现的 Prompt Cache，Figure 14 后排除）</td>
+<td>相对 no reuse 1.5×–5.4×；相对 prefix caching 1.3×–2.5×；相对 ExecuTorch 的 TTFT 降幅：HotpotQA 32–56%、LoCoMo 42–65%、SkillsBench 68–81%</td>
+<td>跨负载、模型、设备一致有效</td>
+<td>文中只给范围，未给方差或分位数；full reuse 未进入后续对比</td>
+</tr>
+<tr>
+<td>质量–延迟权衡（Figure 14）</td>
+<td>Xiaomi 15 Pro；Qwen3-1.7B&#x2F;4B；HotpotQA 与 LoCoMo</td>
+<td>no reuse、prefix caching、full reuse</td>
+<td>本文 TTFT 降约 40%–60%，精度降 ≤ 4%；full reuse 精度降约 30%，且仅比本文快 12%</td>
+<td>选择性重算在精度与速度之间取得可行折中；full reuse 的重旋转无法被隐藏</td>
+<td>单一设备；精度指标为任务准确率，未报告逐样本分布</td>
+</tr>
+<tr>
+<td>能耗（Table 3）</td>
+<td>Xiaomi 15 Pro；Qwen3-4B-Instruct-2507；Android BatteryManager</td>
+<td>no reuse</td>
+<td>平均功率 6.34 W vs 6.68 W；能耗 HotpotQA 24.76→11.89 J（−52.0%）、LoCoMo 32.61→10.75 J（−67.0%）、SkillsBench 18.02→4.13 J（−77.1%）</td>
+<td>延迟降低直接转化为能耗降低，KV 管理不显著增加功率</td>
+<td>系统级功率，未单独拆分 NPU&#x2F;CPU&#x2F;闪存；单设备单模型</td>
+</tr>
+<tr>
+<td>前缀复用比例敏感性（Figure 15）</td>
+<td>3 设备 × 4 模型；3072 token</td>
+<td>全量 prefill 2.15–5.93 s</td>
+<td>75% 前缀复用降 1.54–4.43 s（67.4–78.3%）；100% 时降 94.1–99.7%，残余 9–215 ms</td>
+<td>连续前缀复用几乎零额外开销</td>
+<td>合成比例，非真实负载分布</td>
+</tr>
+<tr>
+<td>非前缀复用比例敏感性（Figure 16）</td>
+<td>同上</td>
+<td>同上</td>
+<td>100% 非前缀复用降 1.08–3.80 s（44.9–67.9%），残余 0.87–1.99 s</td>
+<td>非前缀复用有效但残余开销高于前缀</td>
+<td>同上；未变化 $r$</td>
+</tr>
+<tr>
+<td>消融（Figure 17）</td>
+<td>Qwen3-1.7B；LoCoMo；Xiaomi 15 Pro</td>
+<td>完整系统</td>
+<td>去图尺寸优化 +48%；去 chunk 合并 +23%；去 CPU 内存池 +20%；混合闪存结构换为朴素 SQLite BLOB → 匹配开销高一个数量级、总延迟近 2×；去驱逐策略 → 非前缀命中率降至约 1&#x2F;3、延迟 +60%；去 IO–CPU–NPU 流水 → 1.5×；去异步存储 → 近 2×；整体 1.21–2.33×</td>
+<td>各组件都有贡献；完整系统下 NPU 执行占 TTFT 95% 以上</td>
+<td><strong>仅一组配置</strong>；逐项移除，未测交互</td>
+</tr>
+</tbody></table>
+<h3 id="10-2-“TTFT-降低-40-–60-”的口径核对"><a href="#10-2-“TTFT-降低-40-–60-”的口径核对" class="headerlink" title="10.2 “TTFT 降低 40%–60%”的口径核对"></a>10.2 “TTFT 降低 40%–60%”的口径核对</h3><p><strong>【原文】</strong> 摘要写的是”相对无复用与仅前缀缓存，TTFT 降低 40%–60%”；§7.2 在 Figure 14 的语境（Xiaomi 15 Pro、Qwen3-1.7B&#x2F;4B、HotpotQA + LoCoMo）下写”约 40%–60%，精度降 ≤ 4%”；而 Figure 13 三个子图标题给出的是相对原始 ExecuTorch 的 32–56%、42–65%、68–81%。</p>
+<p><strong>【推导】</strong> 三处数字的关系：</p>
+<ol>
+<li>40%–60% 是一个<strong>概括区间</strong>，与 Figure 14 的设置吻合；它既不是 Figure 13 的最小值（32%）也不是最大值（81%）。</li>
+<li>68–81% 出现在 SkillsBench，这是<strong>前缀主导</strong>的负载——多个任务共享同一技能描述。§7.2 明确说在该负载上”prefix caching 与本文都降低 50% 以上”，本文额外的收益来自预取与流水重叠 <strong>【原文 §7.2】</strong>。因此这部分收益<strong>不能</strong>归功于非前缀复用这一核心创新。</li>
+<li>真正检验核心创新的是 HotpotQA 与 LoCoMo：文档 chunk 与对话片段以不同顺序、组合被动态拼进 prompt，前缀缓存只有 1.1×–1.2×，而本文有 1.5×–2.9× <strong>【原文 §7.2】</strong>。【推演】由此反推，本文相对 prefix caching 在这两个负载上约为 $1.5&#x2F;1.2$ 到 $2.9&#x2F;1.1$，即 1.25×–2.6×，这才是非前缀复用的”净贡献”。</li>
+</ol>
+<p>因此，读摘要时应把”40%–60%”理解为：在非前缀占相当比例的真实负载上，相对两种基线的 TTFT 降幅落在该区间；对前缀主导负载降幅更大但增量主要来自存储与流水。</p>
+<h3 id="10-3-公平性与统计口径"><a href="#10-3-公平性与统计口径" class="headerlink" title="10.3 公平性与统计口径"></a>10.3 公平性与统计口径</h3><ul>
+<li><strong>基线实现</strong>：prefix caching 与 full reuse 的 KV 存储后端都由作者在同一 SQLite 栈上实现，保证存储侧公平 <strong>【原文 §7.1】</strong>。这是合理做法，但也意味着 prefix caching 基线没有云端 SGLang 的完整优化（例如其没有本文的预取与二维流水），对比时需注意”prefix caching + 流水”的可能上限未被测量。</li>
+<li><strong>不与云端系统比较</strong>：论文明确说明 vLLM&#x2F;SGLang&#x2F;LMCache&#x2F;RAGCache 不支持移动硬件，故不直接对比 <strong>【原文 §7.1】</strong>。</li>
+<li><strong>速度提升口径</strong>：以平均 TTFT 计，跨”所有可用的模型–设备对”报告范围 <strong>【原文 §7.3】</strong>；范围宽度（1.5×–5.4×）本身就说明收益高度依赖负载与硬件。</li>
+<li><strong>精度</strong>：≤ 4% 是任务准确率变化，$r$ 固定 0.25；没有给出 $r$ 变化时的质量曲线，也没有给出逐任务的置信区间。</li>
+<li><strong>能耗</strong>：BatteryManager 读到的是整机功率；功率下降 5% 而延迟下降 50% 以上，说明省的是”运行时间”而非”运行功率”。</li>
+</ul>
+<h3 id="10-4-消融仅一组配置的局限"><a href="#10-4-消融仅一组配置的局限" class="headerlink" title="10.4 消融仅一组配置的局限"></a>10.4 消融仅一组配置的局限</h3><p><strong>【推导】</strong> Figure 17 只在 Qwen3-1.7B &#x2F; LoCoMo &#x2F; Xiaomi 15 Pro 上做，这带来四个解释上的限制：</p>
+<ol>
+<li><strong>组件贡献不可外推</strong>。chunk 合并贡献 23% 依赖于”非前缀与新 token 交错”的负载形态；在 SkillsBench 这类前缀主导负载上，它的贡献很可能小得多，而去驱逐策略的 60% 也可能与 12 GB 设备上的内存压力更相关。论文没有给出跨负载的消融。</li>
+<li><strong>逐项移除不等于边际贡献</strong>。每项都是”从完整系统里去掉一项”，组件之间存在互补（例如去掉流水后，重旋转与加载同时暴露；去掉内存池后闪存加载暴露，而流水本可以隐藏一部分），所以各项百分比不能相加，也不能解释为”加上该项带来多少收益”。</li>
+<li><strong>“NPU 执行占 95% 以上”是双刃剑</strong>。它说明搬运已被隐藏，同时也说明存储侧继续优化的上限只剩不到 5%；后续收益要靠降低 NPU 执行本身（更小的 $r$、更大的 $L_S$、更好的 SR 图利用率）。</li>
+<li><strong>部分消融设置未说明</strong>。”禁用图尺寸优化”回退到哪个尺寸、”匹配开销高一个数量级”的测量方法，论文均未给出。</li>
+</ol>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这篇论文的实验广度（3 × 4 × 3）足够，但消融深度不足。可信的结论是"非前缀复用在端侧可行且精度可控"；需要谨慎对待的是"每个组件各贡献多少"以及"在前缀主导负载上相对前缀缓存的优势有多少来自非前缀复用"。</div>
+
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><h3 id="11-1-可验证的开放点"><a href="#11-1-可验证的开放点" class="headerlink" title="11.1 可验证的开放点"></a>11.1 可验证的开放点</h3><p>以下是论文<strong>未明确说明</strong>、且可以用实验检验的问题，而非凭空的缺陷断言。</p>
+<ol>
+<li><strong>局部性模型的权重与函数形式（式 6，附录 E&#x2F;G）</strong>。$w_s,w_t,w_m$ 的取值、$R_s,R_t,R_m$ 的归一化方式、预取阈值都没有给出。消融中去掉驱逐策略延迟增加 60%，但无法判断这是三项加权的作用，还是仅仅因为”有驱逐策略”本身。<strong>验证方法</strong>：固定其他组件，分别用 LRU、LFU、PGDSF（RAGCache 的前缀感知策略）和式 6 替换，测非前缀命中率与 TTFT；再做 $w$ 的网格扫描看灵敏度。</li>
+<li><strong>多张静态图之间的切换开销</strong>。DP 假设每次调用代价恒为 $t_s$ 或 $t_p$，没有计入 SR 图与 prefill 图交替时的上下文切换、图重载或 TCM 重新布局成本。在真实负载中一个请求可能有十余次交替。<strong>验证方法</strong>：微基准测试”连续 $k$ 次 SR”与”SR&#x2F;P 交替 $k$ 次”的延迟差；若切换开销与 $t_p$ 同量级，式 4 需要加一项切换代价，DP 的最优解会偏向减少交替。</li>
+<li><strong>DP 候选族受限</strong>。算法 1 每个位置只比较”最长 SR 后缀”与”最长 prefill 后缀”，更短的 SR 后缀不进入候选。<strong>【推演】</strong> 直觉上更短的 chunk 不会更优（调用代价相同、覆盖 token 更少），但当更短的 SR chunk 能让后续 chunk 对齐到更好的边界时，可能存在反例。<strong>验证方法</strong>：对随机生成的段列表，用穷举所有合法后缀长度的 $O(L\cdot L_S)$ DP 作 oracle，与算法 1 的结果比较；若出现差异，即为反例。</li>
+<li><strong>$l_s$ 的扫描顺序依赖</strong>。算法 3 向前扫描时先遇到新 token 段还是先遇到非前缀段，会改变 $\lfloor qr\rfloor$ 中的 $q$，从而影响可吸收的新 token 数。对于”[新][非前缀]”与”[非前缀][新]”两种布局，即使 token 总数相同，$l_s$ 也可能不同。论文没有讨论这种不对称是否合理。</li>
+<li><strong>$r$ 的敏感性与质量边界</strong>。$r&#x3D;0.25$ 是为了对齐 HMX tile（$K$ 为 32 的倍数）同时保精度而定的，但未报告 $r\in{0.125,0.5}$ 时的质量与延迟。</li>
+<li><strong>仅在 Qualcomm HTP 上实测</strong>。§4.3 论证了 MediaTek APU 与 Apple ANE 的可移植性，但没有测量；ANE 的静态图约束、内存模型与 HTP 差异不小。</li>
+<li><strong>内存压力的触发条件</strong>。CPU 内存池的驱逐”在系统内存压力下触发”，但压力阈值、与前台应用的争用情况均未量化；12 GB 与 16 GB 设备的差异也未单独讨论。</li>
+<li><strong>$\mathrm{freq}(n)$ 的分布漂移</strong>。式 3 依赖离线采集的长度分布；若上线后负载分布变化（例如检索从 top-6 改为 top-3），最优 $L_S$ 会偏移，而图需要重新编译。</li>
+</ol>
+<h3 id="11-2-一个可验证的反例：短-chunk-闪存驻留-无重叠"><a href="#11-2-一个可验证的反例：短-chunk-闪存驻留-无重叠" class="headerlink" title="11.2 一个可验证的反例：短 chunk + 闪存驻留 + 无重叠"></a>11.2 一个可验证的反例：短 chunk + 闪存驻留 + 无重叠</h3><p><strong>【推演】</strong> 设一个请求只含一段 100 token 的非前缀 chunk，其 KV 在闪存，且假设加载无法与计算重叠（例如它是请求的第一个 chunk，Figure 12 指出首个非前缀 chunk 的加载延迟只能部分被分片并行缩短）。取 Qwen3-1.7B 在高端机上 prefill 0.7 ms&#x2F;token、SR 每 token 0.28 ms：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>计算</th>
+<th>加载</th>
+<th>合计</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>无复用（prefill 图，1 次 128）</td>
+<td>$128\times0.7\approx90$ ms</td>
+<td>0</td>
+<td>90 ms</td>
+</tr>
+<tr>
+<td>非前缀复用（SR 图，1 次 512，仅 100 有效）</td>
+<td>$512\times0.28\approx143$ ms</td>
+<td>$100\times56,\text{KB}&#x2F;280,\text{MB&#x2F;s}\approx20$ ms</td>
+<td>163 ms</td>
+</tr>
+</tbody></table>
+<p>此时复用比不复用慢 1.8 倍。算法 1 能避免这一损失——在 $i$ 位于该 chunk 末尾时，prefill 候选 $t_p$ 小于 SR 候选 $t_s$，DP 会把整段交给 prefill 图——但结果是<strong>复用毫无收益，只付出了匹配与加载成本</strong>。更一般地，非前缀复用的净收益约为 $n\cdot(0.7-0.28)-n\cdot0.2&#x3D;0.22n$ ms（$n$ 为非前缀 token 数，且 SR 图填满），而一旦 SR 图填充率低于约 40%（有效 token 少于 200 左右），单次 SR 调用的代价就会超过等量的 prefill 调用。</p>
+<p><strong>如何验证</strong>：在真实设备上构造非前缀 chunk 长度为 64、128、256、512、1024 的请求，分别测”无复用 &#x2F; DP 调度 &#x2F; 强制 SR”三种模式的 TTFT，并记录 DP 实际选择的图类型序列。预期现象是短 chunk 下 DP 几乎全选 prefill，收益接近零；若强制 SR 则 TTFT 高于无复用。这一结果将给出非前缀复用的最小有效 chunk 长度，是工程落地必须知道的边界。</p>
+<h3 id="11-3-其他局限"><a href="#11-3-其他局限" class="headerlink" title="11.3 其他局限"></a>11.3 其他局限</h3><ul>
+<li><strong>精度风险</strong>：≤ 4% 的精度下降在文档问答上可接受，但对代码生成、数学推理等对上下文精确敏感的任务是否仍可接受，论文未测。</li>
+<li><strong>实现复杂度</strong>：系统包含两张静态图、DP 调度、四级存储、三套索引、LCS 匹配、二维流水与异步落盘，任何一处同步错误都会导致 KV 错位；论文没有讨论调试与一致性校验方法。</li>
+<li><strong>动态 shape 的残余问题</strong>：请求总长超过 SR 图与 prefill 图能覆盖的范围时仍需多次调用，补齐浪费只能被 DP 压缩而不能消除；多峰分布下单一 $L$ 必然妥协（见 §6.3 第七步）。</li>
+<li><strong>多分支与依赖</strong>：本文只处理单序列线性注意力；若模型有分支（如 MoE 路由）或多汇合结构，”chunk × shard”的二维流水假设需要重新推导。</li>
+</ul>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><h3 id="12-1-是否适合迁移"><a href="#12-1-是否适合迁移" class="headerlink" title="12.1 是否适合迁移"></a>12.1 是否适合迁移</h3><p><strong>【推演】</strong> 先说结论：这篇论文<strong>值得迁移的是”抽象”而不是”实现”</strong>。KV 复用、RoPE 重旋转、LCS 匹配、SQLite 存储这些是 LLM 特有的；但以下四个抽象对任何运行在静态图 NPU 上的编译器都有用：</p>
+<ol>
+<li><strong>“动态逻辑流 → 少量静态图 + 运行时延迟最优选择”</strong>：这是比”形状分桶”更一般的框架，分桶只是其中”每桶一张图、按形状硬匹配”的特例；本文证明选择器可以是一个带容量约束的 DP。</li>
+<li><strong>“补齐 + 有效掩码 + 强制输出”</strong>：把变长输入塞进固定 shape 的同时保证边界语义正确——这与 AIISP 中行数不整除 tile 的处理同构。</li>
+<li><strong>“按负载分布最小化期望延迟来定图尺寸”</strong>：tile 高度、分块大小、bucket 边界都可以用式 3 的方法而不是经验值来定。</li>
+<li><strong>“驱逐代价 &#x3D; 自身恢复代价 + 依赖级联代价”</strong>：这是中间 tensor 放置（片内 Buffer 还是 DDR）问题的通用建模方式。</li>
+</ol>
+<p>而以下内容<strong>不宜照搬</strong>：把 CPU 拉进来做重旋转（CNN&#x2F;AIISP 场景中 CPU 往往是瓶颈而非空闲资源）；GB 级闪存 KV 库（CNN 的中间 tensor 生命周期在一次推理内结束，不需要跨请求持久化）；以 token 为粒度的调度（端侧编译器的粒度是 tile&#x2F;行块）。</p>
+<h3 id="12-2-迁移对照表"><a href="#12-2-迁移对照表" class="headerlink" title="12.2 迁移对照表"></a>12.2 迁移对照表</h3><table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>多静态图 + DP 选择（式 4，算法 1）</td>
+<td>ViT 序列长度、AIISP 输入分辨率、CNN 动态 batch 导致的动态 shape</td>
+<td>用延迟表 + 容量约束的 DP 在预编译图集合中选择，而不是硬匹配</td>
+<td>小算力 NPU 单次调用更短，图切换开销占比更高</td>
+<td>延迟表必须包含切换开销；候选图数量受 flash 与编译时间限制</td>
+<td>端到端延迟、补齐浪费率、切换次数</td>
+</tr>
+<tr>
+<td>chunk-pad-mask + 强制末 token</td>
+<td>行级 tile 不整除图像高度；融合后边界行需要特殊处理</td>
+<td>padding + 有效行掩码 + 输出边界强制写回</td>
+<td>片内 Buffer 以 KB–MB 计，掩码本身也占 Buffer</td>
+<td>掩码生成融合进首算子；掩码位图按 tile 行压缩</td>
+<td>边界行正确性、TCM 峰值</td>
+</tr>
+<tr>
+<td>期望延迟最优尺寸（式 2、3）</td>
+<td>tile 高度、bucket 边界、分块大小的选取</td>
+<td>用负载分布对”固定调用成本 × 阶梯次数”取期望</td>
+<td>融合后每 tile 延迟曲线不同于单算子</td>
+<td>对融合后 kernel 重测延迟曲线；对齐粒度改为硬件 tile 行数</td>
+<td>每 token &#x2F; 每行延迟、调用次数</td>
+</tr>
+<tr>
+<td>新 token 搭车 SR 图</td>
+<td>融合断点：边界上的小算子能否”顺带”由相邻大 kernel 处理</td>
+<td>容量有富余时吸收相邻工作，零边际成本</td>
+<td>寄存器与片内 Buffer 约束比模型容量约束更紧</td>
+<td>把”富余容量”建模为寄存器&#x2F;Buffer 余量，用 $\lceil\Delta&#x2F;r\rceil$ 类约束限制吸收量</td>
+<td>融合覆盖率、kernel 数</td>
+</tr>
+<tr>
+<td>分层 KV 管理 + 级联代价驱逐（式 7–9）</td>
+<td>中间 tensor 放在 TCM 还是 DDR；何时溢出、何时重算</td>
+<td>驱逐代价 &#x3D; 重算代价 + 被依赖者的级联代价；按”复用概率 × 代价”排序</td>
+<td>端侧片内 Buffer 比 56 MB 的共享缓冲小两到三个数量级</td>
+<td>把”前缀链”换成 DAG 依赖图，$\mathrm{Des}(c_i)$ 换成后继集合</td>
+<td>DDR 读写字节、峰值片内占用、重算次数</td>
+</tr>
+<tr>
+<td>chunk × shard 二维流水（§6.1）</td>
+<td>计算&#x2F;DMA 双缓冲；多核或分支并行时的搬运隐藏</td>
+<td>流水维度可以从 1 扩展到 2（分片 × 分块）</td>
+<td>DMA 通道数、同步原语、Cache 一致性与手机 SoC 不同</td>
+<td>Ring Buffer + 每 shard&#x2F;每核的就绪事件</td>
+<td>流水效率（计算时间 &#x2F; 总时间）</td>
+</tr>
+</tbody></table>
+<h3 id="12-3-融合与调度专项分析"><a href="#12-3-融合与调度专项分析" class="headerlink" title="12.3 融合与调度专项分析"></a>12.3 融合与调度专项分析</h3><p><strong>【推演】</strong> 以下是把本文思想落到 CNN&#x2F;AIISP&#x2F;ViT 整网融合编译器时的具体问题与建议。</p>
+<p><strong>直线网络 → 多分支、多汇合 DAG。</strong> 本文的 DP 状态只有一维（位置 $i$），因为 token 序列是线性的。融合编译器的对象是 DAG：直线段可以沿用”每步两种候选（融合进当前 kernel &#x2F; 开新 kernel）”的 DP；遇到分支时状态必须扩展为”各分支已完成到哪、各活跃 tensor 的存储位置”，即 frontier DP。分支共享的输入 tensor 需要引用计数：最后一个消费者完成前不能释放或覆盖其片内 Buffer；多个分支同时需要同一 Buffer 时的互斥要进入约束。</p>
+<p><strong>融合断点如何选择。</strong> 本文的启发是：断点不必落在”类型边界”上。对应到融合中，算子 A（类似 SR 图）容量有富余时，可以吸收边界上的小算子 B（类似新 token），只要不违反寄存器&#x2F;Buffer 约束。具体做法是给每个候选融合 kernel 一个”容量”（寄存器余量、片内 Buffer 余量、循环展开余量）和一个”吸收代价”（每吸收一个元素消耗的容量），然后用算法 3 的形式计算最长可吸收后缀。</p>
+<p><strong>Kernel &gt; Stride 时的重叠行策略。</strong> 行级 tile 中，若卷积核高度大于步长（如 $5\times5$ 核、步长 2），相邻 tile 有重叠行。四种策略——驻留（重叠行留在片内）、重读（从 DDR 再读一次）、重算（从更上游重算）、混合——的取舍与本文的”重算 vs 重载”代价模型（式 7–9）同构：驻留占片内容量（对应本文的内存池容量），重读花 DDR 带宽（对应闪存重载 $T_{\mathrm{load}}$），重算花算力（对应 $\mathrm{Latency}_P$）。可以套用”复用概率 × 恢复代价”的排序决定哪些重叠行优先驻留。</p>
+<p><strong>Tile 高度、Buffer、Ring Buffer、Double Buffer 与流水线的联动。</strong> 本文的二维流水有两个前提：每个 (chunk, shard) 单元的计算时间 $\gamma$ 大于准备时间 $\ell+\rho$，且每个单元有独立的就绪事件。映射到行级 tile：tile 高度 $H$ 决定 $\gamma$ 与 $\ell$ 的比例（$H$ 越大，计算与搬运的比值越接近算术强度），Double Buffer 决定能隐藏多少 $\ell$，Ring Buffer 的槽数决定能在第二维（多个 shard 或多个分支）上同时准备多少个单元。三者要联合选择：先按式 3 的方法定 $H$，再按 $\ell&#x2F;\gamma$ 决定槽数。若 $\ell&gt;\gamma$，增加槽数无济于事——这是本文 Figure 12 分片级并行的真正含义：分片使每个单元的 $\ell$ 缩小 4 倍，而不是增加槽数。</p>
+<p><strong>分支共享数据的生命周期与同步。</strong> 本文用”共享缓冲 + 信号量”处理 CPU 到 NPU 的 KV 交接；编译器中对应的是分支汇合点的同步：汇合算子必须等所有前驱的 tile 就绪，这会在流水线中引入气泡。可以用本文 DP 的思路，把”汇合前各分支的 tile 顺序”作为决策变量，最小化气泡总长。</p>
+<p><strong>延迟最优与 DDR 搬运量最优的 Pareto。</strong> 这两个目标经常冲突：更大的 tile 减少搬运但增加补齐浪费与片内压力；更多重算减少搬运但增加延迟。建议同时维护两条目标线，对小规模 DAG 用穷举得到 Pareto 前沿，再检查启发式是否逼近。</p>
+<h3 id="12-4-建模思路（【推演】，非论文结论）"><a href="#12-4-建模思路（【推演】，非论文结论）" class="headerlink" title="12.4 建模思路（【推演】，非论文结论）"></a>12.4 建模思路（【推演】，非论文结论）</h3><ul>
+<li><strong>固定参数</strong>：硬件有效算力 $P_{\text{eff}}$（按融合后 kernel 实测）、DDR 有效带宽 $BW_{\text{eff}}$、片内容量 $M$、DMA 启动与同步成本、图&#x2F;核切换成本。</li>
+<li><strong>决策变量</strong>：融合边界、tile 高度与行块划分、每个中间 tensor 的放置（片内 &#x2F; DDR &#x2F; 重算）、双缓冲槽数、分支 tile 的调度顺序。</li>
+<li><strong>状态</strong>：已完成算子集合、活跃 tensor 及其行块范围与存储位置、片内占用、各流水级进度。<strong>必须保留的历史</strong>：每个活跃 tensor 的剩余消费者数（否则无法决定能否释放）、每个已放置 tensor 的行块是否已写回 DDR（否则无法决定重载还是重算）、当前流水级中正在搬运的单元（否则会重复发起 DMA）。</li>
+<li><strong>约束</strong>：依赖合法、片内容量、对齐、精度、资源互斥（DMA 通道、Buffer 槽）。</li>
+<li><strong>目标 A</strong>：最小化端到端延迟，用 $\max(T_{\text{compute}},T_{\text{memory}})$ 加流水填充项近似；<strong>目标 B</strong>：最小化 DDR 总读写字节。若关心的是瞬时带宽峰值而非总量，需要带时间轴的带宽模型。</li>
+<li><strong>求解</strong>：小 DAG 穷举建 oracle；中等规模用 frontier DP；大规模用分解、剪枝或 Beam Search，并明确记录启发式与 oracle 的差距。本文的算法 1 是这一框架在”线性序列 + 两类固定容量核”下的特例，其最优性只在”最长后缀”候选族内成立——迁移时应先验证候选族是否足够。</li>
+</ul>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><p><strong>【推演】</strong> 以下路线针对”把多静态图 DP 选择、padding + 掩码、二维流水引入一个端侧静态图编译器”这一目标；阈值一律由 E0 的实测基线确定，不预设数值。</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：在目标 NPU 上测 ViT（如 patch 序列长度 196&#x2F;256&#x2F;576）或 AIISP（多种分辨率）的现有静态图方案；单独测每张图的调用延迟曲线与两图交替的切换开销</td>
+<td>原始编译器输出</td>
+<td>每 shape 延迟、切换开销、DDR 字节、片内峰值</td>
+<td>三次重复的延迟变异系数在业务可接受范围内；延迟曲线呈”每 token 延迟递减并饱和”形态</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小子图：在单个融合 kernel 上实现 padding + 有效行掩码 + 边界强制写回，输入长度在 ${1..\text{tile}}$ 变化</td>
+<td>无掩码的直接补齐（输出可能错）与”每 shape 一张图”</td>
+<td>边界行正确性、补齐浪费率（无效行 &#x2F; 总行）、片内掩码开销</td>
+<td>边界行逐元素正确；浪费率等于理论值 $1-\text{有效}&#x2F;\text{tile}$</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多 shape 子图：预编译 2–3 张不同 tile&#x2F;长度的静态图，用算法 1 的 DP 为随机长度序列选择调用序列</td>
+<td>硬匹配（最小可容纳的图）、穷举 oracle</td>
+<td>DP 结果与 oracle 的最优值差距、切换次数、延迟</td>
+<td>DP 值 ≤ 硬匹配；DP 值等于 oracle 或差距可解释（候选族限制）</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：把 DP 选择、二维（分片 × 分块）流水与异步写回接入完整网络，跑真实负载分布</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、DDR 字节、流水效率、精度</td>
+<td>精度与 Baseline 一致；延迟不劣于 Baseline 且收益随负载长度分布的变化与式 3 预测方向一致</td>
+</tr>
+</tbody></table>
+<p><strong>E1 的输入与变量</strong>：输入 shape 为 $[1, C, H, W]$ 的 feature map 行块，tile 高度取硬件支持的最小行数到 2 倍；变量是有效行数从 1 到 tile 高度遍历。<strong>预期现象</strong>：无效行被掩码后不参与输出，延迟与有效行数无关（静态图特性）。<strong>失败判据</strong>：某些边界行输出为补齐值，说明掩码没有传到写回算子；或掩码导致片内占用超出预期，需要改为按行块压缩的位图。<strong>排查路径</strong>：先验证单算子的掩码，再验证融合后是否被后续算子的广播消除。</p>
+<p><strong>E2 的输入与变量</strong>：随机生成长度序列（从 E0 采集的负载分布采样），候选图 2–3 张；变量是 DP 是否启用”搭车”规则（若场景中有可吸收的边界工作）。<strong>预期现象</strong>：DP 相对硬匹配的收益随长度分布偏离图尺寸的程度增大。<strong>失败判据</strong>：DP 劣于硬匹配，说明延迟表不准或切换开销未计入。<strong>排查路径</strong>：打印决策序列，与硬匹配逐调用对比延迟；重测切换开销并加入 $t_s,t_p$。</p>
+<p><strong>E3 的输入与变量</strong>：整网、真实分辨率&#x2F;长度分布；变量为分片数与缓冲槽数。<strong>预期现象</strong>：流水效率随分片数增加而提高，直到同步开销占主导。<strong>失败判据</strong>：端到端延迟反而上升，通常是同步过细或 Buffer 不足导致频繁回退到串行。<strong>排查路径</strong>：用时间线工具看 NPU 空闲区间落在哪些单元。</p>
+<p><strong>建议模块与接口</strong>：<code>GraphSetProfile</code>（每张图的延迟表与容量）、<code>LatencyOracle</code>（式 3 的期望延迟计算）、<code>ScheduleDP</code>（算法 1–3，输入段列表，输出调用列表）、<code>Pipeline2D</code>（分片 × 分块的缓冲与事件管理）、<code>MaskedPad</code>（padding + 掩码融合算子）。<strong>优先级</strong>：E0、E1 一天内可验证；E2 需要两到三天接入 DP 与 oracle；E3 是长期改造，依赖编译器的流水基础设施。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>可独立阅读的技术笔记</strong></p>
+<ul>
+<li><strong>一句话思想</strong>：把动态的选择性 KV 重算编译成少量静态 NPU 图，用负载感知的尺寸配置与 DP 合并调度逼近图利用率上限，再用分层存储与二维流水把 KV 搬运移出关键路径。</li>
+<li><strong>核心问题</strong>：移动 NPU 只能跑固定形状的预编译图，而跨请求 KV 复用（尤其非前缀复用）在形状、选择、数值、输出、模式五个维度都是动态的；同时端侧带宽与容量比云端小一到两个数量级。</li>
+<li><strong>关键公式</strong>：式 2、3——静态图尺寸按 $\sum_n \mathrm{freq}(n)\lceil n&#x2F;L\rceil\mathrm{Latency}(L)$ 最小化；式 4——$T[i]&#x3D;\min{T[i-l_s(i)]+t_s,\ T[i-l_p(i)]+t_p}$，其中新 token 吸收 $\Delta$ 个消耗 $\lceil\Delta&#x2F;r\rceil$ 容量；式 8、9——闪存驱逐代价 &#x3D; 自身重算代价 + 后代退化为非前缀的级联代价。</li>
+<li><strong>核心算法</strong>：算法 1（DP 合并）+ 算法 2&#x2F;3（两类最长合法后缀）+ 回溯；$O(L\cdot m)$ 时间、$O(L)$ 空间。</li>
+<li><strong>收益机制</strong>：计算量从 $n$ 降到约 $rn$；静态图调用次数与补齐浪费被尺寸优化与 DP 压缩；KV 加载与重旋转被 chunk × shard 流水隐藏；闪存写被异步化到 decode 阶段。</li>
+<li><strong>局限性</strong>：消融单配置；局部性模型参数未公开；图切换开销未建模；DP 候选族受限；仅 HTP 实测；$r$ 固定。</li>
+<li><strong>工程迁移价值</strong>：为任何静态图加速器提供了”动态逻辑 → 多静态图 + 延迟最优选择”的通用范式，以及”补齐 + 掩码 + 强制边界”和”代价感知放置”两个可复用构件。</li>
+<li><strong>下一步实验</strong>：E0 测延迟曲线与切换开销；E1 验证 padding + 掩码；E2 用 oracle 检验 DP；E3 整网流水。</li>
+</ul>
+<p><strong>可迁移的设计原则</strong></p>
+<ol>
+<li><strong>先找”静态图代价与填充无关”这一事实能换来什么。</strong> 适用：任何 AOT 编译、固定 shape 的加速器。不适用：延迟与有效元素数强相关的动态执行设备（GPU 上这个事实弱得多，DP 的收益会缩小）。</li>
+<li><strong>把”哪种图”和”塞多少”一起决策，而不是按类型硬匹配。</strong> 适用：存在多张预编译图且输入有结构性分段（复用&#x2F;新、分支&#x2F;汇合、重叠&#x2F;非重叠）。不适用：只有一张图，或分段本身不可改变顺序。</li>
+<li><strong>用负载分布而不是经验值定尺寸。</strong> 适用：负载可采样且分布稳定。不适用：分布漂移快或双峰严重——此时应考虑增加候选图数量或在线重配置。</li>
+<li><strong>搬运隐藏要按”最细可独立准备的单元”来组织流水。</strong> 本文的分片就是把准备单元变小 4 倍。适用：有多个硬件单元可并行。不适用：单元之间有强依赖无法提前准备，或同步开销与单元时间同量级。</li>
+<li><strong>驱逐&#x2F;放置的代价要包含依赖级联。</strong> 适用：中间结果之间存在”丢一个、坏一串”的依赖。不适用：所有中间结果相互独立，此时按重算代价排序即可。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>本文把 CacheBlend 搬到移动 NPU 时，下列哪种动态性<strong>不是</strong>靠图内机制（chunk-pad-mask、FP16 偏差、scatter-gather）解决的？A. 输入形状动态；B. 重算 token 子集动态；C. 复用模式动态；D. 数值范围动态。</li>
+<li>关于静态图尺寸的选择，下列哪项最符合论文的做法？A. 越大越好以提升利用率；B. 越小越好以减少补齐；C. 在对齐粒度的候选中最小化按负载分布加权的期望延迟；D. 固定取硬件支持的最大值。</li>
+<li>为什么新 token 可以被合并进选择性重算图？A. 新 token 的 KV 偏差小；B. 新 token 在任何图中都会被完整计算，合并不改变语义；C. 新 token 不需要 KV；D. 新 token 会改变 top-$K$ 的结果。</li>
+</ol>
+<p><strong>公式与数值推导题</strong></p>
+<ol start="4">
+<li>设 $\mathrm{Latency}(L)&#x3D;10+0.5L$ ms，候选 $L\in{32,64}$，负载 $n$ 以概率 0.5 取 32、以 0.5 取 96。分别计算两种 $L$ 的期望延迟并指出最优。</li>
+<li>在 §7.4 的例子中，若 $r$ 从 0.5 改为 0.25，重新计算 $i&#x3D;12$ 处的 $l_s(12)$，并说明 DP 的最终调度是否改变。</li>
+</ol>
+<p><strong>算法执行题</strong></p>
+<ol start="6">
+<li>段列表为：前缀 0–5、非前缀 6–11（6 个）、新 12–14（3 个），$L_s&#x3D;8$、$L_p&#x3D;2$、$r&#x3D;0.5$、$t_s&#x3D;5$、$t_p&#x3D;3$。按算法 1 逐位置写出 $T[i]$ 与 $\mathrm{dec}[i]$，并回溯出调用序列。</li>
+<li>对上题的调度，画出 IO–CPU–NPU 三列的时间线，标出哪些 KV 加载可以被隐藏、哪些不能（提示：第一个 chunk）。</li>
+</ol>
+<p><strong>工程设计题</strong></p>
+<ol start="8">
+<li>你在为一个只能跑静态图的 NPU 编译 ViT，输入 patch 序列长度在 100–800 之间波动。请设计候选图集合与选择算法，并说明如何用式 3 确定各图尺寸、如何评估切换开销是否需要进入 DP。</li>
+<li>在一个 CNN + AIISP 的融合编译器中，某中间 tensor 可驻留片内、可写回 DDR 后重读、也可从上游重算。请借用式 7–9 的思路设计一个驱逐代价函数，并说明需要记录哪些历史信息。</li>
+<li><strong>反例分析</strong>：某端侧 LLM 应用的 prompt 中非前缀 chunk 平均只有 60 个 token，且 KV 大部分驻留闪存、首个 chunk 无法与计算重叠。请定量说明本文方案相对无复用是否仍有收益，DP 会如何选择，以及你会向业务方提出什么建议。</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p>以下论文均为本文参考文献中实际出现的条目；本次撰写未逐一核实其链接，故只给标题与出处，不给 URL。</p>
+<p><strong>前置阅读（理解本文的前提）</strong></p>
+<ol>
+<li><em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>（Kwon et al., SOSP 2023，vLLM）——理解 KV cache 的分页管理与”前缀共享”的来源。</li>
+<li><em>SGLang: Efficient Execution of Structured Language Model Programs</em>（Zheng et al., 2024）——本文 prefix caching 基线复现的对象（RadixAttention），重点读其基数树的匹配与驱逐。</li>
+<li><em>ChunkAttention: Efficient Self-Attention with Prefix-Aware KV Cache and Two-Phase Partition</em>（Ye et al., 2024）——前缀感知的 KV 块共享与重旋转思想，是本文 §6.1 重旋转的直接来源之一。</li>
+</ol>
+<p><strong>直接相关（本文算法与对比的基础）</strong></p>
+<ol start="4">
+<li><em>Prompt Cache: Modular Attention Reuse for Low-Latency Inference</em>（Gim et al., 2024）——直接复用非前缀 KV 的方案，本文的 full reuse 基线；重点看它为什么有精度损失。</li>
+<li><em>CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion</em>（Yao et al., 2025）——本文计算侧算法的源头；重点读 KV 偏差跨层相关的观察与 top-$K$ 选择，再对照本文看哪些部分为了静态图被改造。</li>
+<li><em>SpinQuant: LLM Quantization with Learned Rotations</em>（Liu et al., 2025b）——本文 KV INT8 量化与 Hadamard 变换的来源；理解为什么重旋转要附带反变换&#x2F;再量化。</li>
+</ol>
+<p><strong>端侧 LLM 与 NPU 执行模型</strong></p>
+<ol start="7">
+<li><em>mllm: A Fast LLM Inference Engine for Mobile NPU</em>（Xu et al., 2025）——本文多次引用的”移动 NPU 上多 shard 执行 LLM”的来源，也是二维流水的硬件依据。</li>
+<li><em>PowerInfer-2: Fast Large Language Model Inference on a Smartphone</em>（Xue et al., 2024）——端侧稀疏权重加载，对比本文”复用 KV”与它”减少权重读取”两种不同的省法。</li>
+<li>ExecuTorch（PyTorch 官方仓库，github.com&#x2F;pytorch&#x2F;executorch）——本文基线引擎与 HTP 后端的宿主，复现时的起点。</li>
+<li><em>Scaling LLM Test-Time Compute with Mobile NPU on Smartphones</em>（Hao et al., 2026）——本文在 §4.1 引用它作为 Qualcomm HMX tile 利用率策略的依据，在 §8 将其归入 NPU flash attention 与混合精度 GEMM 优化；用于理解 $L$ 取 32 倍数与 $K$ 对齐的原因。</li>
+</ol>
+<p><strong>后续改进方向（【推演】）</strong></p>
+<ul>
+<li>把图切换开销纳入式 4，研究”减少交替”的 DP 变体。</li>
+<li>对算法 1 的候选族做穷举 oracle 验证，必要时扩展为”所有合法后缀长度”。</li>
+<li>在 Apple ANE &#x2F; MediaTek APU 上复现 §4.3 的可移植性论证。</li>
+<li>探索 $r$ 的自适应选择：按 chunk 长度与质量要求动态决定 $K$。</li>
+</ul>
+<p><strong>推荐阅读顺序</strong>：1 → 4 → 5 → 2 → 3 → 6 → 7 → 本文 §4–§6 → 8–10 按需。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：Huang, Z., Chen, S., Niu, C., Sun, Y., Wang, Z., Zhao, Z., Lv, C., Wu, F., Chen, G. <em>Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs.</em> EuroSys ‘27. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.34727">arXiv:2609.34727</a>。DOI: 10.1145&#x2F;3842654.3848526。</li>
+<li>代码：论文未给出官方代码仓库。</li>
+<li>基线引擎：ExecuTorch，<a target="_blank" rel="noopener" href="https://github.com/pytorch/executorch">github.com&#x2F;pytorch&#x2F;executorch</a>（论文 §7.1 与参考文献所列）。</li>
+<li>评测集：SkillsBench，<a target="_blank" rel="noopener" href="https://github.com/benchflow-ai/skillsbench">github.com&#x2F;benchflow-ai&#x2F;skillsbench</a>（论文参考文献脚注所列）；HotpotQA（Yang et al., 2018）；LoCoMo（Maharana et al., 2024）及其派生集 LoCoMo-MC10。</li>
+<li>本文引用的关键前作（标题与作者按论文参考文献，链接未在本次核实）：Kwon et al. 2023（PagedAttention）；Zheng et al. 2024（SGLang）；Ye et al. 2024（ChunkAttention）；Gim et al. 2024（Prompt Cache）；Yao et al. 2025（CacheBlend）；Liu et al. 2025b（SpinQuant）；Jin et al. 2025（RAGCache）；Qin et al. 2025（Mooncake）；Liu et al. 2025a（LMCache）；Lee et al. 2024（InfiniGen）；Xu et al. 2025（mllm）；Xue et al. 2024（PowerInfer-2）；Wang et al. 2024 &#x2F; Lv et al. 2022（MNN）；Hao et al. 2026（Scaling LLM test-time compute with mobile NPU on smartphones）。</li>
+</ul>
+<!-- 事实核对记录
+1. 作者、机构、会议、DOI：取自 arXiv HTML 页眉（第 175–223 行），与任务描述一致。
+2. 代码链接：全文 grep "github" 仅命中 SkillsBench 数据集脚注与 ExecuTorch 参考文献条目，论文自身未给出代码仓库，文中如实标注。
+3. 式 1–9、算法 1–4、图 1–20、表 1–3 的编号与内容：均取自正文与附录原文；式 4 与附录 B 式 5 为同一转移方程，文中已说明。
+4. 数字：56 KB/token、56 MB/1024 token、200 ms、2–5×、1.5×–5.4×、1.3×–2.5×、40%–60%、≤4%、约 30%、12%、32–56% / 42–65% / 68–81%、2.15–5.93 s、67.4–78.3%、94.1–99.7%、9–215 ms、44.9–67.9%、0.87–1.99 s、消融各项百分比、能耗表数值、6.34 W / 6.68 W、L_S=512、L_P=128、r=0.25、功率与设备规格：均为论文原文数值。
+5. 56 KB/token 与模型结构的对应关系为反推（【推导】），具体 KV 头数未在论文中给出。
+6. §6.3 手算的所有延迟值与分布、§6.4 的 t_p=90 ms、§7.4 的全部参数、§9.3 的 0.7 / 0.28 ms/token 与 10 GB/s、§11.2 的反例数值：均为自造的【推演】数值，算术已逐步核对；其中 0.7–1.93 ms/token 由论文 2.15–5.93 s / 3072 token 反推。
+7. "40%–60%" 与 Figure 13 各子图范围的关系为本文分析（§10.2），论文未明确解释两者差异。
+8. §11.1 列出的开放点均为"论文未说明"的事项，未断言为缺陷；验证方法为本文建议。
+9. §12–§13 全部为【推演】的迁移建议，不是论文结论。
+10. 参考文献的 arXiv 编号与链接未在本次核实，§16/§17 仅给标题与作者；仅保留论文页眉给出的 arXiv 链接与论文中出现的两个 GitHub 链接。
+11. 不适用章节：无。论文含公式（§6 已手算）与算法（§7 已手推），有系统实现细节（§8 以论文事实 + 标注的建议实现填充，因无源码未给真实路径），有实测数据（§10）。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+        <a href="/tags/KV-Cache/" class="print-no-link">#KV-Cache</a>
+      
+        <a href="/tags/Prefill/" class="print-no-link">#Prefill</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-15-mobile-npu-kv-cache-reuse/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-16-droidprefill-gui-agent-mobile-npu/" title="AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-14-dvm-bytecode-vm-dynamic-tensor/" title="AI Infra 论文精读（14）：DVM——用字节码虚拟机让运行时编译重新可行">
+                        <span class="hidden-mobile">AI Infra 论文精读（14）：DVM——用字节码虚拟机让运行时编译重新可行</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

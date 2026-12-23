@@ -1,0 +1,1741 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators（Jun Yin, Linyan Mei, Marian Verhelst &#x2F; KU Leuven ESAT-MICAS；Andre Guntoro &#x2F; Robert Bosch GmbH；ICCD 2023，ar">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-04-acco-depth-first-scheduling-st-cnn/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators（Jun Yin, Linyan Mei, Marian Verhelst &#x2F; KU Leuven ESAT-MICAS；Andre Guntoro &#x2F; Robert Bosch GmbH；ICCD 2023，ar">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T02:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:14:57.332Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="CNN">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 10:30" pubdate>
+          2026年12月23日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          31k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          262 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators（Jun Yin, Linyan Mei, Marian Verhelst &#x2F; KU Leuven ESAT-MICAS；Andre Guntoro &#x2F; Robert Bosch GmbH；ICCD 2023，arXiv v1 2024-06）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2406.07161">arXiv:2406.07161</a> · <a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/ACCO">代码</a> · 本文约 12400 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（HTML 版；论文无附录；表 II、表 III 的具体数值未被 HTML 渲染，本文未核对）。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Jun Yin、Linyan Mei、Marian Verhelst（KU Leuven ESAT-MICAS）；Andre Guntoro（Robert Bosch GmbH）【原文，作者栏】</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>2023 IEEE 41st International Conference on Computer Design（ICCD 2023），DOI 10.1109&#x2F;ICCD58817.2023.00065；arXiv 2406.07161v1，2024 年 6 月 11 日【原文，页脚与版权栏】</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2406.07161">arXiv:2406.07161</a>；代码 <a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/ACCO">github.com&#x2F;KULeuven-MICAS&#x2F;ACCO</a>（论文脚注 1 与仓库 README）</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>端侧 DNN 加速器的调度与设计空间探索（Design Space Exploration, DSE）；时空 CNN（Spatio-Temporal CNN, ST-CNN）；Depth-First（DF）层融合</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>仅含滑窗类算子（CONV、POOL、Residual）的 ST-CNN；三类边缘加速器架构（Meta 原型、Edge TPU、Tesla NPU）的解析代价模型，统一归一化为 1024 个 MAC 单元与 2 MiB 全局缓冲【原文 §V-A】</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等偏难。需要：卷积的 stride&#x2F;dilation 概念、层融合（fused-layer）数据流、循环分块与片上缓冲的关系、能量-延迟积（EDP）</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>仓库提供 conda 环境（<code>environment.yml</code>）、三步脚本与 CACTI 源码；底层依赖同组的 DeFiNES 工具链；论文结果来自解析代价模型而非实测板卡【原文 §IV、§V-A；仓库 README】</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：ACCO 把”时间维上的因果重叠”转换成一个等价的、在时间展平特征图上执行的因果 CNN，再把这个因果 CNN 交给扩展过的 Depth-First 调度探索器，用解析代价模型联合搜索 tile 尺寸、层融合范围与子栈间数据搬运方式，在给定的边缘加速器上找到延迟或能耗的 Pareto 最优调度。【原文 §I、§III】</p>
+<p><strong>原来有什么问题？</strong> 时空 CNN 把时间当作普通特征维度，每来一帧输入就把整网重算一遍，而相邻帧的输入内容大部分重叠，大量中间激活被反复计算并往返 DRAM。【原文 §I】</p>
+<p><strong>作者发现了什么？</strong> 膨胀因果卷积（只算最新一行输出、复用历史中间结果）与 Depth-First 层融合（把中间激活留在片上、按 tile 跨层消费）在数据流上同构：两者都在”最小化每层输入数据的大小与生命周期”。【原文 §II-D、§III-A】</p>
+<p><strong>提出了什么？</strong> ACCO：一个 ST-CNN 到”时间展平 + stride 转 dilation”模型的形式化变换（式 (1)(2)），加上两个新的探索维度（时空 tile 尺寸、层融合切分）、子栈间 DRAM Skipping 策略，以及在 DeFiNES 之上实现的开源 DSE 工具链。【原文 §III、§IV】</p>
+<p><strong>效果如何？</strong> 相对固定膨胀因果转换，时间维优化取得 8.4× 的 EDP 改善；相对 SotA 的 DF 探索工具链，空间 DF 优化把 Pareto 前沿推进约 20%；联合优化后，平均比纯空间 DF 方案快 19×、能效高 37×。【原文 摘要、§VI】</p>
+<p><strong>有哪些限制？</strong> 不支持全连接层；代价模型是解析模型而非板级实测；对权重体量主导的网络（如 ResNet18 第 18 层以后单层权重超过片上容量）几乎无收益；实时模式降低了帧内并行度，权重加载占比上升。【原文 §III-B、§V-D、§I】</p>
+<p><strong>全文阅读地图</strong>：§I 背景与动机（ST-CNN 的帧间冗余）→ §II 瓶颈（膨胀因果 CNN 与 DF 各自为战、现有加速器的 tile&#x2F;融合深度都是手工定的）→ §II-D 核心洞察（两者数据流相似）→ §III 算法（变换式 (1)(2)、设计空间、权衡）→ §IV 实现（DeFiNES 扩展、早停）→ §V 实验（四组案例：消融、联合 DSE、对比 DeFiNES、实时模式对比）→ 局限（本文 §11 分析）。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进五问"><a href="#3-1-技术演进五问" class="headerlink" title="3.1 技术演进五问"></a>3.1 技术演进五问</h3><p><strong>1. 最原始的方案是什么？为什么当时采用它？</strong> 【原文 §I】时空任务（视觉跟踪、声学感知、生物医学信号）最早直接把 CNN 扩展到时空输入：把时间当作特征图的一个额外维度（Fig. 1a），复用成熟的 CNN 骨干（VGG、MobileNet、ResNet）。这样做的理由很实际——无需重新设计网络，训练工具链现成。</p>
+<p><strong>2. 传统方案的计算流程、数据流和复杂度是什么？</strong> 【推导】设骨干网络单帧计算量为 $F$、单帧中间激活总量为 $A$。传统帧式执行每来一帧输入就完整跑一遍网络：计算量 $\approx F$&#x2F;帧，中间激活写-读 DRAM $\approx 2A$&#x2F;帧。若网络的时间感受野为 $T$ 行、输入每步滑动 $S_0$ 行，则相邻两步的输入重叠比例为 $1 - S_0&#x2F;T$，这部分重叠区域对应的中间结果在每一步都被重算，但在因果条件下其数值不变。</p>
+<p><strong>3. 规模扩大或硬件变化时出现什么瓶颈？</strong> 【原文 §I】”adding the required time dimension to these CNNs inflates the CNN models with massive but unnecessary hardware overhead that hinders real-time edge processing”。在端侧，瓶颈不是算力而是访存：中间激活往返 DRAM 消耗带宽与能量，而帧间冗余让这些搬运被重复支付。</p>
+<p><strong>4. 之前的改进方案解决了什么、遗留了什么？</strong></p>
+<ul>
+<li>膨胀因果卷积 &#x2F; TCN【原文 §II-A】：通过 dilation 扩大感受野而不增加参数，因果性保证只依赖过去；只计算最新输出、复用历史中间结果。遗留：它是固定的算法结构，不考虑硬件缓冲容量与权重复用；论文称其为 ACCO”把所有层融成一个 DF 块”的角落情形【原文 §V-E】。</li>
+<li>Depth-First 层融合【原文 §II-B，Alwani et al. MICRO 2016】：把每层切成可独立调度的 tile，跨层调度，中间激活在片上就地消费。遗留：只针对帧内（空间）处理，无法追踪跨帧的时间关系；已发表加速器的 tile 尺寸、融合深度、重叠数据处理方式都是”ad-hoc and pre-defined”。</li>
+<li>自动调度探索框架【原文 §II-C】：DNNFuser（一次性 Transformer 调度器）、DNNVM（子图同构枚举融合机会）、MCUNetV2（patch 推理，联合优化网络结构与 DF 调度）、DeFiNES（三轴 DF 设计空间 + 解析建模）。遗留：都不知道输入的因果关系。</li>
+</ul>
+<p><strong>5. 本文处于技术演进的哪个位置？</strong> 【推导】ACCO 是首个把”因果变换”与”硬件感知 DF 调度”放进同一个 DSE 的框架（摘要：”no hardware-aware approach has been proposed that jointly explores the optimal strategy from a scheduling as well as a hardware point of view”）。它不改变网络参数、不需要重训练，收益完全来自”少算（因果复用）+ 少搬（层融合）”。</p>
+<h3 id="3-2-前置概念"><a href="#3-2-前置概念" class="headerlink" title="3.2 前置概念"></a>3.2 前置概念</h3><p><strong>时空 CNN 与时间展平。</strong> 【原文 §III 开头与 §III-A】ACCO 关注 2D ST-CNN，行主序执行；特征图的 $X$ 维是空间维，$Y$ 维是时间维。原始 ST-CNN 每来一个新输入，特征图在时间维以步长 $\mathcal{S}_0$ 增长。Fig. 3a 中相邻输入帧的特征图在数值上大量重叠；Fig. 3c 把这些帧按时间顺序拼成一个”时间展平”的特征图，重叠信息就被嵌入了这个展开图。</p>
+<p>最小例子【推演】：设时间感受野为 3 行、$\mathcal{S}_0&#x3D;1$，输入是一个连续的行流 $r_0, r_1, r_2, \dots$。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs text">时刻 0 的输入帧 = [r0 r1 r2]     →  输出 o0<br>时刻 1 的输入帧 = [r1 r2 r3]     →  输出 o1   （r1、r2 对应的中间结果与时刻 0 完全相同）<br>时刻 2 的输入帧 = [r2 r3 r4]     →  输出 o2<br>时间展平后：Y 维就是 r0 r1 r2 r3 r4 …，每来一帧只多 1 行<br></code></pre></td></tr></table></figure>
+
+<p><strong>膨胀因果卷积（Dilated Causal Convolution）。</strong> 【原文 §II-A】dilation 在滤波器元素之间引入间隔，以少量参数扩大感受野；causality 保证信息只从过去流向未来。WaveNet【原文引用 7】是代表。在时间展平图上，因果卷积只计算最新一行的输出，所需的历史中间结果由前面的时间步缓存下来（Fig. 3b）。</p>
+<p>最小例子【推演】：时间核长 3、dilation 2 的因果卷积，计算第 $y$ 行输出时读取第 $y,\ y-2,\ y-4$ 行输入——3 个抽头覆盖 5 行感受野；因果性保证它不会读取第 $y+1$ 行。若每来一个新输入只计算最新一行，那么第 $y+1$ 行输出只新增读取第 $y+1,\ y-1,\ y-3$ 行，其中 $y-1$、$y-3$ 行对应的中间结果（更深层的情形）在前一步已经算过，可以直接从缓存取用。</p>
+<p><strong>Depth-First 执行（层融合）。</strong> 【原文 §II-B】与逐层执行不同，DF 把每层切成多个可独立调度的 tile，跨层调度这些 tile，并对多个 tile 共同需要的数据”缓存或重算”（Fig. 2b）。由于中间激活 tile 可以留在低层存储（如全局缓冲 GB）中，省去了大量高成本的高层存储（DRAM）读取。DF 的设计空间包括 tile 尺寸、融合层数、跨 tile 重叠数据的处理方式等。</p>
+<p><strong>层优先（Layer-First &#x2F; LBL）与深度优先的数据流差异。</strong> 【推导】两者的差别可以用”中间激活在哪里、活多久”概括：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs text">Layer-first（LBL）                       Depth-first（DF，融合 L1+L2）<br>                                        <br>I ──► L1 全量计算 ──► A 全量 ──► DRAM     tile0: I[需要的行] ─► A[需要的行] ─► O[0..t-1]<br>DRAM ──► A ──► L2 全量计算 ──► O          tile1: I[需要的行] ─► A[需要的行] ─► O[t..2t-1]<br>                                        <br>A 的生命周期 = 整层计算 + 一次 DRAM 往返   A 的生命周期 = 当前 tile 内，不落 DRAM<br>权重只读一次，并行度满                     权重每个 tile 读一次；tile 间重叠行需缓存/重读/重算<br></code></pre></td></tr></table></figure>
+
+<p><strong>三轴 DF 设计空间与 DeFiNES。</strong> 【原文 §II-C】DeFiNES【原文引用 17，HPCA 2023】是经硅验证的调度探索工具，构造了三维 DF 调度设计空间并用解析模型快速评估；ACCO 在它之上扩展（§IV）。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>帧式 ST-CNN（Baseline）【原文 §I】</td>
+<td>时间维当作普通特征维，每帧整网重算</td>
+<td>直接复用 CNN 骨干</td>
+<td>中间结果帧间重复计算、往返 DRAM</td>
+<td>因果变换去掉重复计算</td>
+</tr>
+<tr>
+<td>膨胀因果 CNN &#x2F; TCN【原文 §II-A】</td>
+<td>只算最新输出，缓存历史中间结果</td>
+<td>无需重训练，计算量大幅下降</td>
+<td>固定结构，不考虑硬件；权重复用差</td>
+<td>把它当作 DF 设计空间的一个角落，用 DSE 找更优解</td>
+</tr>
+<tr>
+<td>DF 层融合（Alwani et al.）【原文 §II-B】</td>
+<td>tile 跨层调度，中间激活片上消费</td>
+<td>减少 DRAM 访问</td>
+<td>只处理空间维；tile&#x2F;融合深度手工定</td>
+<td>扩展到时间维并自动探索</td>
+</tr>
+<tr>
+<td>DeFiNES &#x2F; DNNVM &#x2F; DNNFuser &#x2F; MCUNetV2【原文 §II-C】</td>
+<td>自动探索 DF 调度</td>
+<td>快速评估、Pareto 前沿</td>
+<td>无因果感知</td>
+<td>加入 ST-CNN 变换与时间 tile</td>
+</tr>
+<tr>
+<td>ACCO【原文 §III、§IV】</td>
+<td>因果变换 + 时空 tile + 融合范围 + DRAM Skipping 联合 DSE</td>
+<td>兼得”少算”与”少搬”</td>
+<td>不支持 FC；依赖解析模型</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：ACCO 的核心不是发明新的硬件，而是发现"膨胀因果卷积"和"DF 层融合"在做同一件事——缩短每份数据的生命周期——并把两者放进同一个可搜索的空间。</div>
+
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-输入、输出、目标、约束与假设"><a href="#4-1-输入、输出、目标、约束与假设" class="headerlink" title="4.1 输入、输出、目标、约束与假设"></a>4.1 输入、输出、目标、约束与假设</h3><p>【原文 §III-C、§IV】</p>
+<ul>
+<li><strong>输入</strong>：一个由滑窗类算子（CONV、POOL、Residual 等）组成的 ST-CNN；一个固定空间展开（spatial unrolling）与片上存储层次的加速器模型。</li>
+<li><strong>输出</strong>：(a) 时间展平后的等价因果 CNN（各层的新 stride&#x2F;dilation）；(b) 每个子栈（sub-stack）的输出 tile 尺寸，含空间 tile 尺寸与时间 tile 尺寸；(c) 层融合切分位置（把网络切成若干子栈）；(d) 跨 tile 重叠数据的缓存方式与子栈间中间结果是走 DRAM 还是留在 GB。</li>
+<li><strong>目标</strong>：在延迟、能量或 EDP 上取得 Pareto 最优调度（Best-LAT &#x2F; Best-ENE &#x2F; Best-EDP）【原文 §V-A 缩写表】。</li>
+<li><strong>约束</strong>：片上存储容量（全局缓冲 GB、本地缓冲 LB）；固定空间展开下的 PE 阵列。</li>
+<li><strong>假设</strong>：2D ST-CNN、行主序执行；归一化 $\mathcal{S}_0\equiv 1,\ \mathcal{I}_0\equiv 1$【原文 §III-B】；数据 8 bit【原文 §V-A】；不含全连接层。</li>
+</ul>
+<h3 id="4-2-根因与表面现象"><a href="#4-2-根因与表面现象" class="headerlink" title="4.2 根因与表面现象"></a>4.2 根因与表面现象</h3><p>【推导】表面现象是”ST-CNN 在端侧慢且耗电”。拆开看有三个根因：</p>
+<ol>
+<li><strong>计算冗余</strong>：帧式执行每步重算整个时间窗，而因果性保证历史输出不变——这部分是纯粹的浪费。</li>
+<li><strong>数据搬运</strong>：逐层执行迫使中间激活完整地写入 DRAM 再读回。</li>
+<li><strong>缓存压力</strong>：要复用历史中间结果就必须缓存它们；论文明确指出”cached data puts additional pressure on the memory system, even more so when execution is progressing in batches of several input frames”【原文 §I】。同时，时间维被缓存替代后，单帧内的并行度下降，”hardware accelerator could be under-utilized, and the weight loading will become more dominant”【原文 §I】。</li>
+</ol>
+<p>第 3 点是本文最有工程味道的观察：因果变换把”计算”换成了”存储”，这笔交易是否划算取决于 tile 大小与片上容量，所以必须做硬件感知的搜索。</p>
+<h3 id="4-3-三种执行模式（表-I）"><a href="#4-3-三种执行模式（表-I）" class="headerlink" title="4.3 三种执行模式（表 I）"></a>4.3 三种执行模式（表 I）</h3><p>【原文 §V-A、表 I】ACCO 用三种模式评估 ST-CNN：Baseline（在原始输入上计算）、Real-time（单个时间步的输入更新）、Batch（在时间展平的输入上计算）。表 I 给出的参数关系如下（$OX$、$OY$ 为原 ST-CNN 输出的空间&#x2F;时间尺寸，$\prod\mathcal{S}_i$ 为所有层时间 stride 之积）：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>Baseline</th>
+<th>Real-time</th>
+<th>Batch</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>空间输出</td>
+<td>$OX$</td>
+<td>$OX$</td>
+<td>$OX$</td>
+</tr>
+<tr>
+<td>时间输出</td>
+<td>$OY$</td>
+<td>1</td>
+<td>$OY\times\prod\mathcal{S}_i$</td>
+</tr>
+<tr>
+<td>时间帧数</td>
+<td>$\prod\mathcal{S}_i$</td>
+<td>1</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p>【推导】读法：Baseline 模式每次处理一个原始输入帧，输出完整的时间维 $OY$，而为了产生”一整段”输出需要 $\prod\mathcal{S}_i$ 个输入帧；Real-time 模式每步只产生 1 行时间输出，这是因果复用的直接体现；Batch 模式把 $\prod\mathcal{S}_i$ 个原始帧拼成一个展平帧，一次产生 $OY\times\prod\mathcal{S}_i$ 行输出。表 I 脚注说明：一个 Batch 模式的时间帧等价于 $\prod\mathcal{S}_i$ 个 Baseline 模式帧。论文同时指出 Real-time 计算在数学上等价于 Baseline 的单帧执行【原文 §V-A】。§III-A 还把硬件执行分成缓存预填充的”Warm-Up”阶段与缓存更新的”Stable”阶段：实时单帧更新只计算一个时间切片；批量更新则面向触发式处理（如声音事件、生物医学序列）【原文 §III-A】。</p>
+<h3 id="4-4-最小定量例子"><a href="#4-4-最小定量例子" class="headerlink" title="4.4 最小定量例子"></a>4.4 最小定量例子</h3><p>【推演】用本文 §6 的小网络（输入 8×6，两层 3×3 卷积，中间激活 48 个元素，输出 4×2）做一个思想实验。若整网融成一个 DF 块且不切 tile，GB 必须同时容纳输入 48 + 两层权重 36 + 中间激活 48 + 输出 8 &#x3D; 140 B；若 GB 只有 128 B，这个方案直接不可行，必须切 tile。而切 tile 之后，相邻 tile 需要的重叠行要么重算、要么重读、要么驻留，三者各有代价。这个”切不切、切多大、重叠怎么办”的三角关系，就是论文 Fig. 5 的核心，也是不能用一个固定规则解决的原因。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：ST-CNN-到因果-CNN-的形式化变换（stride-转-dilation）"><a href="#5-1-创新一：ST-CNN-到因果-CNN-的形式化变换（stride-转-dilation）" class="headerlink" title="5.1 创新一：ST-CNN 到因果 CNN 的形式化变换（stride 转 dilation）"></a>5.1 创新一：ST-CNN 到因果 CNN 的形式化变换（stride 转 dilation）</h3><p><strong>观察到什么？</strong> 【原文 §III-A、Fig. 3】相邻输入帧的特征图数值重叠，说明”后一帧”的大部分中间结果在前一帧已经算过。</p>
+<p><strong>为什么可以利用？</strong> 【推导】因为网络由滑窗算子构成，滑动窗口在连续行流上的输出只依赖于窗口内容；只要窗口内容相同，输出就相同。因果性保证”未来”的行不会影响”过去”的输出，所以只需要计算新行所影响的输出。</p>
+<p><strong>改变了哪一步？</strong> 【原文 §III-B】DF 调度此前只能处理帧内数据；ACCO 在调度前插入一个工作负载变换：先把输入时间展平（Fig. 3c），再把原网络变成在展开图上运行的等价因果网络（Fig. 3d）。关键难点是时间步长不匹配：若某层的时间 stride $\neq \mathcal{S}_0$，重叠模式会在该层输出处改变。Fig. 4 的例子中，Stride-2 的 POOL-2 之后，原本重叠的帧 1 与帧 2 变成互斥，帧 1 与帧 3 仍重叠。ACCO 先按滑窗计算的时间顺序对齐数据，再把 stride 换成 dilation，让后续层能正确地从展开图中取到自己的输入。</p>
+<p><strong>收益与代价？</strong> 【推导】收益是计算量按因果复用比例下降、无需重训练；代价是引入中间结果缓存，并且变换只对滑窗算子成立（全连接层留作未来工作）。</p>
+<p><strong>去掉会怎样？</strong> 【原文 §V-E】DNNVM 与 DeFiNES 直接在原始 ST-CNN 帧上调度（Baseline 模式），即使有 DF 优化，也远不如带因果变换的方案（详见 §10）。</p>
+<h3 id="5-2-创新二：带时间维的-DF-设计空间——时空-tile-与层融合范围"><a href="#5-2-创新二：带时间维的-DF-设计空间——时空-tile-与层融合范围" class="headerlink" title="5.2 创新二：带时间维的 DF 设计空间——时空 tile 与层融合范围"></a>5.2 创新二：带时间维的 DF 设计空间——时空 tile 与层融合范围</h3><p><strong>观察到什么？</strong> 【原文 §III-D，Fig. 5】”tile 越大、融合越深越好”的直觉是错的。Fig. 5 用一个 3 层网络（Conv3-s2、Pool2-s2、Conv3-s1，输入 1×12、输出 1×2）展示三个角落：(a) 全融合、输出 100% 不切——退化成逐层逐帧执行，不缓存中间结果；(b) 全融合、输出 50% 切分——中间结果及时消费，但层内并行度下降、权重复用差、PE 利用率低；(c) 切成两个子栈、各 50% 切分——活跃缓存不变，但获得更多计算并行度与权重复用，代价是子栈间要搬运缓存数据。</p>
+<p><strong>为什么可以利用？</strong> 【推导】tile 大小同时控制三件事：层内并行度（权重复用）、中间激活驻留量、重叠区重算量。三者方向相反，所以存在随网络与硬件变化的最优点。</p>
+<p><strong>Fig. 5 三个角落的走读【原文 §III-D，本文复述】</strong>：论文用 1D 输入、3 层网络（Conv3-s2、Pool2-s2、Conv3-s1，输入 1×12、输出 1×2）画出每个 tile 的计算量与定性硬件开销，图中绿色为活跃缓存、橙色为并行度、红色为权重复用。(a) 全融合、输出 100% 不切：计算退化为逐层逐帧执行，不缓存中间结果，但每层内部并行度最高，权重可被局部复用或一次性消费。(b) 全融合、输出 50% 切分：中间特征图”算完即用”，IO 内存使用高效，但层内并行度下降，权重复用差、PE 利用率低。(c) 切成两个子栈、各 50% 切分：第一个子栈的输出更宽，可以用更大的 tile 而仍保持 DF 特性，于是活跃缓存与 (b) 相同（同为 50% DF 比例），却换来更多并行度与权重复用；代价是缓存数据要在子栈间搬运，这就是 DRAM Skipping 要解决的问题。论文据此总结：实际 Pareto 最优策略随工作负载与加速器架构而变，”A careful exploration with a reliable cost model is required”。</p>
+<p><strong>具体做法？</strong> 【原文 §III-C】两个探索参数：每层输出维度上的空间 tile 尺寸与时间 tile 尺寸；以及层融合范围——把网络切成若干子栈，DF 调度分别在子栈内进行。DF 调度”按 tile 尺寸切分最后一层的输出特征，并自动从前面各层收集相关计算”。</p>
+<h3 id="5-3-创新三：子栈间-DRAM-Skipping（DS）"><a href="#5-3-创新三：子栈间-DRAM-Skipping（DS）" class="headerlink" title="5.3 创新三：子栈间 DRAM Skipping（DS）"></a>5.3 创新三：子栈间 DRAM Skipping（DS）</h3><p>【原文 §III-D 末、§V-B3】子栈切得浅会增加活跃数据量以外的另一项开销：子栈间的中间结果要经 DRAM 同步（这是基线工具链 DeFiNES 的做法）。ACCO 检查整个工作负载的 Peak I+O+Cache 是否能装进 GB；若能，中间结果直接留在 GB 供下一个子栈使用，跳过 DRAM 绕行。</p>
+<h3 id="5-4-新旧方案对照与数据流图"><a href="#5-4-新旧方案对照与数据流图" class="headerlink" title="5.4 新旧方案对照与数据流图"></a>5.4 新旧方案对照与数据流图</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>传统帧式 ST-CNN + LBL</th>
+<th>固定膨胀因果 CNN（TCN）</th>
+<th>DeFiNES 等空间 DF DSE</th>
+<th>ACCO</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>时间冗余</td>
+<td>全部重算</td>
+<td>因果复用</td>
+<td>全部重算</td>
+<td>因果复用</td>
+</tr>
+<tr>
+<td>中间激活</td>
+<td>往返 DRAM</td>
+<td>取决于实现</td>
+<td>片上消费（空间 tile）</td>
+<td>片上消费（时空 tile）</td>
+</tr>
+<tr>
+<td>tile &#x2F; 融合深度</td>
+<td>无</td>
+<td>固定（全融合）</td>
+<td>空间维自动探索</td>
+<td>空间 + 时间维自动探索</td>
+</tr>
+<tr>
+<td>子栈间数据</td>
+<td>—</td>
+<td>—</td>
+<td>走 DRAM</td>
+<td>可留在 GB（DS）</td>
+</tr>
+<tr>
+<td>优化目标</td>
+<td>—</td>
+<td>—</td>
+<td>LAT、ENE【原文 表 IV】</td>
+<td>LAT、ENE、EDP【原文 表 IV】</td>
+</tr>
+</tbody></table>
+<pre><code class=" mermaid">flowchart LR
+  A[原始 ST-CNN&lt;br/&gt;滑窗算子] --&gt; B[ST-CNN 变换&lt;br/&gt;时间展平 + stride→dilation&lt;br/&gt;式 1 / 式 2]
+  B --&gt; C[层融合范围探索&lt;br/&gt;切成子栈]
+  C --&gt; D[时空 tile 探索&lt;br/&gt;反向推导各层所需输入]
+  D --&gt; E&#123;活跃数据峰值&lt;br/&gt;≤ 片上容量?&#125;
+  E -- 否 --&gt; F[早停丢弃]
+  E -- 是 --&gt; G[DeFiNES 子栈内 DSE&lt;br/&gt;空间/时间映射 + 内存分配]
+  G --&gt; H[子栈间传输&lt;br/&gt;可驻留 GB 则 DRAM Skipping]
+  H --&gt; I[端到端延迟 / 能量 / EDP&lt;br/&gt;取 Pareto 最优]
+</code></pre>
+
+<h3 id="5-5-真正的新思想与工程贡献"><a href="#5-5-真正的新思想与工程贡献" class="headerlink" title="5.5 真正的新思想与工程贡献"></a>5.5 真正的新思想与工程贡献</h3><p>【推导】真正的思想贡献是”把因果变换纳入 DF 可调度空间”以及”用式 (1) 解决 stride 失配”；时空 tile 与子栈切分是对已有 DF 设计空间的扩展；DRAM Skipping 与早停属于工程实现贡献；开源自证了可复现性。</p>
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值范围</th>
+<th>决策变量？</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$\mathcal{S}_0$</td>
+<td>时间展平输入的时间步长（每个新输入帧让展平图在时间维增长的行数）</td>
+<td>行</td>
+<td>正整数，归一化为 1</td>
+<td>否（输入属性）</td>
+</tr>
+<tr>
+<td>$\mathcal{S}_k,\ \mathcal{D}_k$</td>
+<td>第 $k$ 层原始的时间 stride 与 dilation</td>
+<td>—</td>
+<td>正整数</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$(\mathcal{S}<em>k)</em>{new},\ (\mathcal{D}<em>k)</em>{new}$</td>
+<td>变换后第 $k$ 层的 stride 与 dilation</td>
+<td>—</td>
+<td>正整数</td>
+<td>由变换决定</td>
+</tr>
+<tr>
+<td>$(\mathcal{I}_{input})<em>k,\ (\mathcal{I}</em>{output})_k$</td>
+<td>变换后第 $k$ 层展开输入&#x2F;输出中交错的原始终帧数</td>
+<td>—</td>
+<td>正整数</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\mathbf{P}$</td>
+<td>第 $k$ 层所有前驱层的索引集合</td>
+<td>—</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$OX,\ OY$</td>
+<td>原 ST-CNN 输出的空间&#x2F;时间尺寸</td>
+<td>元素</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t_x,\ t_y$</td>
+<td>末层输出的空间&#x2F;时间 tile 尺寸</td>
+<td>元素</td>
+<td>仓库默认 $t_y\in{1,2,4,8,16,32,64}$，$t_x\in{1,\dots,512}$【代码 主脚本】</td>
+<td>是</td>
+</tr>
+<tr>
+<td>cut</td>
+<td>层融合切分位置集合</td>
+<td>层号</td>
+<td>子栈数 ≤ 3（Fig. 8）</td>
+<td>是</td>
+</tr>
+<tr>
+<td>$c_x,c_y$</td>
+<td>空间&#x2F;时间方向的跨 tile 缓存开关</td>
+<td>布尔</td>
+<td>仓库枚举 {(F,F),(T,F),(F,T)}</td>
+<td>是</td>
+</tr>
+<tr>
+<td>$k_y^{(k)}$</td>
+<td>第 $k$ 层时间维卷积核尺寸</td>
+<td>元素</td>
+<td>—</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$n$</td>
+<td>时间方向 tile 数 $&#x3D; OY&#x2F;t_y$</td>
+<td>个</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$F$</td>
+<td>MAC 总数</td>
+<td>次</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$B_{GB}^{peak}$</td>
+<td>片上活跃数据峰值</td>
+<td>B</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$B_{DRAM}$</td>
+<td>DRAM 读写字节总数</td>
+<td>B</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$P$</td>
+<td>有效算力（MAC&#x2F;周期）</td>
+<td>MAC&#x2F;cycle</td>
+<td>本文手算取 8</td>
+<td>硬件参数</td>
+</tr>
+<tr>
+<td>$BW$</td>
+<td>DRAM 有效带宽</td>
+<td>B&#x2F;cycle</td>
+<td>本文手算取 1</td>
+<td>硬件参数</td>
+</tr>
+<tr>
+<td>$e_{mac},e_{gb},e_{dram}$</td>
+<td>单位能耗</td>
+<td>归一化</td>
+<td>本文取 1 &#x2F; 10 &#x2F; 100</td>
+<td>硬件参数</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-式-1-：stride-到-dilation-的变换"><a href="#6-2-式-1-：stride-到-dilation-的变换" class="headerlink" title="6.2 式 (1)：stride 到 dilation 的变换"></a>6.2 式 (1)：stride 到 dilation 的变换</h3><p>【原文 §III-B，式 (1)】对 $N$ 层 ST-CNN 的第 $k$ 层：</p>
+<p>$$\begin{aligned}<br>(\mathcal{S}<em>k)</em>{new}&amp;&#x3D;\gcd(\mathcal{S}_0,\mathcal{S}<em>k)\<br>(\mathcal{D}<em>k)</em>{new}&amp;&#x3D;\frac{(\mathcal{I}</em>{input})_k}{(\mathcal{S}<em>k)</em>{new}}\times\mathcal{D}<em>k,\quad k\in[1,N]\<br>(\mathcal{I}</em>{output})<em>k&amp;&#x3D;\frac{(\mathcal{I}</em>{input})_k}{(\mathcal{S}<em>k)</em>{new}}\times\mathcal{S}_k<br>\end{aligned}$$</p>
+<p>其中 $(\mathcal{I}<em>{input})</em>{k+1}&#x3D;(\mathcal{I}_{output})_k$。归一化 $\mathcal{S}_0\equiv 1,\ \mathcal{I}_0\equiv 1$ 后得到式 (2)：</p>
+<p>$$\begin{aligned}<br>(\mathcal{S}<em>k)</em>{new}&amp;\equiv 1\<br>(\mathcal{D}<em>k)</em>{new}&amp;&#x3D;\mathcal{D}<em>k\times\prod</em>{i}\mathcal{S}_i,\quad i\in\mathbf{P}<br>\end{aligned}$$</p>
+<p><strong>七步推导：</strong></p>
+<ol>
+<li><strong>要解决什么问题？</strong> 时间展平后，每个新输入只让展平图增长 $\mathcal{S}_0$ 行；若某层原时间 stride 为 $\mathcal{S}_k\neq\mathcal{S}_0$，其输出行的”时间间隔”与输入不同步，直接在展平图上按原 stride 取数会取错行。</li>
+<li><strong>出发点？</strong> 展平图上”每行”对应一个原始终帧；第 $k$ 层的输出在展平图上以 $\mathcal{S}_k&#x2F;\mathcal{S}_0$ 行的间隔排列，并且把来自 $\mathcal{S}_k&#x2F;\gcd(\mathcal{S}_0,\mathcal{S}_k)$ 个不同相位的帧交错编织在一起。【推导】</li>
+<li><strong>第一步变换依据：</strong> 公共步长取最大公约数，$(\mathcal{S}<em>k)</em>{new}&#x3D;\gcd(\mathcal{S}_0,\mathcal{S}_k)$，使变换后的层在展平图上每步只前进 $\gcd$ 行。</li>
+<li><strong>第二步依据：</strong> 输入中交错着 $(\mathcal{I}_{input})<em>k$ 个帧序列，本层属于其中一条；要在同一序列内跳过一行，需要在展平图上跳过 $(\mathcal{I}</em>{input})_k&#x2F;(\mathcal{S}<em>k)</em>{new}$ 行，故 dilation 乘上这个因子。</li>
+<li><strong>第三步依据：</strong> 本层输出交错的帧数由输入交错数与本层 stride 共同决定：$(\mathcal{I}_{output})<em>k&#x3D;(\mathcal{I}</em>{input})_k,\mathcal{S}_k&#x2F;(\mathcal{S}<em>k)</em>{new}$。</li>
+<li><strong>传递关系：</strong> 输出的交错数作为下一层的输入交错数，$(\mathcal{I}<em>{input})</em>{k+1}&#x3D;(\mathcal{I}_{output})_k$。</li>
+<li><strong>成立条件：</strong> 所有层都是时间维上的滑窗算子；$\mathcal{S}_0$ 与各 $\mathcal{S}_k$ 为整数。归一化后 $(\mathcal{S}<em>k)</em>{new}\equiv 1$，dilation 变成”本层 dilation × 所有前驱层 stride 之积”。</li>
+</ol>
+<p><strong>小规模数值（复现论文 Fig. 4 的结构）【推导】</strong>：网络 Conv(s&#x3D;1) → POOL-2(s&#x3D;2) → Conv(s&#x3D;1)，$\mathcal{S}_0&#x3D;1$，$\mathcal{I}_0&#x3D;1$。</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>$\mathcal{S}_k$</th>
+<th>$\mathcal{D}_k$</th>
+<th>$(\mathcal{S}<em>k)</em>{new}&#x3D;\gcd(1,\mathcal{S}_k)$</th>
+<th>$(\mathcal{I}_{input})_k$</th>
+<th>$(\mathcal{D}<em>k)</em>{new}&#x3D;\mathcal{I}_{input}\cdot\mathcal{D}_k$</th>
+<th>$(\mathcal{I}_{output})<em>k&#x3D;\mathcal{I}</em>{input}\cdot\mathcal{S}_k$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conv-1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POOL-2</td>
+<td>2</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Conv-3</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>2</td>
+<td>2</td>
+<td>2</td>
+</tr>
+</tbody></table>
+<p>验证式 (2)：Conv-3 的 $(\mathcal{D}<em>3)</em>{new}&#x3D;1\times(1\times2)&#x3D;2$，与表中一致。直观含义：POOL 之后，展平图上的输出行在两个”相位”之间交替（帧 1、2 → 一个序列，帧 3、4 → 另一个序列……论文 Fig. 4b 称帧 1 与 2 变为互斥、帧 1 与 3 保持重叠）；Conv-3 必须沿同一相位取数，所以每跳一行要隔 2 行。代码实现与此对应：<code>classes/stages/DepthFirstStage.py</code> 的 <code>causal_to_tcn_transform()</code> 逐层维护 <code>dy_factor</code>，遇到 $s_y\neq 1$ 的层就执行 <code>dy_factor *= sy_old / sy_ref</code>【代码，L285–L330】。</p>
+<h3 id="6-3-代价模型（教学版）"><a href="#6-3-代价模型（教学版）" class="headerlink" title="6.3 代价模型（教学版）"></a>6.3 代价模型（教学版）</h3><p>【原文 §IV】ACCO 的真实代价模型继承自 DeFiNES：给定 PE 架构与片上存储层次，对计算与数据搬运建模，存储能耗&#x2F;延迟来自 CACTI。<strong>论文正文没有给出显式的代价方程</strong>，以下为本文为手算而建立的教学模型，结构与论文描述的四个观测量（计算量、片上 buffer、DRAM 访问、能耗）一一对应。【推演】</p>
+<p><strong>(a) 计算量</strong>：对时间 stride 全为 1 的 $N$ 层栈，末层输出 tile 高 $t_y$ 反向推导第 $j$ 层需要产出的行数</p>
+<p>$$r_j&#x3D;t_y+\sum_{i&#x3D;j+1}^{N}\big(k_y^{(i)}-1\big),\qquad j&#x3D;1,\dots,N$$</p>
+<p>栈内 MAC 总数 $F&#x3D;n\sum_j r_j\cdot W_j\cdot C_j\cdot k_x^{(j)}\cdot C_{in}^{(j)}$，其中 $W_j$、$C_j$ 为第 $j$ 层输出的空间宽度与通道数。</p>
+<p>若第 $j+1$ 层的时间 stride 为 $s_y^{(j+1)}&gt;1$，则它需要的第 $j$ 层输出行数为 $r_j&#x3D;(r_{j+1}-1),s_y^{(j+1)}+k_y^{(j+1)}$，stride 为 1 时退化为上式【推演】。经式 (1) 变换后各层 stride 归一为 1 而 dilation 变为 $(\mathcal{D}<em>k)</em>{new}$，此时”需要的行数”要按 dilation 放大：$r_j&#x3D;(r_{j+1}-1)\cdot 1+(,(k_y^{(j+1)}-1),\mathcal{D}_{new}+1,)$，这正是变换让时间关系显式化的好处——调度器只需处理统一的 stride-1 形式。</p>
+<p><strong>(b) 片上 buffer 峰值</strong>（整 tile 驻留的上界估计）：</p>
+<p>$$B_{GB}^{peak}&#x3D;\max_j\Big(B_{input\ rows}(r_1)+\sum_j B_{W_j}+B_{act,j}(r_j)+B_{out}(t_y)\Big)$$</p>
+<p><strong>(c) DRAM 访问</strong>：$B_{DRAM}&#x3D;B_{in}+n\sum_j B_{W_j}+B_{out}+B_{interstack}$，其中 $B_{in}$ 取决于重叠输入行是缓存还是重读，$B_{interstack}$ 在 DRAM Skipping 成立时为 0。</p>
+<p><strong>(d) 延迟与能耗</strong>：串行模型 $T&#x3D;F&#x2F;P+B_{DRAM}&#x2F;BW$；$E&#x3D;F,e_{mac}+B_{GB},e_{gb}+B_{DRAM},e_{dram}$，$B_{GB}$ 为 GB 读写总字节。</p>
+<h3 id="6-4-手算：DF-与-layer-first-的代价对比"><a href="#6-4-手算：DF-与-layer-first-的代价对比" class="headerlink" title="6.4 手算：DF 与 layer-first 的代价对比"></a>6.4 手算：DF 与 layer-first 的代价对比</h3><p><strong>工作负载【推演】</strong>：时间展平输入 $I$：$Y&#x3D;8$（时间）、$X&#x3D;6$（空间）、$C&#x3D;1$，共 48 个元素。L1：3×3 卷积，stride 1，无填充，$C_{out}&#x3D;2$ → $A$：$6\times4\times2&#x3D;48$ 个元素，权重 18 个。L2：3×3 卷积，stride 1，无填充，$C_{out}&#x3D;1$ → $O$：$4\times2\times1&#x3D;8$ 个元素，权重 18 个。MAC：L1 $&#x3D;48\times9&#x3D;432$，L2 $&#x3D;8\times18&#x3D;144$，合计 576。</p>
+<p><strong>硬件假设【推演】</strong>：$P&#x3D;8$ MAC&#x2F;cycle，$BW&#x3D;1$ B&#x2F;cycle，GB 容量 128 B，8 bit 数据；$e_{mac}&#x3D;1$，$e_{gb}&#x3D;10$&#x2F;B，$e_{dram}&#x3D;100$&#x2F;B（比值参照常见 SRAM&#x2F;DRAM&#x2F;MAC 能耗量级，绝对值不重要）。</p>
+<p><strong>方案 LBL（逐层，中间结果往返 DRAM）</strong>：L1 读输入 48 + 权重 18，写 $A$ 48 → 114 B；L2 读 $A$ 48 + 权重 18，写 $O$ 8 → 74 B。$B_{DRAM}&#x3D;188$ B，GB 流量同为 188 B。$T&#x3D;576&#x2F;8+188&#x3D;260$ cycle；$E&#x3D;576+1880+18800&#x3D;21256$。</p>
+<p><strong>方案 DF 全融合，$t_y&#x3D;4$（不切 tile，即 Fig. 5a 角落）</strong>：若坚持把 $A$ 留在片上，$B_{GB}^{peak}&#x3D;48+36+48+8&#x3D;140$ B &gt; 128 B，不可行 → 早停丢弃。若让 $A$ 走 DRAM，则与 LBL 完全相同。</p>
+<p><strong>方案 DF 全融合，$t_y&#x3D;2$（2 个 tile）</strong>：每个 tile 需要 $A$ 的 $t_y+2&#x3D;4$ 行（32 个元素）、$I$ 的 $t_y+4&#x3D;6$ 行（36 B）。每 tile MAC $&#x3D;4\cdot4\cdot2\cdot9+2\cdot2\cdot1\cdot18&#x3D;288+72&#x3D;360$；两个 tile 共 720（比 LBL 多 144，即 tile 1 重算 $A$ 的第 2、3 行）。$B_{GB}^{peak}&#x3D;36+18+18+32+4&#x3D;108$ B ≤ 128 B ✓。</p>
+<ul>
+<li>不缓存输入：$B_{DRAM}&#x3D;2\times36+2\times36+8&#x3D;152$ B；GB 流量 $&#x3D;72+72+8+2\times64&#x3D;280$ B。$T&#x3D;720&#x2F;8+152&#x3D;242$；$E&#x3D;720+2800+15200&#x3D;18720$。</li>
+<li>缓存输入（tile 1 复用 tile 0 的第 2–5 行，24 B 已在 GB 中）：$B_{DRAM}&#x3D;48+72+8&#x3D;128$ B；GB 流量 $&#x3D;48+72+8+128&#x3D;256$ B。$T&#x3D;90+128&#x3D;218$；$E&#x3D;720+2560+12800&#x3D;16080$。</li>
+</ul>
+<p><strong>方案 DF 全融合，$t_y&#x3D;1$（4 个 tile）</strong>：每 tile 需要 $A$ 3 行（24 个元素）、$I$ 5 行（30 B）；每 tile MAC $&#x3D;24\times9+2\times18&#x3D;252$，四个 tile 共 1008（多出 432，因为 $A$ 的第 2、3 行各被算 3 次，第 1、4 行各 2 次）。$B_{GB}^{peak}&#x3D;30+36+24+2&#x3D;92$ B。$B_{DRAM}&#x3D;4\times30+4\times36+8&#x3D;272$ B（比 LBL 还多！）；GB 流量 464 B。$T&#x3D;126+272&#x3D;398$；$E&#x3D;1008+4640+27200&#x3D;32848$。即便开启输入缓存（输入只读 48 B），$B_{DRAM}&#x3D;200$ B、$T&#x3D;326$、$E&#x3D;24928$，仍全面劣于 LBL。</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>MAC</th>
+<th>$B_{GB}^{peak}$</th>
+<th>$B_{DRAM}$</th>
+<th>GB 流量</th>
+<th>$T$（cycle）</th>
+<th>$E$</th>
+<th>相对 LBL</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>LBL</td>
+<td>576</td>
+<td>114 B</td>
+<td>188 B</td>
+<td>188 B</td>
+<td>260</td>
+<td>21256</td>
+<td>—</td>
+</tr>
+<tr>
+<td>DF $t_y&#x3D;4$</td>
+<td>576</td>
+<td>140 B ✗</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>早停</td>
+</tr>
+<tr>
+<td>DF $t_y&#x3D;2$，不缓存</td>
+<td>720</td>
+<td>108 B</td>
+<td>152 B</td>
+<td>280 B</td>
+<td>242</td>
+<td>18720</td>
+<td>$T$ −6.9%，$E$ −12.0%</td>
+</tr>
+<tr>
+<td>DF $t_y&#x3D;2$，缓存输入</td>
+<td>720</td>
+<td>108 B</td>
+<td>128 B</td>
+<td>256 B</td>
+<td>218</td>
+<td>16080</td>
+<td>$T$ −16.2%，$E$ −24.3%</td>
+</tr>
+<tr>
+<td>DF $t_y&#x3D;1$</td>
+<td>1008</td>
+<td>92 B</td>
+<td>272 B</td>
+<td>464 B</td>
+<td>398</td>
+<td>32848</td>
+<td>$T$ +53%，$E$ +54%</td>
+</tr>
+</tbody></table>
+<p><strong>解读【推导】</strong>：(1) tile 太小（$t_y&#x3D;1$）时，权重被每个 tile 重读一次、重叠行被重算多次，两项开销压倒了”中间结果不落 DRAM”的收益——这正是论文 Fig. 5b 描述的”reduced intra-layer parallelism, poor weight data reuse”。(2) tile 太大（$t_y&#x3D;4$）时片上放不下。(3) 最优点在中间，并且依赖硬件比例：若 $BW$ 更宽、$P$ 更小，DF 的优势会被重算吃掉；若 DRAM 能耗占比更高，DF 的优势会放大。(4) 实时模式（只算 $O$ 的最后一行）需要的 $A$ 为第 1–3 行、$I$ 为第 1–5 行：MAC $&#x3D;3\cdot4\cdot2\cdot9+36&#x3D;252$，DRAM 68 B，GB 峰值 92 B，$T&#x3D;252&#x2F;8+68&#x3D;99.5$，$E&#x3D;252+1640+6800&#x3D;8692$——单步计算量降至 LBL 的 43.8%，这就是”因果复用”的直接收益。</p>
+<p><strong>边界条件与数值稳定性【推演】</strong>：$t_y$ 必须整除 $OY$（否则最后一个 tile 更小）；$k_y^{(i)}&#x3D;1$ 的层（如 1×1 卷积）不引入额外行；时间 stride 不为 1 时 $r_j$ 的推导要按式 (1) 的 dilation 改写，手算中未展开。该模型为确定性解析式，无数值稳定性问题。</p>
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>【原文 §IV、Fig. 6】ACCO 在 DeFiNES 之上增加了四个阶段：a) tile 探索，b) 层融合探索，c) ST-CNN 变换，d) 子栈间数据传输优化；每个融合后的 DF 子栈调用 DeFiNES 做栈内 DSE；一个早停模块阻止探索”激活 tile 放不进片上存储”的调度；最后把所有子栈的评估结果汇聚为端到端代价。</p>
+<h3 id="7-2-模块拆解"><a href="#7-2-模块拆解" class="headerlink" title="7.2 模块拆解"></a>7.2 模块拆解</h3><ol>
+<li><strong>变换模块</strong>【代码 <code>causal_to_tcn_transform()</code>】：按拓扑序遍历，逐层累积 <code>dy_factor</code>；<code>dry_run=True</code> 时只计算变换后各层的输出尺寸并求和（<code>_sum_bits</code>），与片上 L1&#x2F;L2 容量比较并打印溢出提示【代码 <code>DepthFirstStage.run()</code>，L654–L690】。</li>
+<li><strong>切分候选枚举</strong>【代码 <code>DepthFirstStage.run()</code>，L590–L646】：以显式切点 <code>df_stack_cuts</code> 为基础，再叠加至多 <code>df_tcn_substack_cut_max</code> 个自动切点，用 <code>itertools.combinations</code> 枚举；剔除穿过残差分支且不在多输出节点结束的非法切分（代码注释承认该检查”not exhaustive”）。</li>
+<li><strong>tile 反向推导</strong>【代码 <code>backpropagate_tilesize()</code>，L129】：从末层输出 tile 尺寸反推各层需要的输入行数（对应 §6.3 的 $r_j$）。</li>
+<li><strong>早停与缓存判定</strong>【代码 <code>get_largest_alive_size()</code>，L58；<code>determine_caching_for_tilesize()</code>，L1198】：计算最大同时活跃数据量，决定重叠数据能否驻留以及驻留在哪一级存储。</li>
+<li><strong>子栈内 DSE</strong>：DeFiNES 的 <code>SpatialMappingGeneratorStage</code> → <code>LomaStage</code>（时间映射与内存分配）→ <code>ZigZagCostModelStage</code>（代价）【代码 主脚本 import 列表】。【推导，据 ZigZag&#x2F;DeFiNES 一脉的命名】”空间映射”决定卷积的哪些循环维度展开到 PE 阵列的哪个方向（受加速器固定空间展开约束）；”时间映射”决定其余循环维度在各存储层级的分块与顺序；”内存分配”决定每个操作数（I&#x2F;W&#x2F;O）驻留在哪一级存储。三者共同决定每一级存储的读写量与 PE 利用率，再由 CACTI 给出的存储能耗&#x2F;延迟与 MAC 能耗合成子栈代价。ACCO 不改这部分，只是把变换后的子栈与 tile 边界喂给它，并在外层做切分、缓存与早停。</li>
+<li><strong>端到端聚合</strong>：<code>explore_pickle_compile_readings.py</code> 把每个子栈的代价整理成帧级&#x2F;层级&#x2F;总开销报告；<code>explore_pickle_hierarchy_cache_allocation.py</code> 在整网范围选择最佳策略与缓存分配【仓库 README 步骤 2、3】。主脚本会为每个场景输出形如 <code>{tile_x}_{tile_y}_{hc}_{vc}_{cuts}.pkl</code> 的结果文件，已存在则跳过，便于断点续跑【代码 主脚本 L120–L127】。</li>
+</ol>
+<h3 id="7-3-伪代码"><a href="#7-3-伪代码" class="headerlink" title="7.3 伪代码"></a>7.3 伪代码</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><code class="hljs text">ACCO_DSE(workload W, accelerator H, objective ∈ &#123;LAT, ENE, EDP&#125;):<br>  # 1. 工作负载变换（§III-B，式 (1)/(2)）<br>  W&#x27; ← ST_CNN_transform(W)               # 所有层 (S_k)_new ← gcd(S_0,S_k)，(D_k)_new ← D_k·∏S_i<br>  best ← ∅;  pareto ← ∅<br>  # 2. 枚举层融合切分（含&quot;不切&quot;与至多 df_tcn_substack_cut_max 个额外切点），剔除非法切分<br>  for cut in valid_cuts(W&#x27;):<br>    # 3. 枚举 tile 尺寸与缓存开关（df_x_tilesizes / df_y_tilesizes / df_caching_list）<br>    for (t_x, t_y) in tile_sizes:<br>      for cache_xy in &#123;(F,F),(T,F),(F,T)&#125;:<br>        cost ← 0; feasible ← True<br>        for sub in sub_stacks(W&#x27;, cut):<br>          # 4. 由末层输出 tile 反向推导各层所需输入行<br>          rows ← backpropagate_tilesize(sub, t_x, t_y, cache_xy)<br>          # 5. 早停：活跃数据峰值超过片上容量 → 放弃该组合<br>          if peak_alive_bits(rows, H) &gt; H.onchip_capacity:<br>            feasible ← False; break<br>          # 6. 子栈内 DSE（DeFiNES：空间映射 + 时间映射 + 内存分配 → 延迟/能耗）<br>          cost ← cost + DeFiNES_DSE(sub, rows, H, objective)<br>        if not feasible: continue<br>        # 7. 子栈间传输：中间结果能驻留 GB 则跳过 DRAM（DS）<br>        cost ← cost + inter_substack_transfer(cut, H, skip_dram = fits_GB(rows))<br>        if cost dominates best: best ← (cut, t_x, t_y, cache_xy, cost)<br>        pareto ← pareto_update(pareto, cost)<br>  return best (或 pareto)<br></code></pre></td></tr></table></figure>
+
+<h3 id="7-4-最小非平凡例子完整手推"><a href="#7-4-最小非平凡例子完整手推" class="headerlink" title="7.4 最小非平凡例子完整手推"></a>7.4 最小非平凡例子完整手推</h3><p>沿用 §6.4 的 2 层网络与 128 B 的 GB，目标为 Best-LAT【推演】。</p>
+<p><strong>第 0 步：变换。</strong> 所有层时间 stride 为 1，$\mathcal{S}_0&#x3D;1$，式 (2) 给出所有 $(\mathcal{D}<em>k)</em>{new}&#x3D;1$，网络不变。</p>
+<p><strong>第 1 步：候选枚举。</strong> 切分候选：{不切} ∪ {在 L1 后切一刀}（2 层网络最多 2 个子栈）。tile 候选：$t_y\in{1,2,4}$（$t_x&#x3D;2$ 为输出全宽）。缓存候选：{时间方向缓存开&#x2F;关}。共 $1\times3\times2+1\times1\times2&#x3D;8$ 个组合；切一刀等价于 LBL（两个单层子栈，中间结果必须经 DRAM），只有缓存开关有意义。</p>
+<p><strong>第 2 步：反向推导。</strong> $t_y&#x3D;4$：L2 需 4 行，L1 需 6 行，输入需 8 行。$t_y&#x3D;2$：L2 需 2 行，L1 需 4 行，输入需 6 行。$t_y&#x3D;1$：L2 需 1 行，L1 需 3 行，输入需 5 行。</p>
+<p><strong>第 3 步：早停。</strong> $t_y&#x3D;4$ 全融合：$B_{GB}^{peak}&#x3D;140&gt;128$ → 丢弃两种缓存设置。其余组合的峰值分别为 108 B（$t_y&#x3D;2$）与 92 B（$t_y&#x3D;1$），通过。</p>
+<p><strong>第 4 步：代价评估。</strong> 对通过早停的 6 个组合计算 §6.4 表中的 $(T,E)$。</p>
+<p><strong>第 5 步：选择。</strong> Best-LAT：$t_y&#x3D;2$ + 时间方向缓存，$T&#x3D;218$（LBL 为 260，$t_y&#x3D;1$ 为 398）。Best-ENE 同为该组合，$E&#x3D;16080$。本例中它同时支配其他所有点，Pareto 前沿只有一个点；【推导】在真实加速器上，空间映射利用率、GB 能耗与权重体量会使不同 tile 尺寸各有所长，前沿会呈现多个点（论文 Fig. 8、Fig. 9 即如此）。</p>
+<p><strong>被淘汰的方案及原因</strong>：$t_y&#x3D;4$（片上放不下）；$t_y&#x3D;1$（权重重读与重算占主导）；切一刀（中间结果必走 DRAM，等于 LBL）；无缓存 $t_y&#x3D;2$（多读 24 B 输入，延迟与能耗都略差）。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p><strong>说明</strong>：以下目录与函数名来自 GitHub 仓库 <code>KULeuven-MICAS/ACCO</code> 的 main 分支文件树与本文实际阅读的片段（主脚本 <code>DfStackCutAndXform_mp_misc.py</code>、<code>classes/stages/DepthFirstStage.py</code> 的部分函数）；未逐行阅读全部源码，其余为【推演】的阅读建议。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文&#x2F;代码中的做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>时间展平特征图：$X$ 为空间维、$Y$ 为时间维，行主序【原文 §III】。变换后各层以 dilation 在 $Y$ 维取数【代码 <code>causal_to_tcn_transform()</code>】</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>以末层输出 tile 为根反向推导各层循环边界；<code>backpropagate_tilesize()</code> 修正各层 <code>loop_dim_size</code>【代码 L129】</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>加速器建模为多级存储（LB&#x2F;GB&#x2F;DRAM），操作数 I&#x2F;W&#x2F;O 各有存储层次，<code>mh.get_memory_levels(&#39;O&#39;)[-2]</code> 取片上 L2 容量做溢出判断【代码 L651–L653】</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>子栈间中间结果默认经 DRAM；DS 成立时驻留 GB【原文 §V-B3】</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>时间维因果复用（历史中间结果）+ 空间维 DF 复用（tile 内就地消费）+ 跨 tile 缓存开关 <code>df_caching_list</code>【代码 主脚本】</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>子栈切分 × tile 尺寸 × 缓存方式的笛卡尔积，按目标（energy &#x2F; latency）择优【代码 主脚本 <code>opt_strategy_list</code>】</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>硬件空间展开固定；DSE 本身用 <code>multiprocessing.Pool</code>（最多 32 进程）并行评估场景【代码 主脚本】</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>基于 Stage 的流水线：<code>DfStackCutAndXform</code> → <code>DfStackCutIfWeightsOverflowStage</code> → <code>DepthFirstStage</code> → <code>SpatialMappingConversionStage</code> → <code>LomaStage</code>&#x2F;<code>SalsaStage</code> → <code>ZigZagCostModelStage</code> → <code>ReduceStages</code>（<code>MinimalEnergyStage</code>&#x2F;<code>MinimalLatencyStage</code>）→ <code>DumpStage</code>【代码 主脚本 import 列表】</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>依赖式 (1) 的等价变换；代码对残差切分有 <code>DFMultiOutputVilation</code> 检查但注释标注不完整；仓库未提供数值等价性测试的说明（本文未在仓库中找到）【不确定】</td>
+</tr>
+</tbody></table>
+<p><strong>如何阅读与复现</strong>【推演】：(1) 先读 <code>inputs/WL/Meta_prototype/workload_stftCNN.py</code> 类的工作负载定义，理解层的 <code>pr_scaling_factors</code>（如 <code>IY</code> 维对 <code>oy</code>&#x2F;<code>fy</code> 的 stride&#x2F;dilation 因子）；硬件定义在 <code>inputs/HW/</code> 下，带 <code>_DF</code> 后缀的文件（如 <code>Meta_prototype_DF.py</code>、<code>Edge_TPU_like_DF.py</code>、<code>Tesla_NPU_like_DF.py</code>）是 DF 调度用的加速器模型，仓库中还有一个 <code>Ascend_like.py</code>，但论文实验未使用它；(2) 读 <code>causal_to_tcn_transform()</code> 对照式 (1)；(3) 读 <code>DepthFirstStage.run()</code> 的切分枚举与早停，注意 <code>DfStackCutIfWeightsOverflowStage</code>（<code>classes/stages/</code>）先按入度&#x2F;出度把网络划成”不可分割单元”（分支汇合之间的层序列），累加各单元的权重比特数，一旦超过权重所在片上存储层的容量就插入切分点；若单个单元的权重本身超限，则对该单元每层之后都切分（代码注释自嘲为”still an ugly patch”）——这与 §V-D 中 ResNet 第 18 层以后的现象直接对应；(4) 按 README 三步运行：<code>DfStackCutAndXform_mp_misc.py</code> 生成代价集合（.pkl），<code>explore_pickle_compile_readings.py</code> 汇总，<code>explore_pickle_hierarchy_cache_allocation.py</code> 做整网选择。需要 conda 环境 <code>ACCOenv</code>（由 <code>environment.yml</code> 创建）与 CACTI 编译。</p>
+<p><strong>教学实现</strong>（对应 §6.4 手算，非生产级）【推演】：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">df_tile_cost</span>(<span class="hljs-params">t_y, cache_input, GB=<span class="hljs-number">128</span>, P=<span class="hljs-number">8</span>, BW=<span class="hljs-number">1</span>, e_mac=<span class="hljs-number">1</span>, e_gb=<span class="hljs-number">10</span>, e_dram=<span class="hljs-number">100</span></span>):<br>    <span class="hljs-string">&quot;&quot;&quot;2 层 ST-CNN：I 8x6x1 -&gt; L1 3x3 C=2 -&gt; A 6x4x2 -&gt; L2 3x3 C=1 -&gt; O 4x2x1&quot;&quot;&quot;</span><br>    n = <span class="hljs-number">4</span> // t_y<br>    rows_A, rows_I = t_y + <span class="hljs-number">2</span>, t_y + <span class="hljs-number">4</span>            <span class="hljs-comment"># 反向推导：A 需 t_y+2 行，I 需 t_y+4 行</span><br>    macs = n * (rows_A * <span class="hljs-number">4</span> * <span class="hljs-number">2</span> * <span class="hljs-number">9</span> + t_y * <span class="hljs-number">2</span> * <span class="hljs-number">1</span> * <span class="hljs-number">18</span>)<br>    gb_peak = rows_I * <span class="hljs-number">6</span> + <span class="hljs-number">18</span> + <span class="hljs-number">18</span> + rows_A * <span class="hljs-number">4</span> * <span class="hljs-number">2</span> + t_y * <span class="hljs-number">2</span><br>    <span class="hljs-keyword">if</span> gb_peak &gt; GB:<br>        <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>                              <span class="hljs-comment"># 早停</span><br>    in_bytes = <span class="hljs-number">48</span> <span class="hljs-keyword">if</span> cache_input <span class="hljs-keyword">else</span> n * rows_I * <span class="hljs-number">6</span><br>    dram = in_bytes + n * <span class="hljs-number">36</span> + <span class="hljs-number">8</span><br>    gb = in_bytes + n * <span class="hljs-number">36</span> + <span class="hljs-number">8</span> + <span class="hljs-number">2</span> * n * rows_A * <span class="hljs-number">4</span> * <span class="hljs-number">2</span><br>    <span class="hljs-keyword">return</span> <span class="hljs-built_in">dict</span>(macs=macs, dram=dram, gb_peak=gb_peak,<br>                T=macs / P + dram / BW, E=macs * e_mac + gb * e_gb + dram * e_dram)<br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><p>【推导】按指南的理想模型：$T_{compute}&#x3D;F&#x2F;P_{effective}$，$T_{memory}&#x3D;Q&#x2F;BW_{effective}$。完全串行时 $T\approx T_{compute}+T_{memory}$；理想充分重叠时 $T\approx\max(T_{compute},T_{memory})$。真实执行还要加上流水线启动&#x2F;排空、依赖等待、共享资源争用、DMA 启动与同步开销。本文 §6 的手算用的是串行模型；论文的 DeFiNES 代价模型对每一级存储与计算分别建模后相加，更接近串行假设，因此<strong>不能</strong>把其结果当作实测延迟。</p>
+<p><strong>收益的因果链</strong>【推导，结合原文 §V】：</p>
+<ol>
+<li>时间维（因果变换）：只算新行影响的输出 → MAC 与输入读取按复用比例下降；代价是需要缓存历史中间结果，并行度下降。</li>
+<li>空间维（DF + 时空 tile）：中间激活不落 DRAM → $Q$ 下降；代价是重叠行重算&#x2F;重读与权重按 tile 重读。</li>
+<li>融合范围 + DS：切浅减少活跃数据，让中间结果留在 GB → 子栈间 $Q$ 进一步下降。</li>
+<li>三者相互牵制，所以必须搜索。Fig. 7 显示 tile 从小到大时延迟与能耗先改善约 8× &#x2F; 6× 后饱和，$(64,64)$ 反而恶化 40%（LB 溢出）【原文 §V-B1】；切分子栈让 Peak I+O+Cache 平均下降 20.5%【原文 §V-B2】。</li>
+</ol>
+<p><strong>三类收益的量级对比【推导，据 §10 表】</strong>：在同一个时间展平工作负载上，ACCO 的空间 DSE 相对基本 DF 延迟再降 14.3%、能耗再降 24.2%（Fig. 9），相对 DeFiNES 的 Pareto 前沿推进 16%–22%（Fig. 10）——这是”少搬”这一层的边际收益。而因果变换让同一网络相对无因果感知的空间 DF 方案快 15–23×（Fig. 11）——这是”少算”这一层的收益。两者相差一个数量级，说明在端侧时空工作负载上，<strong>消除帧间冗余计算是主项，层融合与 tiling 是在剩余计算上做二次优化</strong>；ACCO 的价值在于证明二次优化与主项并不冲突，并且能自动找到两者的组合点。这也解释了为什么论文要单独报告两组数字（8.4× 与约 20%）而不是只报一个总和。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>消融：tile 探索（Fig. 7，§V-B1）</td>
+<td>batch 模式 STFT-CNN；Meta-Edge（1024 MAC、2 MiB GB）；7 种时空 tile × 3 种切分</td>
+<td>同一网络的小 tile</td>
+<td>延迟约 8×、能耗约 6× 改善后在 tile (16,16) 饱和；tile (64,64) 能耗 +40%</td>
+<td>tile 增大提升并行度，但受片上容量约束</td>
+<td>仅一个网络、一个加速器；解析模型</td>
+</tr>
+<tr>
+<td>消融：层融合探索（§V-B2）</td>
+<td>同上</td>
+<td>不切分</td>
+<td>Peak I+O+Cache 平均 −20.5%</td>
+<td>切分子栈减少活跃数据</td>
+<td>子栈间 DRAM 传输会抵消收益</td>
+</tr>
+<tr>
+<td>消融：DRAM Skipping（§V-B3）</td>
+<td>同上，tile &lt; (32,32)</td>
+<td>DeFiNES 默认经 DRAM 同步</td>
+<td>延迟&#x2F;能耗额外节省（Fig. 7b、7c 阴影）</td>
+<td>中间结果驻留 GB 可行</td>
+<td>依赖 GB 容量</td>
+</tr>
+<tr>
+<td>联合 DSE（Fig. 8，§V-C）</td>
+<td>同上，最多 3 个子栈</td>
+<td>Fig. 7 的最佳参考点</td>
+<td>Pareto 前沿前推 3.3%（Best-LAT）、4.1%（Best-EDP）</td>
+<td>完整 DSE 优于单项最优的组合</td>
+<td>改善幅度小</td>
+</tr>
+<tr>
+<td>三种加速器联合 DSE（Fig. 9，§V-C）</td>
+<td>Meta、Edge TPU、Tesla NPU 模型；batch STFT-CNN</td>
+<td>基本 DF；LBL</td>
+<td>相对 DF：延迟 −14.3%、能耗 −24.2%；相对 LBL：−30.6%、−73.3%</td>
+<td>ACCO 调度跨架构有效</td>
+<td>平均值，未给方差</td>
+</tr>
+<tr>
+<td>对比 DeFiNES（Fig. 10，§V-D）</td>
+<td>TPU-Edge；STFT-CNN、MobileNet-1.0、ResNet</td>
+<td>DeFiNES 最优</td>
+<td>Best-EDP 下延迟 −22%、能耗 −16.2%（前两个网络）；ResNet 几乎相同</td>
+<td>新维度确实找到新的 Pareto 角落</td>
+<td>权重主导的网络无收益</td>
+</tr>
+<tr>
+<td>实时模式对比（Fig. 11，§V-E）</td>
+<td>Meta-Edge、TPU-Edge；STFT-CNN、MobileNet-0.5</td>
+<td>DNNVM、DeFiNES（Baseline 模式）；TCN（实时模式）</td>
+<td>STFT-CNN：22.9× 快、51.5× 省能；MobileNet-0.5：15.1×、23.2×；对 TCN（MobileNet-0.5）：2.4× 延迟、3.5× 能耗</td>
+<td>因果变换 + 空间 DSE 联合收益最大</td>
+<td>对比口径不对等（见下）</td>
+</tr>
+</tbody></table>
+<p><strong>三个头条数字的基线核对【推导】</strong>：</p>
+<ul>
+<li><strong>8.4× EDP</strong>：摘要与 §VI 说明基线是”fixed dilated causal conversion”，即 TCN 式的固定膨胀因果转换。§V-E 给出 MobileNet-0.5 上相对 TCN 的 2.4× 延迟与 3.5× 能耗，二者相乘 $2.4\times3.5&#x3D;8.4$，与头条数字吻合；论文未明说这一推导，本文判断 8.4× 来自 MobileNet-0.5 对 TCN 的 EDP。</li>
+<li><strong>19× 加速 &#x2F; 37× 能效</strong>：基线是”single spatial DF schemes”，即 DNNVM 与 DeFiNES 在原始 ST-CNN 帧（Baseline 模式）上的最优结果，硬件为 Meta-Edge 与 TPU-Edge。STFT-CNN 与 MobileNet-0.5 的平均值 $\approx(22.9+15.1)&#x2F;2&#x3D;19.0$、$(51.5+23.2)&#x2F;2&#x3D;37.35$，与头条一致。</li>
+<li><strong>约 20% 对 SotA DF 工具链</strong>：基线是 DeFiNES，Best-EDP 下延迟 22%、能耗 16.2%（§V-D）。</li>
+</ul>
+<p><strong>公平性与口径分析</strong>：</p>
+<ul>
+<li>Fig. 11 的对比是”有因果感知”对”无因果感知”，而非调度器对调度器；DNNVM 与 DeFiNES 并非为时空工作负载设计（表 IV）。同口径的调度器比较应看 Fig. 10。</li>
+<li>精度：因果变换是等价变换，不涉及重训练或量化误差；论文未报告数值等价性的实测验证。</li>
+<li>硬件归一化（1024 MAC、2 MiB GB）使三种架构可比，但也抹平了真实差异。</li>
+<li><strong>不一致之处</strong>：§V-A 写全局缓冲 2 MiB，§V-B3 写”within the size of Global Buffer (1 MiB)”；Fig. 11 标题引用 DeFiNES 为 [26] 而正文为 [17]【原文】。本文按 2 MiB 理解，标注为不确定。</li>
+<li>消融覆盖了 TE、LFE、DS 三项，但 Fig. 7–11 的具体数据点在 HTML 版中不可读取，本文只核对正文给出的数字。</li>
+</ul>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><p><strong>算法与适用范围</strong>【原文 + 推导】：</p>
+<ol>
+<li>只支持滑窗类算子，全连接层留作未来工作（§III-B）；带注意力或动态控制的网络不在范围内。</li>
+<li>权重主导的网络无收益：ResNet18 从第 18 层起单层权重超过片上容量，DF 执行中权重加载始终是瓶颈，ACCO 与 DeFiNES 结果几乎相同（§V-D）。</li>
+<li>实时模式降低帧内并行度，权重加载占比上升（§I）；对 PE 阵列大、权重体量大的加速器，因果变换可能得不偿失。</li>
+<li>残差分支的切分检查在代码中标注为不完整（<code>not exhaustive</code>），复杂 DAG 上的合法性可能漏判。</li>
+</ol>
+<p><strong>硬件与模型依赖</strong>：结果来自解析模型 + CACTI，未在板级验证 ACCO 生成的调度；片上容量的归属（LB 与 GB 的分配）对结果敏感。</p>
+<p><strong>规模扩展与动态 Shape【推导】</strong>：主脚本用笛卡尔积枚举硬件 × 工作负载 × 初始 dilation × tile 尺寸 × 缓存方式 × 切分 × 优化目标，README 明示大规模组合会显著增加运行时间与磁盘占用；切分候选随 <code>df_tcn_substack_cut_max</code> 增长呈组合数增长（代码中用 <code>itertools.combinations</code> 枚举）。论文实验把子栈数限制在 3 以内（Fig. 8），更深网络的可扩展性未报告。动态 Shape 方面，式 (1) 只依赖 stride&#x2F;dilation 而不依赖特征图尺寸，变换本身对输入尺寸鲁棒；但 tile 尺寸与早停判定依赖具体尺寸，运行时改变输入分辨率需要重新做 DSE 或预先为若干分辨率缓存调度结果。</p>
+<p><strong>多分支依赖【推导】</strong>：代码用入度&#x2F;出度计数划出”不可分割单元”，并要求子栈在多输出节点结束或完全避开它们；论文网络（MobileNetV1、ResNet18、VGG、STFT-CNN）中只有 ResNet 含残差分支，而 ResNet 的结果因权重体量与 DeFiNES 几乎相同（§V-D），所以多分支场景下 ACCO 切分策略的有效性实际上没有被实验充分检验。</p>
+<p><strong>额外成本</strong>：tile 重叠带来的重算与权重重读；缓存历史中间结果占用的片上空间；DSE 本身的探索时间（主脚本 README 提醒大规模组合会显著增加运行时间与磁盘占用）。</p>
+<p><strong>值得验证的反例【假设】</strong>：当 GB 容量不足以同时容纳相邻两层的权重时，全融合不可行，ACCO 只能切成单层子栈，此时 DS 不成立、DF 退化为 LBL，预期收益归零。<strong>验证方法</strong>：在仓库中把 <code>inputs/HW/Meta_prototype_DF.py</code> 的 GB 容量改为低于单层权重最大值（或直接用 ResNet18 配置），运行主脚本后用 <code>explore_pickle_compile_readings.py</code> 比较 ACCO 最优与 LBL 的延迟&#x2F;能耗，若差异低于 5% 则反例成立。另一个边界是时间 stride 与 $\mathcal{S}_0$ 不互质时 dilation 取整的问题，可用式 (1) 对 $\mathcal{S}_0&#x3D;2$、$\mathcal{S}_k\in{2,3}$ 手算并与 <code>causal_to_tcn_transform()</code> 的输出比对。</p>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>适用性判断【推演】</strong>：端侧 NPU 的 CNN 与 AIISP 流水线大量使用滑窗算子，且 DDR 带宽与功耗通常是首要瓶颈，ACCO 的”时空 tile + 融合范围 + 子栈间驻留”三件事可以直接映射到编译器的 tiling 与融合策略搜索。但端侧 NPU 的片上 Buffer 通常由编译器静态分配、DMA 为行级粒度，直接照搬 DeFiNES 式的解析 DSE 需要把 Buffer 分配与流水线纳入模型，这正是下面要改造的地方。</p>
+<p>举一个贴近业务的例子【推演】：AIISP 的多帧降噪把连续 3 帧的图像沿”时间维”堆叠后送入 CNN，每一帧到来时都重新推理整网，这与 ST-CNN 的 Baseline 模式完全同构——相邻两次推理的输入有 2&#x2F;3 重叠。更自然的做法是像 ACCO 那样把时间维展平：每来一帧只新增一行（或一组行）输入，只计算受新行影响的输出 tile，历史中间结果留在片上。这时立即遇到论文讨论的三个问题：缓存历史的中间激活要占多少片上 Buffer、新行的计算并行度是否足以喂饱 PE、以及融合到哪一层时权重与缓存的和超过 Buffer 容量。ACCO 给出的回答是用代价模型在候选 tile 高度与融合断点上搜索，而不是固定一个”融合全部层”的规则。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>末层 tile 反向推导各层输入行（§III-C1）</td>
+<td>行级 Tile 的 halo 计算</td>
+<td>用 $r_j$ 公式精确算每层需要多少行，不多读</td>
+<td>端侧 NPU 常按整行&#x2F;对齐粒度搬运，tile 高度需对齐</td>
+<td>把 $r_j$ 做成 tiling pass 的约束求解器，输出对齐后的 tile 高度</td>
+<td>DDR 读字节、片上峰值</td>
+</tr>
+<tr>
+<td>层融合范围（子栈切分，§III-C2）</td>
+<td>融合断点选择</td>
+<td>断点由活跃数据量与权重体量共同决定</td>
+<td>端侧 Buffer 容量小，断点更密</td>
+<td>在图优化 pass 中以”权重 + 活跃激活 ≤ Buffer”为硬约束枚举断点</td>
+<td>峰值 Buffer、融合子图数</td>
+</tr>
+<tr>
+<td>跨 tile 缓存开关（<code>df_caching_list</code>）</td>
+<td>Kernel &gt; Stride 时重叠行的处理</td>
+<td>重叠行驻留&#x2F;重读&#x2F;重算三选一由代价模型决定</td>
+<td>端侧 DMA 启动开销大，重读代价高</td>
+<td>为每个融合子图输出 overlap 策略标签，交给内存规划 pass</td>
+<td>重叠行字节、DMA 次数</td>
+</tr>
+<tr>
+<td>DRAM Skipping（§III-D）</td>
+<td>融合断点间的中间 Tensor 放置</td>
+<td>断点间 Tensor 能留在片上就不落 DDR</td>
+<td>端侧通常把断点间 Tensor 默认写回 DDR</td>
+<td>内存规划中增加”跨子图驻留”对象与生命周期</td>
+<td>DDR 写字节</td>
+</tr>
+<tr>
+<td>早停（§IV）</td>
+<td>搜索空间过大</td>
+<td>放不下的组合不评估</td>
+<td>—</td>
+<td>在 DSE 徚举前做容量过滤</td>
+<td>搜索时间</td>
+</tr>
+</tbody></table>
+<p><strong>融合与调度专项分析【推演】</strong>：</p>
+<ul>
+<li><strong>直线网络到多分支 DAG</strong>：ACCO 代码只处理”子栈以多输出节点结束”的情况；端侧编译器需要把分支共享的 Tensor 生命周期建模为引用计数，切分点必须同时满足所有分支的依赖。ResNet 的跳跃连接使”全融合”往往不可行，断点应选在分支汇合节点之后。</li>
+<li><strong>Kernel &gt; Stride 的重叠行</strong>：以 3×3、stride 1 为例，tile 高 $t$ 需要 $t+2$ 行输入；相邻 tile 共享 2 行。四种策略：驻留（占 Buffer，省 DDR）、重读（省 Buffer，多 DDR 与 DMA）、重算（多 MAC，省 DDR）、混合（顶部重叠行驻留、底部重读）。ACCO 用代价模型选择，端侧可用同样的 $T&#x3D;F&#x2F;P+Q&#x2F;BW$ 做快速估算，再用实测校正 DMA 开销。</li>
+<li><strong>Tile 高度、Buffer、Ring Buffer、Double Buffer 与流水线的联动</strong>：tile 越高，DMA 一次搬运的行越多、启动开销摊得越薄，但 Buffer 峰值与重叠行也越多；Double Buffer 要求 Buffer 能同时容纳当前 tile 与下一 tile 的输入；Ring Buffer 适合行级流式消费，但要求消费速度不低于生产速度。建议把 tile 高度 $t$ 作为决策变量，Buffer 分配与流水线深度作为派生量一并评估。</li>
+<li><strong>分支共享数据</strong>：引用计数归零才释放；汇合节点的两个前驱若进度不一致，需要同步点并为此预留 Buffer。</li>
+<li><strong>延迟最优与 DDR 搬运量最优</strong>：两者可能冲突（重算换重读）；可维护 Pareto 前沿，由业务约束（功耗预算或帧率）选点。</li>
+</ul>
+<p><strong>建模思路（迁移建议，非论文结论）</strong>【推演】：固定参数——硬件有效算力 $P$、有效带宽 $BW$、片内容量、DMA 与同步成本；决策变量——合法调度顺序、融合边界、tile 高度、重叠行策略、Buffer 分配；状态——已完成节点、活跃 Tensor&#x2F;行块、存储位置、资源占用与流水线进度；约束——依赖合法性、片内容量、对齐、资源互斥；目标 A——端到端延迟，目标 B——DDR 总读写字节。历史信息中必须保留”每个活跃 Tensor 还有哪些消费者未完成”以及”重叠行当前驻留在哪一级存储”，否则状态转移会算错释放时机。小规模 DAG 可穷举建立 oracle；大规模 DAG 用 frontier DP 或带剪枝的 Beam Search，并明确其最优性边界。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：原始编译器对一个 2 层 3×3 CNN 子图（输入 64×64×16 → 3×3&#x2F;16 → 3×3&#x2F;32）的逐层执行</td>
+<td>原始实现</td>
+<td>正确性、端到端延迟、DDR 读写字节（profiler）</td>
+<td>结果可重复，三次运行延迟偏差 &lt; 5%</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小子图：固定融合两层，只扫 tile 高度 $t\in{2,4,8,16,32}$，重叠行策略固定为重读</td>
+<td>E0 的逐层执行</td>
+<td>局部延迟、DDR 字节、片上峰值</td>
+<td>存在某个 $t$ 使 DDR 字节下降且延迟不劣化，验证”融合省搬运”假设</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多层&#x2F;分支子图：加入第 3 层与一条残差分支，扫融合断点与重叠行策略（驻留&#x2F;重读&#x2F;重算）</td>
+<td>E1 的最佳 $t$</td>
+<td>调度搜索耗时、峰值 Buffer、DDR 字节</td>
+<td>断点选择随 Buffer 容量变化而变化，验证泛化</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：在 ResNet18 的前 10 层与一个 AIISP 子网络上运行完整策略搜索</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、功耗、精度</td>
+<td>精度比特一致；延迟或 DDR 字节改善达到业务阈值（阈值由实测确定）</td>
+</tr>
+</tbody></table>
+<p><strong>E1 细节【推演】</strong>：输入 Shape 64×64×16 INT8；硬件为端侧 NPU 开发板，Buffer 容量按编译器报告值；变量为 $t$；采样为每档 100 次取中位数；预期 DDR 读字节随 $t$ 增大先降后升（重算&#x2F;重读占比变化）；失败判据：所有 $t$ 的延迟均劣于 E0，排查方向是 DMA 启动开销与 Buffer 分配粒度。</p>
+<p><strong>建议模块与优先级</strong>：(P0) tiling pass 中实现 $r_j$ 反向推导与容量过滤；(P0) 内存规划增加跨子图驻留对象；(P1) 重叠行策略选择器；(P2) 整网 Pareto 搜索。一天内可验证的假设：融合两层并把中间 Tensor 留在片上能否减少 DDR 字节；需要长期投入的改造：多分支 DAG 的生命周期管理与流水线联动。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><ul>
+<li><strong>一句话思想</strong>：把时间维的因果重叠变成可调度的 DF 工作负载，再用硬件代价模型联合搜索 tile、融合范围与子栈间放置。</li>
+<li><strong>核心问题</strong>：ST-CNN 在端侧的帧间冗余计算与中间激活 DRAM 往返。</li>
+<li><strong>关键公式</strong>：式 (1)(2)：$(\mathcal{S}<em>k)</em>{new}&#x3D;\gcd(\mathcal{S}_0,\mathcal{S}_k)$，$(\mathcal{D}<em>k)</em>{new}&#x3D;\mathcal{D}<em>k\prod</em>{i\in\mathbf{P}}\mathcal{S}_i$（归一化后）。</li>
+<li><strong>核心算法</strong>：变换 → 枚举切分&#x2F;tile&#x2F;缓存 → 反向推导 → 早停 → DeFiNES 栈内 DSE → DS 与端到端聚合 → Pareto 选择。</li>
+<li><strong>收益机制</strong>：因果复用减少计算；DF 减少中间激活往返；切分与 DS 控制片上峰值。</li>
+<li><strong>局限性</strong>：不含 FC；解析模型；权重主导网络无收益；实时模式并行度下降。</li>
+<li><strong>工程迁移价值</strong>：行级 tile 的 halo 计算、融合断点的容量约束、重叠行策略与跨子图驻留。</li>
+<li><strong>下一步实验</strong>：§13 的 E1。</li>
+</ul>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>先减少工作，再优化搬运</strong>：因果&#x2F;增量计算这类”少算”的收益通常大于任何调度技巧，但要把其存储代价纳入模型。适用于输入有重叠或增量的流水线（视频、音频、AIISP 多帧）；不适用于每帧独立输入的场景。</li>
+<li><strong>tile 大小是三方博弈</strong>：并行度、片上驻留、重叠重算三者方向相反，不存在固定最优；适用一切滑窗融合；不适用无重叠的 1×1 算子链。</li>
+<li><strong>融合深度由片上容量而非层数决定</strong>：以”权重 + 活跃激活 ≤ Buffer”作为断点约束；在权重体量大的网络上融合自然失效。</li>
+<li><strong>子栈之间优先考虑驻留</strong>：中间结果能留在片上就不要落 DDR，但必须验证容量与生命周期。</li>
+<li><strong>用解析模型做剪枝，用实测做裁决</strong>：解析 DSE 负责把组合空间缩小，最终选择要在真实硬件上验证 DMA 与同步开销。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>在 ACCO 中，对网络做时间展平后，为什么需要把某些层的时间 stride 换成 dilation？A. 为了减少参数量；B. 为了让后续层在展平图上按正确相位取到输入；C. 为了增大感受野；D. 为了降低量化误差。</li>
+<li>按 Fig. 5 的分析，全融合且输出 100% 不切 tile 时，DF 调度会退化为哪种执行？A. 逐层逐帧执行且不缓存中间结果；B. 权重复用最优的执行；C. 完全流水化的执行；D. 零 DRAM 访问的执行。</li>
+<li>下列哪项最能解释”切分成两个子栈后，活跃缓存不变但计算并行度与权重复用提高”？A. 子栈的输出更宽，可以选更大的 tile；B. 子栈之间不再需要权重；C. 子栈的中间结果不再需要缓存；D. 切分减少了层数。</li>
+</ol>
+<p><strong>公式与数值推导题</strong><br>4. 网络 Conv(s&#x3D;1) → POOL-2(s&#x3D;2) → Conv(s&#x3D;2) → Conv(s&#x3D;1)，$\mathcal{S}_0&#x3D;1$，用式 (1) 求每层变换后的 dilation 与交错帧数。<br>5. 在 §6.4 的例子中，若 GB 容量改为 96 B，哪些 tile 尺寸可行？此时 Best-LAT 是哪个方案？</p>
+<p><strong>算法手推题</strong><br>6. 对 §6.4 的网络，把 $t_y$ 改为在空间维 $X$ 上切分（$t_x&#x3D;1$，输出宽 2 → 2 个 tile，$t_y&#x3D;4$），推导每个 tile 需要的 $A$ 列数与输入列数，并判断 GB 峰值是否超过 128 B。<br>7. 在 §7.4 的搜索中，若目标改为 Best-ENE 且 GB 能耗 $e_{gb}$ 升到 50，重算 $t_y&#x3D;2$（缓存）与 LBL 的能耗并给出新的最优点。</p>
+<p><strong>工程设计题</strong><br>8. 设计一个端侧 NPU 编译器 pass，输入为直线卷积链与 Buffer 容量，输出为融合断点与每段 tile 高度；说明如何处理 Kernel &gt; Stride 的重叠行，以及如何与 Double Buffer 配合。<br>9. 给定一个带残差分支的 4 层块（Conv-ReLU-Conv + 跳跃 Add），说明为什么不能在第二层之后切分子栈，并给出一个可行的断点。</p>
+<p><strong>反例分析题</strong><br>10. 某网络前 3 层为 1×1 卷积（权重很小），之后是两层 7×7 卷积（权重很大）。判断 ACCO 的 DF 调度在此网络上是否仍有收益，并给出验证方案与预期现象。</p>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><ul>
+<li><strong>前置</strong>：Alwani et al., “Fused-Layer CNN Accelerators”, MICRO 2016【原文引用 8】——理解层融合的 halo 与缓存&#x2F;重算的来源，重点读第二节的融合数据流图。</li>
+<li><strong>前置</strong>：van den Oord et al., “WaveNet: A Generative Model for Raw Audio”, arXiv 2016【原文引用 7】——膨胀因果卷积的原始定义，重点读因果与 dilation 的组合方式。</li>
+<li><strong>直接相关</strong>：Mei et al., “DeFiNES: Enabling Fast Exploration of the Depth-First Scheduling Space for DNN Accelerators through Analytical Modeling”, HPCA 2023【原文引用 17；仓库 README 给出 arXiv:2212.05344】——ACCO 的代价模型与 DSE 框架都来自它，必须读其三轴设计空间与解析模型。</li>
+<li><strong>直接相关</strong>：Lea et al., “Temporal Convolutional Networks: A Unified Approach to Action Segmentation”, ECCV Workshops 2016【原文引用 9】——ACCO 在实时模式下的对照基线。</li>
+<li><strong>后续改进</strong>：Mei et al., “ZigZag: Enlarging Joint Architecture-Mapping Design Space Exploration for DNN Accelerators”, IEEE TCAD 2021【原文引用 26】与同组 Stream 框架【仓库 README 链接 github.com&#x2F;KULeuven-MICAS&#x2F;stream】——把调度探索扩展到多核与数据流。</li>
+<li><strong>阅读顺序</strong>：WaveNet → Fused-Layer → DeFiNES → ACCO → ZigZag&#x2F;Stream。</li>
+</ul>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ol>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2406.07161">arXiv:2406.07161</a>；DOI 10.1109&#x2F;ICCD58817.2023.00065。</li>
+<li>代码：<a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/ACCO">KULeuven-MICAS&#x2F;ACCO</a>（README 的三步运行说明；<code>environment.yml</code>）。</li>
+<li>DeFiNES：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2212.05344">arXiv:2212.05344</a>（仓库 README 给出）。</li>
+<li>Alwani, Chen, Gopalakrishnan, et al. Fused-Layer CNN Accelerators. MICRO 2016.</li>
+<li>van den Oord et al. WaveNet. arXiv 2016.</li>
+<li>Lea, Flynn, Vidal, Reiter, Hager. Temporal Convolutional Networks. ECCV Workshops 2016.</li>
+<li>Stream 框架：<a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/stream">github.com&#x2F;KULeuven-MICAS&#x2F;stream</a>（ACCO README 提及）。</li>
+</ol>
+<!-- 事实核对记录
+- 作者、机构、会议、DOI、arXiv 版本：arXiv HTML 页眉/版权栏，已核对。
+- 式 (1)(2)、Table I、表 IV、Fig. 5 网络配置、Fig. 7/8/10/11 的正文数字：arXiv HTML 正文，已核对。
+- 表 II、表 III 具体数值：HTML 未渲染，未核对。
+- 8.4× 的推导（2.4×3.5）：论文未明说，标为【推导】。
+- GB 容量 2 MiB 与 1 MiB 的不一致：原文存在，已标注。
+- 代码路径与函数名：GitHub main 分支文件树 + 部分文件片段，已核对存在性；未逐行阅读全部源码。
+- 本文 §6 手算的所有数值：自造，已用文中 Python 片段复算。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/CNN/" class="print-no-link">#CNN</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-04-acco-depth-first-scheduling-st-cnn/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-05-fadiff-fusion-aware-differentiable-scheduling/" title="AI Infra 论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-03-graph-explanation-operator-fusion/" title="AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion">
+                        <span class="hidden-mobile">AI Infra 论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

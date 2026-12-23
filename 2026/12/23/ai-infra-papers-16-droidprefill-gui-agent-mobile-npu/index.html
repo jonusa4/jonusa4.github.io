@@ -1,0 +1,1681 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Building Fully On-Device GUI Agents with Mobile NPUs（Zhe Dong、Guanyu Cai、Jiliang Wang &#x2F; 清华大学，Yuchen Jiang &#x2F; 北京理工大学，arXiv 2026-11）· arXiv:2611.20772 · 代码：论文未给出公开代码链接 · 本文约 13000 字，阅读约 50">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-16-droidprefill-gui-agent-mobile-npu/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Building Fully On-Device GUI Agents with Mobile NPUs（Zhe Dong、Guanyu Cai、Jiliang Wang &#x2F; 清华大学，Yuchen Jiang &#x2F; 北京理工大学，arXiv 2026-11）· arXiv:2611.20772 · 代码：论文未给出公开代码链接 · 本文约 13000 字，阅读约 50">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T08:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:13:46.818Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="Prefill">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="推理">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 16:30" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          34k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          281 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Building Fully On-Device GUI Agents with Mobile NPUs（Zhe Dong、Guanyu Cai、Jiliang Wang &#x2F; 清华大学，Yuchen Jiang &#x2F; 北京理工大学，arXiv 2026-11）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.20772">arXiv:2611.20772</a> · 代码：论文未给出公开代码链接 · 本文约 13000 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（正文 §1–§7、图 1–7、表 1–2；该版本无附录）。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>Building Fully On-Device GUI Agents with Mobile NPUs</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Zhe Dong、Guanyu Cai、Jiliang Wang（清华大学）；Yuchen Jiang（北京理工大学）【原文，作者栏】</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv:2611.20772v1 [cs.AR]，2026-11-16；HTML 版未标注会议或期刊</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.20772">arXiv:2611.20772</a>；论文未给出代码仓库</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>端侧 LLM 推理、手机 GUI Agent、移动 NPU 系统设计</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>完全端侧的 Android GUI Agent 推理流水线；小米 17 手机（Snapdragon 8 Elite Gen 5），两条运行时：GenieX QAIRT（W4A16，QNN HTP 后端）与 GenieX llama.cpp（Q4_0 GGUF，配置到 Hexagon NPU）【原文，§4.1.1】</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：Transformer 的 prefill&#x2F;decode 两阶段、KV cache、约束解码、Android 无障碍树（accessibility tree）的基本概念</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>高。需要同款或同代高通手机与 GenieX 运行时、Qwen3-4B-Instruct-2507 的 W4A16&#x2F;Q4_0 模型、AndroidWorld 基准；论文未公开代码，候选编译与账本规则需自行实现</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：GUI Agent 推理天然是”长输入、短输出”的负载，而手机 NPU 的 prefill 吞吐是 decode 吞吐的 80 倍以上，因此 DroidPrefill 把”选下一个动作”改写成在 prefill 结束位置对一组单 token 候选标签做 argmax，并用置信度门控（SPAD）把常见决策直接派发、把困难决策交给短小的结构化续写（SDR）。</p>
+<p><strong>原来有什么问题？</strong> 传统 GUI Agent（如 AndroidWorld 的 T3A&#x2F;M3A）让模型自由生成思维链和动作，每个交互步要解码几百个 token，而手机 NPU 上 decode 只有每秒十几到二十个 token；同时请求长度在 5K–20K token 之间剧烈波动，与 NPU 部署所需的静态编译上下文档位（context profile）冲突【原文，§2.2–§2.3】。<strong>作者发现了什么？</strong> 第一，QAIRT&#x2F;W4A16 在 128-token 工作点上 prefill 1,473 tok&#x2F;s、decode 17.9 tok&#x2F;s，比值 $\rho\approx82.3$；第二，原始 T3A 请求平均 11.4K（动作）&#x2F;20.7K（摘要）token，只有 1.8%&#x2F;25.8%&#x2F;59.3% 能装进 4K&#x2F;8K&#x2F;16K 档位【原文，§2.2–§2.3、图 2、图 3】。<strong>提出了什么？</strong> 语义候选编译（把 UI 状态变成有接地的有限候选集，每个候选一个 token 标签）、高效上下文管理（候选接地的 UI 压缩、有界状态账本、静态前缀优先的缓存友好组装）、以 prefill 为中心的推理（在 prefill 边界读标签 logits，SPAD 快路径 + SDR 回退 + Select-then-Fill）【原文，§3】。<strong>效果如何？</strong> 在 AndroidWorld 上，与自回归 T3A+ 相比，llama.cpp&#x2F;Q4_0 路径下单步推理延迟 34.8 s → 5.2 s（降低 85.0%），Easy 任务成功率 13.1% → 37.7%（提升 24.6 个百分点）【原文，表 1、§4.2】。<strong>有哪些限制？</strong> 增益集中在 Easy 任务，Medium+Hard 成功率最高只有 7.3%；SPAD 依赖手工标定的阈值和合格操作集合；只在高通 NPU 上评估；真机验证只是代表性任务而非基准规模【原文，§4.2、§5】。</p>
+<p><strong>全文阅读地图</strong>：§2 Motivation 先用实测建立两个失配（prefill–decode 失配、静态–动态失配）并推出两条设计原则；§3 Design 依次给出候选编译、上下文管理和以 prefill 为中心的推理；§4 Implementation and Evaluation 在 AndroidWorld 上做端到端对比、逐项消融、SPAD 策略分析和真机验证；§5 列出局限；§6 Related Work 把本文放在”移动 GUI Agent”与”端侧 LLM 推理”两条脉络的交汇处。读这篇论文的关键是抓住一条因果链：<strong>标签是单 token → 选动作等价于 prefill 边界的一次受限 argmax → 解码 token 数从 318.6 降到 26.7 → 延迟下降</strong>。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进脉络"><a href="#3-1-技术演进脉络" class="headerlink" title="3.1 技术演进脉络"></a>3.1 技术演进脉络</h3><p><strong>第一代：云端大模型驱动的 GUI Agent。</strong> AppAgent、AutoGLM、Mobile-Agent 等把屏幕截图或 UI 结构连同任务说明发给云端多模态大模型，模型自由输出思维链和动作【原文，§6.1 引用 Liu et al. 2024、Zhang et al. 2025、Qin et al. 2025】。当时这样做的原因很简单：只有足够大的模型才能可靠地理解任意 App 界面，而手机本地算力无法承载。其流程是”观察 → 拼 prompt → 云端生成 → 执行 → 用模型总结历史”，复杂度随任务步数 $T$ 线性增长，且每步都包含一次完整的 prefill 和一段长解码。</p>
+<p><strong>第二代：压缩输入与简化动作空间。</strong> 为了降低延迟和成本，AndroidWorld 的 T3A&#x2F;M3A 把无障碍树序列化为文本并使用简化动作空间；AndroidLab 提出 XML 压缩器；V-Droid 把动作空间离散化，用生成式验证器打分选动作【原文，§4.1.4、§6.1】。这些工作解决了”输入太长、动作格式太自由”的问题，但模型仍然以自回归方式逐 token 生成，decode 仍占主导。</p>
+<p><strong>第三代：把 LLM 推理搬上手机 NPU。</strong> LLM.NPU、ShadowNPU 研究 NPU 中心的异构调度与系统–算法协同设计；PowerInfer-2、LLM in a flash 解决手机上的内存压力；Cai 等人的测量工作系统刻画了移动 LLM 运行时的效率瓶颈；MobileQuant 研究移动友好的量化【原文，§6.2】。这些工作让 4B 级模型在手机 NPU 上跑起来，但它们优化的是”给定的请求”，没有改变 Agent 负载本身的形态。</p>
+<p><strong>本文的位置。</strong> DroidPrefill 不改模型、不做压缩算法创新，而是<strong>重塑负载</strong>：让 Agent 的每一步决策尽量落在 NPU 擅长的 prefill 阶段，把动态变化的上下文压进一个小的静态档位。它是第一个（作者称”据我们所知”）在商用手机 NPU上系统研究移动 GUI Agent 推理的工作【原文，§1 贡献列表】。</p>
+<p><strong>为什么是现在？</strong>【推演】三个条件在 2025–2026 年同时成熟：其一，4B 级指令模型（如 Qwen3-4B-Instruct-2507）开始在简化的 GUI 决策上具备可用的指令跟随能力，使”训练自由”的 Agent 架构成为可能；其二，手机厂商的运行时（如高通 GenieX 的 QAIRT 与 llama.cpp 路径）开始通过静态编译档位支持 LLM，让”档位”成为一个必须在部署时决定的参数；其三，移动 LLM 运行时的测量工作（Cai et al. 2026）把 prefill&#x2F;decode 的不对称量化出来，为”以 prefill 为中心”提供了数据依据。三者缺一，本文的方案要么没有模型可用，要么没有硬件约束可利用，要么没有动机。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>Prefill 与 Decode。</strong> 定义：prefill 阶段一次性处理整个 prompt 并生成 KV cache，所有 token 同时可用，高度并行；decode 阶段每次生成一个 token，每个 token 依赖前一个。直观理解：prefill 像批量处理一堆订单，decode 像一条每次只做一个的流水线。最小例子：在 QAIRT&#x2F;W4A16 上处理 128 个输入 token 需要 $128&#x2F;1473\approx0.087$ s，而生成 128 个 token 需要 $128&#x2F;17.9\approx7.15$ s，相差 82 倍【推导，数值来自 §2.2】。</p>
+<p><strong>上下文档位（Context Profile）。</strong> 定义：部署时固定最大上下文容量 $C_{\max}$ 的编译配置；实际请求长度 $C_{\mathrm{req},t}$ 可以变化但不得超过 $C_{\max}$【原文，§2.3、式 4】。直观理解：像提前划定座位数的剧场，座位太多浪费，太少就有人进不来。最小例子：4K 档位下，98.2% 的原始 T3A 请求装不下【推导，$100%-1.8%$，数值来自 §2.3】。</p>
+<p><strong>KV cache 与前缀复用。</strong> 定义：prefill 把每层每个 token 的 Key&#x2F;Value 缓存下来，decode 时直接复用；若两次请求的前缀逐字节相同，前缀的 KV 可以复用而不必重新计算。它与本文的关系：DroidPrefill 把任务不变的静态内容放在 prompt 最前面，并保持字节级一致，就是为了利用这一点【原文，§3.3 “Cache-friendly assembly”、式 8】。</p>
+<p><strong>闭集动作空间与接地（Grounding）。</strong> 定义：把”下一步能做什么”限定为当前界面上可执行操作的有限集合，每个操作绑定到具体的无障碍节点编号。V-Droid、T3A 都用了类似思想【原文，§3.2】。本文把它变成了 prefill 推理的接口：候选既是上下文的一部分，也是输出标签的来源。</p>
+<p><strong>Prefill 边界的 logits。</strong> 定义：prefill 结束后，最后一个位置上的输出经过 LM head 得到词表上的 logits，它就是”如果现在开始 decode，第一个 token 的打分”。它与本文的关系：本文不执行 decode，直接在词表 logits 中取出候选标签对应位置的分数做 argmax【原文，式 9–10】。</p>
+<p><strong>自投机派发（Self-Speculative Dispatch）。</strong> 本文的 SPAD 与经典的投机解码（草稿模型 + 验证模型 + 拒绝采样）不同：它把 prefill 边界的”第一眼”判断当作草稿，用置信度门控决定是否直接执行；接受后后台继续生成只用于一致性检查和遥测，<strong>不会撤销已执行的动作</strong>【原文，§3.4】。LayerSkip 的自投机解码、CALM 的置信自适应计算是相关但不相同的思路【原文，§6.2 引用】。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>云端 GUI Agent（AppAgent、AutoGLM 等）</td>
+<td>大模型自由生成 CoT + 动作</td>
+<td>模型能力强，格式灵活</td>
+<td>网络延迟、隐私、依赖连接</td>
+<td>全部计算留在手机</td>
+</tr>
+<tr>
+<td>T3A+（AndroidWorld T3A + AndroidLab XML 压缩）</td>
+<td>文本 UI + 自回归生成动作</td>
+<td>可端侧部署，输入已压缩</td>
+<td>仍解码 318.6 token&#x2F;步；请求均值 11.4K–20.7K token，装不进小档位</td>
+<td>候选标签单 token；预算内组装到 1,830 token</td>
+</tr>
+<tr>
+<td>M3A+</td>
+<td>截图 + 结构化 UI 多模态输入</td>
+<td>信息更丰富</td>
+<td>视觉编码开销大，端侧分辨率受限</td>
+<td>本文也做了混合版本，但发现视觉输入不稳定地提升成功率</td>
+</tr>
+<tr>
+<td>V-Droid-offline</td>
+<td>离散动作空间 + 验证器打分</td>
+<td>候选式选择，解码少</td>
+<td>原版依赖云端做记忆更新与动作补全；离线版需 8B 验证器 + 4B 辅助模型</td>
+<td>用同一 4B 模型，账本确定性更新，无需额外摘要调用</td>
+</tr>
+<tr>
+<td>纯截图模型（GUI-Owl 等）</td>
+<td>直接从图像预测动作</td>
+<td>不依赖无障碍树</td>
+<td>端侧只能用 512×512 输入，接地精度受损</td>
+<td>以无障碍树为主，视觉留作可选</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-形式化问题"><a href="#4-1-形式化问题" class="headerlink" title="4.1 形式化问题"></a>4.1 形式化问题</h3><p><strong>输入</strong>：用户任务 $q$、当前 UI 观察 $s_t$（无障碍层级、元素状态、可操作元素元数据，可选截图）、交互状态 $h_t$ 或有界账本 $L_t$。<strong>输出</strong>：下一个可执行动作 $a_t&#x3D;\pi_\theta(q,s_t,h_t)$【原文，式 1】。<strong>目标</strong>：最小化每步推理关键路径延迟（从模型侧开始处理到动作可执行为止）【原文，§4.1.3】。<strong>硬约束</strong>：请求长度不超过编译档位 $C_{\mathrm{req},t}\le C_{\max}$【原文，式 4】；所有计算在手机本地完成，无远程模型【原文，§3.1】。<strong>评价指标</strong>：任务成功率、每步输入&#x2F;输出 token、每步推理延迟【原文，§4.1.3】。</p>
+<p><strong>假设</strong>：（i）当前 UI 支持的操作可以由无障碍树枚举；（ii）对合格操作类型，prefill 边界的标签 logits 足够可靠；（iii）运行在 greedy 解码语义下（argmax 即模型的首 token 输出）。这些假设在 §11 逐一检验。</p>
+<h3 id="4-2-根因与表象"><a href="#4-2-根因与表象" class="headerlink" title="4.2 根因与表象"></a>4.2 根因与表象</h3><p><strong>表象</strong>：T3A+ 在 QAIRT&#x2F;W4A16 下每步 24.2 s，其中解码 318.6 个 token【原文，表 1】。</p>
+<p><strong>根因一：相位加权成本被 decode 主导。</strong> 按恒定吞吐近似（§6 详述），318.6 个 decode token 折合 $318.6\times82.3\approx26{,}217$ 个 prefill 等效 token，而输入本身只有 4,023 个。也就是说，T3A+ 每步约 87% 的模型时间花在 decode 上【推导】。</p>
+<p><strong>根因二：请求长度分布与静态档位错配。</strong> 原始 T3A 动作请求均值 11.4K token、摘要请求均值 20.7K token，而 NPU 编译档位只有 4K&#x2F;8K&#x2F;16K；更大的档位又反过来降低 prefill 与 decode 吞吐【原文，§2.3、图 3、图 4】。</p>
+<h3 id="4-3-最小反例：为什么”减少总-token-数”是错误目标"><a href="#4-3-最小反例：为什么”减少总-token-数”是错误目标" class="headerlink" title="4.3 最小反例：为什么”减少总 token 数”是错误目标"></a>4.3 最小反例：为什么”减少总 token 数”是错误目标</h3><p>【推演】设某方案 A 每步输入 4,023 token、输出 318.6 token（即 T3A+），总 token 4,341.6；方案 B 每步输入 8,000 token、输出 30 token，总 token 8,030，是 A 的 1.85 倍。按 §2.2 的 QAIRT 吞吐计算：</p>
+<p>$$T_A&#x3D;\frac{4023}{1473}+\frac{318.6}{17.9}\approx2.73+17.80&#x3D;20.53\ \mathrm{s},\qquad T_B&#x3D;\frac{8000}{1473}+\frac{30}{17.9}\approx5.43+1.68&#x3D;7.11\ \mathrm{s}.$$</p>
+<p>B 的总 token 更多，却快 2.9 倍。结论：在 $\rho$ 很大的硬件上，目标函数必须是<strong>相位加权成本</strong> $C_{\mathrm{req}}+\rho\cdot N_{\mathrm{decode}}$，而不是 $C_{\mathrm{req}}+N_{\mathrm{decode}}$【推导，原文 §2.2 的表述是 “minimizing total token count alone is not the right objective”】。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：DroidPrefill 的两个失配都不是"模型太慢"，而是"负载形态与硬件执行特性不匹配"——一个体现在 token 所属的相位（decode 太多），一个体现在 token 数量的方差（动态请求撞上静态档位）。</div>
+
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：语义候选编译（Semantic-Candidate-Compilation）"><a href="#5-1-创新一：语义候选编译（Semantic-Candidate-Compilation）" class="headerlink" title="5.1 创新一：语义候选编译（Semantic Candidate Compilation）"></a>5.1 创新一：语义候选编译（Semantic Candidate Compilation）</h3><p><strong>观察到什么？</strong> GUI 每一步最终只需要从很小的动作空间里选一个动作【原文，§1】。<strong>为什么可利用？</strong> 如果动作能被枚举并绑定到具体节点，模型就不必生成坐标或节点编号，只需在有限集合里做选择；而”选择”恰好是 prefill 边界 logits 能免费提供的信号。<strong>改变了哪一步？</strong> 把传统流水线中”模型生成操作类型 + 目标 + 参数”这一步，替换为”系统编译候选 → 模型选标签”。候选 $c_i&#x3D;(k_i,g_i,d_i,\sigma_i)$ 分别是操作类型、内部接地、面向模型的语义描述和可选值槽【原文，式 5–6】。<strong>收益来源</strong>：减少解码计算（去掉接地与参数生成），同时消除接地失败这一类错误。<strong>代价</strong>：候选生成依赖无障碍树的完整性；候选集合可能漏掉必要动作，所以还要加入 OpenApp、Back、Home、Wait、方向 Swipe、Complete、Speak 等全局或终止操作【原文，§3.2】。<strong>去掉会怎样？</strong> 退化为 V-Droid 式的离散动作空间但没有单 token 标签，无法在 prefill 边界读出决策。</p>
+<p><strong>关键设计：每个候选一个 token。</strong> 候选经过滤后从”经分词器验证的词表”中获得紧凑标签（A、B、C、D……），”每个标签在部署的分词器下由一个 token 表示，并映射到当前交互步唯一的执行器载荷”【原文，§3.2】。候选描述保留会改变动作效果的状态信息，例如写成 “Tap [Wi-Fi switch; currently on; tapping turns it off]” 而不是 “Tap [Wi-Fi]”【原文，§3.2】。</p>
+<h3 id="5-2-创新二：高效上下文管理（Efficient-Context-Management）"><a href="#5-2-创新二：高效上下文管理（Efficient-Context-Management）" class="headerlink" title="5.2 创新二：高效上下文管理（Efficient Context Management）"></a>5.2 创新二：高效上下文管理（Efficient Context Management）</h3><p><strong>观察到什么？</strong> 直接序列化无障碍层级包含大量与决策无关的信息（空容器、重复子节点、绝对坐标、框架元数据），而 T3A 风格的 Agent 每步还要额外调用一次模型做历史摘要【原文，§3.3、§3.3.1、§3.3.2】。<strong>改变了哪一步？</strong> 从”先拼完整 prompt 再截断”改为”先在任务说明、UI 证据、任务状态、候选描述和结构化输出之间分配预算，再序列化”【原文，§3.3、式 7】。具体包括：（i）候选接地的 UI 压缩（CGUC）：只保留区分候选所需的证据，被动标签挂到最近的可操作祖先上；（ii）有界状态账本（BSL）：从转移 $(s_{t-1},a_{t-1},s_t)$ 确定性更新，记录当前 Activity、最近操作、观察到的 UI 变化、已达子目标、重复无效动作，在固定条目预算内合并或删除；（iii）缓存友好组装：静态内容（系统指令、动作协议、输出契约、任务说明、固定示例）字节级不变地放在前面，动态内容（前台 Activity、压缩 UI、账本、候选、选择查询）放在后面【原文，式 8】。<strong>收益来源</strong>：减少 prefill token（4,023 → 1,830，降 54.5%）、去掉每步一次摘要调用、为前缀 KV 复用创造条件。<strong>代价</strong>：压缩与账本规则可能丢失信息；账本在超长任务中仍可能丢失状态【原文，§5】。</p>
+<h3 id="5-3-创新三：以-Prefill-为中心的推理（Prefill-Centric-Inference）"><a href="#5-3-创新三：以-Prefill-为中心的推理（Prefill-Centric-Inference）" class="headerlink" title="5.3 创新三：以 Prefill 为中心的推理（Prefill-Centric Inference）"></a>5.3 创新三：以 Prefill 为中心的推理（Prefill-Centric Inference）</h3><p><strong>观察到什么？</strong> 候选语义已经在 prefill 中被处理，那么”选哪个”可以直接从边界 logits 读出。<strong>改变了哪一步？</strong> 把”解码出动作”变成”读 logits + 门控”：（i）在请求末尾放置候选表并以 “Decision:” 结束，prefill 后读取每个合法标签的 logit $z_{t,i}&#x3D;f_\theta(x_t)[\ell_i]$，取 $\hat c_t&#x3D;\arg\max_i z_{t,i}$，此时不提交任何 token【原文，式 9–10】；（ii）SPAD：当置信度裕度 $m_t\ge\tau$ 且操作类型合格时直接执行【原文，式 11、式 13–14】；（iii）SDR：不合格时屏蔽首位置的候选标签，从同一 KV cache 续写 “Pending&#x3D;…; Evidence&#x3D;…; Action&#x3D;&lt;标签&gt;” 的紧凑格式【原文，§3.4】；（iv）Select-then-Fill：只有 Type、Speak 这类带值槽的操作才额外生成文本，且填充阶段不能改变已选的操作和目标【原文，式 12】。<strong>收益来源</strong>：解码 token 从 318.6 降到 26.7（降 91.6%）【原文，§4.2】；SPAD 让 24.7% 的决策在 0.9 s 内就绪，而走 SDR 的决策需要 5.8 s【原文，§4.4】。<strong>代价</strong>：阈值与合格集合需要手工标定；接受后后台仍继续生成，节省的是延迟而不是算力或能耗【原文，§3.4】。</p>
+<p><strong>哪些是真正的新思想？</strong> 【推演】本文的”新”主要在于三件事的组合方式：闭集候选（已有，V-Droid&#x2F;T3A）+ 单 token 标签（工程技巧）+ 在 prefill 边界读取并用置信度门控派发（新组合）。它本质上等价于”把一个生成任务改写成带约束解码的分类任务，并复用分类头的首步输出”。工程贡献在于把这一思路在商用手机的两种运行时上完整跑通并做了消融。</p>
+<h3 id="5-4-新旧方案对照与数据流"><a href="#5-4-新旧方案对照与数据流" class="headerlink" title="5.4 新旧方案对照与数据流"></a>5.4 新旧方案对照与数据流</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>传统 T3A+</th>
+<th>DroidPrefill</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>动作空间</td>
+<td>开放生成（操作 + 目标 + 参数）</td>
+<td>闭集候选，单 token 标签</td>
+</tr>
+<tr>
+<td>模型输出</td>
+<td>CoT + 动作 JSON，均值 318.6 token&#x2F;步</td>
+<td>边界 logits；仅困难决策续写，均值 26.7 token&#x2F;步</td>
+</tr>
+<tr>
+<td>历史管理</td>
+<td>每步额外一次模型摘要调用</td>
+<td>确定性账本，无模型调用</td>
+</tr>
+<tr>
+<td>UI 表示</td>
+<td>AndroidLab XML 压缩</td>
+<td>候选接地的 UI 压缩</td>
+</tr>
+<tr>
+<td>输入长度</td>
+<td>4,023 token&#x2F;步</td>
+<td>1,830 token&#x2F;步</td>
+</tr>
+<tr>
+<td>延迟（QAIRT&#x2F;W4A16）</td>
+<td>24.2 s&#x2F;步</td>
+<td>4.6 s&#x2F;步</td>
+</tr>
+</tbody></table>
+<p>【推导，据 §3.1 与图 5 整理】两代流水线的数据流对照：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs text">T3A+（每个交互步）                          DroidPrefill（每个交互步）<br>───────────────────────                     ─────────────────────────────────────────────<br>任务 q + 压缩 XML + 历史                    任务 q + 无障碍树 + 账本 L_t<br>       │                                            │ ① 候选编译  C_t = F(q, L_t, G(s_t))<br>       ▼                                            ▼<br>一次 Prefill（4,023 token）                   ② 预算内组装 x_t = [静态前缀 ; 动态后缀]<br>       │                                       候选表置于末尾，以 &quot;Decision:&quot; 结束<br>       ▼                                            │<br>自由解码 CoT + 动作（318.6 token）              ③ 一次 Prefill → 读标签 logits z_&#123;t,i&#125;<br>       │                                            │<br>       ▼                                       m_t ≥ 0.6 且操作合格？<br>执行动作                                       ┌────┴─────┐<br>       │                                      是│          │否<br>       ▼                                        ▼          ▼<br>模型摘要历史（再一次调用）                  ④a SPAD 派发   ④b 屏蔽标签 → SDR 续写<br>                                                │          │<br>                                                └────┬─────┘<br>                                                     ▼<br>                                  ⑤ 候选带值槽 σ≠∅ → Select-then-Fill 生成 v_t<br>                                                     ▼<br>                                  ⑥ 校验候选仍有效 → 执行 → 确定性更新 L_&#123;t+1&#125;<br></code></pre></td></tr></table></figure>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值范围</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$T$</td>
+<td>一个任务的交互步数</td>
+<td>步</td>
+<td>正整数</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$C_{\mathrm{req},t}$</td>
+<td>第 $t$ 步请求的 token 数</td>
+<td>token</td>
+<td>$\le C_{\max}$</td>
+<td>是（由组装策略决定）</td>
+</tr>
+<tr>
+<td>$C_{\max}$</td>
+<td>编译档位容量</td>
+<td>token</td>
+<td>4K&#x2F;8K&#x2F;16K</td>
+<td>部署时固定</td>
+</tr>
+<tr>
+<td>$N_{\mathrm{decode},t}$</td>
+<td>第 $t$ 步关键路径上的解码 token 数</td>
+<td>token</td>
+<td>$\ge0$</td>
+<td>是（由 SPAD 门控决定）</td>
+</tr>
+<tr>
+<td>$P_{\mathrm{prefill}},P_{\mathrm{decode}}$</td>
+<td>prefill&#x2F;decode 吞吐</td>
+<td>token&#x2F;s</td>
+<td>正实数</td>
+<td>否（硬件&#x2F;运行时给定）</td>
+</tr>
+<tr>
+<td>$\rho$</td>
+<td>相位比 $P_{\mathrm{prefill}}&#x2F;P_{\mathrm{decode}}$</td>
+<td>无量纲</td>
+<td>实测 82.3 或 45.8</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$z_{t,i}$</td>
+<td>候选 $i$ 的标签 logit</td>
+<td>无量纲</td>
+<td>实数</td>
+<td>否（模型输出）</td>
+</tr>
+<tr>
+<td>$m_t$</td>
+<td>前两名 logit 裕度</td>
+<td>无量纲</td>
+<td>$\ge0$</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$\tau$</td>
+<td>SPAD 裕度阈值</td>
+<td>无量纲</td>
+<td>0.6</td>
+<td>是（策略超参）</td>
+</tr>
+<tr>
+<td>$R_{\mathrm{dec}},R_{\mathrm{tpl}}$</td>
+<td>续写预留、模板与运行时开销预留</td>
+<td>token</td>
+<td>正整数</td>
+<td>是（部署配置）</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-式-2-与式-3：延迟模型与相位比"><a href="#6-2-式-2-与式-3：延迟模型与相位比" class="headerlink" title="6.2 式 2 与式 3：延迟模型与相位比"></a>6.2 式 2 与式 3：延迟模型与相位比</h3><p><strong>要解决什么问题？</strong> 把”decode 很贵”这一直觉变成可比较的量。<strong>出发点</strong>：一个任务的模型时间等于各步 prefill 时间加解码时间之和【原文，式 2】：</p>
+<p>$$T_{\mathrm{model}}\approx\sum_{t&#x3D;1}^{T}\left(T_{\mathrm{prefill},t}+N_{\mathrm{decode},t}\cdot t_{\mathrm{decode}}\right).$$</p>
+<p><strong>变换依据</strong>：恒定吞吐近似，即 $T_{\mathrm{prefill},t}\approx C_{\mathrm{req},t}&#x2F;P_{\mathrm{prefill}}$，$t_{\mathrm{decode}}\approx1&#x2F;P_{\mathrm{decode}}$。代入并除以 $1&#x2F;P_{\mathrm{prefill}}$：</p>
+<p>$$T_{\mathrm{model}}\approx\frac{1}{P_{\mathrm{prefill}}}\sum_{t&#x3D;1}^{T}\left(C_{\mathrm{req},t}+\rho,N_{\mathrm{decode},t}\right),\qquad \rho&#x3D;\frac{P_{\mathrm{prefill}}}{P_{\mathrm{decode}}}$$</p>
+<p>【推导】。<strong>每一项的含义</strong>：括号内是”prefill 等效 token 数”，$\rho N_{\mathrm{decode}}$ 表示 $N$ 个 decode token 相当于 $\rho N$ 个输入 token 的延迟。<strong>成立条件</strong>：吞吐不随上下文长度显著变化；忽略 prefill 与 decode 之间的切换开销；decode 逐 token 串行。<strong>边界</strong>：原文的 $\rho$ 是在 128-token 工作点测得，而 §2.3 与图 4 表明更大的 KV 占用会降低吞吐，所以对 2K–5K 的请求，这个模型给出的是<strong>乐观下界</strong>。</p>
+<p><strong>手算（一）：传统自回归与 prefill 中心两条路径的单步延迟。</strong> 使用表 1 中 A11y-only、QAIRT&#x2F;W4A16 的数据【原文，表 1】与 §2.2 的吞吐：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>T3A+</th>
+<th>DroidPrefill-A11y</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>输入 $C_{\mathrm{req}}$</td>
+<td>4,023.0</td>
+<td>1,830.4</td>
+</tr>
+<tr>
+<td>输出 $N_{\mathrm{decode}}$</td>
+<td>318.6</td>
+<td>26.7</td>
+</tr>
+<tr>
+<td>$T_{\mathrm{prefill}}&#x3D;C&#x2F;1473$</td>
+<td>$2.731$ s</td>
+<td>$1.243$ s</td>
+</tr>
+<tr>
+<td>$T_{\mathrm{decode}}&#x3D;N&#x2F;17.9$</td>
+<td>$17.799$ s</td>
+<td>$1.492$ s</td>
+</tr>
+<tr>
+<td>模型估计合计</td>
+<td>$20.53$ s</td>
+<td>$2.73$ s</td>
+</tr>
+<tr>
+<td>实测（表 1）</td>
+<td>$24.2$ s</td>
+<td>$4.6$ s</td>
+</tr>
+<tr>
+<td>未解释部分</td>
+<td>$3.67$ s（15.2%）</td>
+<td>$1.87$ s（40.5%）</td>
+</tr>
+<tr>
+<td>decode 占模型估计的比例</td>
+<td>$86.7%$</td>
+<td>$54.5%$</td>
+</tr>
+</tbody></table>
+<p>【推导】逐项计算：$4023.0&#x2F;1473&#x3D;2.731$；$318.6&#x2F;17.9&#x3D;17.799$；$1830.4&#x2F;1473&#x3D;1.243$；$26.7&#x2F;17.9&#x3D;1.492$。模型估计的加速比为 $20.53&#x2F;2.73&#x3D;7.5\times$，实测加速比为 $24.2&#x2F;4.6&#x3D;5.3\times$（原文报 5.2×）。</p>
+<p>对 llama.cpp&#x2F;Q4_0 路径同样计算：T3A+ 为 $4917.4&#x2F;897.7&#x3D;5.478$ s 加 $249.4&#x2F;19.6&#x3D;12.724$ s，合计 $18.20$ s，实测 $34.8$ s；DroidPrefill 为 $1833.4&#x2F;897.7&#x3D;2.042$ s 加 $33.0&#x2F;19.6&#x3D;1.684$ s，合计 $3.73$ s，实测 $5.2$ s【推导】。</p>
+<p><strong>解读</strong>：（i）传统路径的 decode 占比接近 87%，这是”以 prefill 为中心”能奏效的根本原因；（ii）即使 DroidPrefill 把解码压到 26.7 个 token，decode 仍占模型估计的一半以上，说明在 $\rho\approx80$ 的硬件上，decode 的边际成本极高；（iii）实测与估计的差距在 T3A+ 的 llama.cpp 路径上最大（18.2 s 对 34.8 s），与原文”KV 占用接近容量时吞吐下降”的观察一致【原文，§2.3】。</p>
+<h3 id="6-3-式-4-与式-7：静态档位下的预算约束"><a href="#6-3-式-4-与式-7：静态档位下的预算约束" class="headerlink" title="6.3 式 4 与式 7：静态档位下的预算约束"></a>6.3 式 4 与式 7：静态档位下的预算约束</h3><p><strong>要解决什么问题？</strong> 保证动态请求总能装进静态编译的档位。<strong>公式</strong>【原文，式 7】：</p>
+<p>$$T_\theta(x_t)+R_{\mathrm{dec}}+R_{\mathrm{tpl}}\le C_{\max}.$$</p>
+<p><strong>每一项含义</strong>：$T_\theta(\cdot)$ 是部署分词器的 token 计数；$R_{\mathrm{dec}}$ 为结构化续写预留；$R_{\mathrm{tpl}}$ 为聊天模板与运行时开销预留；带参数的动作若被选中，使用单独的、同样有界的填充请求。<strong>成立条件</strong>：分词器与运行时一致；动态部分的各个子项（Activity、压缩 UI、账本、候选、查询）有各自的上界，压缩器能在总量超预算时继续裁剪。论文未给出 $R_{\mathrm{dec}}$、$R_{\mathrm{tpl}}$ 的具体数值，也未说明超预算时的裁剪顺序【原文未明确说明】。</p>
+<p><strong>手算（二）</strong>【推演，数值自造】：取 $C_{\max}&#x3D;4096$，$R_{\mathrm{dec}}&#x3D;64$，$R_{\mathrm{tpl}}&#x3D;32$，则 $x_t$ 可用 $4{,}000$ token。设静态前缀 $600$（系统指令 $200$ + 动作协议 $150$ + 输出契约 $80$ + 任务说明 $70$ + 固定示例 $100$），动态后缀 $1{,}200$（Activity $20$ + 压缩 UI $800$ + 账本 $180$ + 候选表 $180$ + 查询 $20$），合计 $1{,}800$，剩余 $2{,}200$。若某一步 UI 特别复杂，压缩 UI 涨到 $3{,}000$，总量 $3{,}600$ 仍在预算内；若涨到 $3{,}700$，总量 $4{,}300$ 超出 $300$，需要按预设优先级裁剪（例如先合并账本中重复的无效动作条目，再压缩非候选引用的被动标签）。</p>
+<h3 id="6-4-式-5、式-6：候选编译"><a href="#6-4-式-5、式-6：候选编译" class="headerlink" title="6.4 式 5、式 6：候选编译"></a>6.4 式 5、式 6：候选编译</h3><p>$$\mathcal{C}_t&#x3D;F!\left(q,L_t,G(s_t)\right),\qquad c_i&#x3D;(k_i,g_i,d_i,\sigma_i)$$</p>
+<p>【原文，式 5–6】。$G(s_t)$ 抽取当前 UI 支持的操作，$F$ 依据任务 $q$ 与账本 $L_t$ 做过滤。<strong>含义</strong>：这是一个确定性的、不调用模型的编译过程；前台 Activity 与账本状态用于抑制冗余或过期的操作（例如重新打开当前应用、重复执行没有引起 UI 变化的动作）【原文，§3.2】。</p>
+<h3 id="6-5-式-9-与式-10：为什么”候选标签-1-token”使选动作等价于-prefill-边界-argmax"><a href="#6-5-式-9-与式-10：为什么”候选标签-1-token”使选动作等价于-prefill-边界-argmax" class="headerlink" title="6.5 式 9 与式 10：为什么”候选标签 &#x3D; 1 token”使选动作等价于 prefill 边界 argmax"></a>6.5 式 9 与式 10：为什么”候选标签 &#x3D; 1 token”使选动作等价于 prefill 边界 argmax</h3><p><strong>要解决什么问题？</strong> 证明”不执行 decode 就能得到动作选择”在数学上是严格的，而不是近似。</p>
+<p><strong>推导</strong>【推导】。设请求 $x_t$ 以 “Decision:” 结尾，prefill 后最后一个位置的隐藏状态为 $h_L$，LM head 给出词表 logits $z&#x3D;f_\theta(x_t)\in\mathbb{R}^{|V|}$，下一个 token 的分布为 $p(v\mid x_t)&#x3D;\mathrm{softmax}(z)<em>v$。若采用 greedy 解码，模型的第一个输出 token 是 $y_1&#x3D;\arg\max</em>{v\in V}z_v$。若进一步把解码约束在候选标签集合 ${\ell_i}$ 上（对非标签位置做 logits 屏蔽），则</p>
+<p>$$y_1&#x3D;\arg\max_{i:,c_i\in\mathcal{C}<em>t}z</em>{\ell_i}&#x3D;\arg\max_{c_i\in\mathcal{C}<em>t}z</em>{t,i}&#x3D;\hat c_t,$$</p>
+<p>这正是式 10。因此，<strong>在 prefill 边界取候选标签的 argmax，与”屏蔽所有非标签 token 后执行一步 greedy decode”的输出完全相同</strong>，但省掉了那一步 decode 的执行（在 QAIRT 上约 $1&#x2F;17.9&#x3D;56$ ms）以及后续所有 token。</p>
+<p><strong>成立条件与边界</strong>：（i）标签必须是单 token，否则第一个 token 只能区分标签前缀，式 10 需要扩展为逐 token 的束搜索；（ii）必须是 greedy 语义，若用温度采样，argmax 不等于采样结果；（iii）prompt 必须让模型”知道”现在该输出标签，本文通过候选表置于末尾并以 “Decision:” 结束来实现；（iv）模型对标签的偏好要有意义，这依赖于描述 $d_i$ 的质量与模型的指令跟随能力——论文在推理格式上做了训练自由的设置，因此这一条只能靠实验保证。</p>
+<p><strong>推论</strong>：候选数量受单 token 标签数量限制【推演】。论文未说明候选上限，若以单个大写字母为标签，上限是字母表大小量级；对可操作元素很多的界面，过滤规则 $F$ 必须更激进，否则会漏掉正确动作。</p>
+<h3 id="6-6-式-11、13、14：SPAD-的裕度判定"><a href="#6-6-式-11、13、14：SPAD-的裕度判定" class="headerlink" title="6.6 式 11、13、14：SPAD 的裕度判定"></a>6.6 式 11、13、14：SPAD 的裕度判定</h3><p><strong>公式</strong>【原文，式 13–14】：$m_t&#x3D;z_{t,(1)}-z_{t,(2)}$，当 $\mathrm{Eligible}(\hat c_t,s_t,L_t)&#x3D;\mathrm{TRUE}$ 且 $m_t\ge\tau$ 时派发，评估中 $\tau&#x3D;0.6$。</p>
+<p><strong>每一项含义</strong>：$z_{t,(1)},z_{t,(2)}$ 是得分最高的两个候选。<strong>为什么用 logit 差而不是概率？</strong>【推导】logit 差直接对应两个候选的概率比：$p_{(1)}&#x2F;p_{(2)}&#x3D;\exp(m_t)$。$\tau&#x3D;0.6$ 意味着只要求第一名是第二名的 $e^{0.6}\approx1.82$ 倍。这是一个<strong>相对</strong>置信度，不要求第一名本身的概率很高。<strong>成立条件</strong>：logit 尺度在不同模型和量化格式下可比——这正是 §10 中 W4A16 与 Q4_0 成功率相差 14.7 个百分点所暴露的风险。</p>
+<p><strong>手算（三）</strong>【推演，logit 数值自造，候选取原文 §3.4 的示例】。候选：A. Tap [Internet; Networks available]；B. Press Back；C. Swipe down；D. Complete the task。</p>
+<ul>
+<li>情形甲：$z&#x3D;[3.1,,2.3,,0.4,,-1.0]$。$m&#x3D;3.1-2.3&#x3D;0.8\ge0.6$，第一名是 Tap（合格类型）。$\mathrm{softmax}$：$e^{3.1}&#x3D;22.20$，$e^{2.3}&#x3D;9.97$，$e^{0.4}&#x3D;1.49$，$e^{-1.0}&#x3D;0.37$，和为 $34.03$，概率 $[0.652,,0.293,,0.044,,0.011]$。第一名的概率只有 65%，但相对第二名已是 2.2 倍，SPAD 接受。</li>
+<li>情形乙：$z&#x3D;[2.4,,0.3,,2.1,,-0.5]$。$m&#x3D;2.4-2.1&#x3D;0.3&lt;0.6$，拒绝，进入 SDR。概率：$e^{2.4}&#x3D;11.02$，$e^{0.3}&#x3D;1.35$，$e^{2.1}&#x3D;8.17$，$e^{-0.5}&#x3D;0.61$，和为 $21.15$，概率 $[0.521,,0.064,,0.386,,0.029]$。</li>
+<li>情形丙：$z&#x3D;[-0.5,,0.2,,-1.0,,2.5]$。$m&#x3D;2.5-0.2&#x3D;2.3\ge0.6$，但第一名是 Complete，不属于合格类型（”没有 Complete、破坏性或返回答案的操作进入快路径”【原文，§4.4】），拒绝，进入 SDR。</li>
+</ul>
+<h3 id="6-7-式-12：Select-then-Fill"><a href="#6-7-式-12：Select-then-Fill" class="headerlink" title="6.7 式 12：Select-then-Fill"></a>6.7 式 12：Select-then-Fill</h3><p>$$a_t&#x3D;\begin{cases}\Phi(\hat c_t),&amp;\sigma(\hat c_t)&#x3D;\varnothing,\[2pt]\Phi(\hat c_t,v_t),&amp;\sigma(\hat c_t)\ne\varnothing,\end{cases}\qquad v_t&#x3D;f^{\mathrm{fill}}_\theta(q,s_t,L_t,\hat c_t)$$</p>
+<p>【原文，式 12】。$\Phi$ 把候选与可选值绑定成 Android 可执行动作。<strong>含义</strong>：值生成是一个独立的、有界的请求，使用同一模型但不能改变操作与目标。<strong>收益</strong>：Tap、Back、Home、Swipe、Wait、Complete 都不需要任何自由生成【原文，§3.4】。</p>
+<h3 id="6-8-加候选描述是否一定划算？"><a href="#6-8-加候选描述是否一定划算？" class="headerlink" title="6.8 加候选描述是否一定划算？"></a>6.8 加候选描述是否一定划算？</h3><p>【推演】候选表会让 prompt 增加 $\Delta C$ 个 token，但节省 $\Delta N$ 个 decode token。划算的条件是 $\Delta C&lt;\rho,\Delta N$。在 QAIRT 上，$\Delta C&#x3D;800$ 个 token 只要换来 $\Delta N\ge10$ 个 decode token 就回本（$10\times82.3&#x3D;823&gt;800$）。实测中 DroidPrefill 的输入比 T3A+ 少，说明候选描述的增量被 UI 压缩与账本吸收了【原文，表 1】。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：式 10 不是"近似 decode"，而是在"单 token 标签 + greedy + 屏蔽非标签 token"三个条件下，与第一步 decode 完全等价；SPAD 的 $\tau=0.6$ 只要求第一名的概率是第二名的 1.82 倍，是相对置信度而非绝对置信度。</div>
+
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程与模块拆解"><a href="#7-1-整体流程与模块拆解" class="headerlink" title="7.1 整体流程与模块拆解"></a>7.1 整体流程与模块拆解</h3><p>【原文，§3.1–§3.4；流程图见 §5.4】</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>输入</th>
+<th>输出</th>
+<th>关键操作</th>
+<th>依赖</th>
+<th>开销</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① 候选编译</td>
+<td>$q,L_t,s_t$</td>
+<td>$\mathcal{C}_t&#x3D;{c_i}$，单 token 标签</td>
+<td>枚举可见且启用的可点击&#x2F;长按&#x2F;可编辑&#x2F;可滚动元素，被动文本并入可操作祖先，去重，加入全局操作，按账本过滤</td>
+<td>无障碍树解析</td>
+<td>CPU 侧，论文未量化</td>
+</tr>
+<tr>
+<td>② 预算内组装</td>
+<td>$\mathcal{C}_t,q,L_t$，压缩后的 UI</td>
+<td>$x_t&#x3D;[x^{\mathrm{static}};x^{\mathrm{dynamic}}_t]$</td>
+<td>按式 7 分配预算，静态前缀字节级不变</td>
+<td>分词器</td>
+<td>CPU 侧</td>
+</tr>
+<tr>
+<td>③ Prefill + 读 logits</td>
+<td>$x_t$</td>
+<td>$z_{t,i}$，KV cache</td>
+<td>一次 prefill；取标签位置 logits；取前两名</td>
+<td>NPU</td>
+<td>$C_{\mathrm{req}}&#x2F;P_{\mathrm{prefill}}$</td>
+</tr>
+<tr>
+<td>④a SPAD 派发</td>
+<td>$\hat c_t$，$m_t\ge\tau$，合格</td>
+<td>动作可执行</td>
+<td>立即执行；后台续写用于记录</td>
+<td>执行器</td>
+<td>关键路径 $0$ 个 decode token</td>
+</tr>
+<tr>
+<td>④b SDR</td>
+<td>KV cache</td>
+<td>“Pending&#x3D;…;Evidence&#x3D;…;Action&#x3D;X”</td>
+<td>屏蔽首位置标签后续写；在 “Action&#x3D;” 后读标签</td>
+<td>NPU decode</td>
+<td>约 30 token</td>
+</tr>
+<tr>
+<td>⑤ 填充</td>
+<td>$\hat c_t,\sigma\ne\varnothing$</td>
+<td>文本值 $v_t$</td>
+<td>独立有界请求</td>
+<td>NPU</td>
+<td>与值长度成正比</td>
+</tr>
+<tr>
+<td>⑥ 校验与更新</td>
+<td>$a_t,s_{t+1}$</td>
+<td>$L_{t+1}$</td>
+<td>验证候选仍有效、值已具备；执行；确定性更新账本</td>
+<td>执行器</td>
+<td>CPU 侧</td>
+</tr>
+</tbody></table>
+<p><strong>伪代码</strong>【推导，据 §3 整理】：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><code class="hljs text">for each interaction step t:<br>    s_t  &lt;- observe_ui()                               # 无障碍树（可选截图）<br>    C_t  &lt;- compile_candidates(q, L_t, G(s_t))         # 式 5；每个 c_i 分配单 token 标签 l_i<br>    x_t  &lt;- assemble_budgeted(q, s_t, L_t, C_t, C_max) # 式 7、式 8；静态前缀在前<br>    assert len_tok(x_t) + R_dec + R_tpl &lt;= C_max<br>    kv, z_full &lt;- prefill_only(x_t)                    # 不提交任何 token<br>    for i in 1..|C_t|: z[i] &lt;- z_full[label_id(l_i)]   # 式 9<br>    (i1, i2) &lt;- top2(z); m &lt;- z[i1] - z[i2]            # 式 13<br>    if eligible(C_t[i1], s_t, L_t) and m &gt;= tau:       # 式 14<br>        choice &lt;- i1; dispatch_now(choice)             # 后台可继续解码做一致性记录<br>    else:<br>        mask_label_tokens_at_first_position()<br>        text &lt;- continue_decode(kv, stop_at=&quot;Action=&quot;) # SDR<br>        choice &lt;- argmax_i kv.logits_after(&quot;Action=&quot;)[label_id(l_i)]<br>    if slot(C_t[choice]) != EMPTY:<br>        v &lt;- fill(q, s_t, L_t, C_t[choice])            # 式 12，独立有界请求<br>    if not still_valid(C_t[choice]): goto recompile<br>    execute(bind(C_t[choice], v))                      # 式 12 的 Φ<br>    s_&#123;t+1&#125; &lt;- observe_ui(); L_&#123;t+1&#125; &lt;- update(L_t, s_t, a_t, s_&#123;t+1&#125;)<br></code></pre></td></tr></table></figure>
+
+<p><strong>为什么 SDR 要屏蔽首位置的候选标签？</strong>【推导】如果允许模型在续写的第一个位置就输出标签，那么 greedy 解码的第一步仍然会输出 $\hat c_t$（与 6.5 节同理），SDR 就退化成”再读一次同样的 logits”。屏蔽之后，模型必须先生成 “Pending&#x3D;” 等内容，这些 token 进入 KV cache 后改变了上下文，”Action&#x3D;” 之后读出的标签才有可能不同于第一眼判断。</p>
+<h3 id="7-2-最小非平凡例子：三步完整手推"><a href="#7-2-最小非平凡例子：三步完整手推" class="headerlink" title="7.2 最小非平凡例子：三步完整手推"></a>7.2 最小非平凡例子：三步完整手推</h3><p>【推演，以下 logit、token 数、界面内容均为自造，结构仿照原文图 6】任务 $q$：”把 7:30 的闹钟关掉”。阈值 $\tau&#x3D;0.6$，合格类型 &#x3D; {OpenApp, Wait, Type, Tap}。</p>
+<p><strong>第 1 步</strong>。$s_1$：时钟主界面，有”添加闹钟”按钮和一条”7:30 闹钟，已开启”。$L_1&#x3D;{$Activity: Clock；最近: [OpenApp Clock]；子目标: []$}$。</p>
+<ul>
+<li>① 候选：A. Tap [Add alarm]；B. Tap [7:30 alarm; currently enabled]；C. Press Back；D. Complete the task。</li>
+<li>② 组装：静态 $600$ + 动态 $1{,}200$ &#x3D; $1{,}800$ token $\le4{,}000$。</li>
+<li>③ Prefill（$1{,}800&#x2F;1473&#x3D;1.22$ s），读得 $z&#x3D;[-0.5,,3.4,,0.2,,-2.0]$。</li>
+<li>④ $m&#x3D;3.4-0.2&#x3D;3.2\ge0.6$，第一名 Tap 合格 → <strong>SPAD 派发</strong> $a_1&#x3D;$ Tap(节点 #17)。关键路径解码 0 token，用时约 $1.22$ s。</li>
+<li>⑥ 观察到闹钟详情页；$L_2&#x3D;{$最近: [OpenApp Clock, Tap 7:30 alarm]；UI 变化: 详情页；子目标: [打开闹钟详情 ✓]$}$。</li>
+</ul>
+<p><strong>第 2 步</strong>。$s_2$：详情页有”删除”、”保存”按钮和一个”已开启”的开关。</p>
+<ul>
+<li>① 候选：A. Tap [Delete]；B. Tap [Save]；C. Tap [7:30 alarm switch; currently on; tapping turns it off]；D. Press Back。</li>
+<li>③ $z&#x3D;[2.4,,0.3,,2.1,,-0.5]$，$m&#x3D;0.3&lt;0.6$ → <strong>拒绝</strong>。注意这里删掉闹钟与关闭闹钟在语义上都”完成任务”，是真正需要斟酌的决策。</li>
+<li>④b SDR：屏蔽标签，续写 “Pending&#x3D;Turn off the 7:30 alarm; Evidence&#x3D;switch currently on, tapping turns it off; Action&#x3D;”，共 31 个 token（$31&#x2F;17.9&#x3D;1.73$ s）。在 “Action&#x3D;” 后读得 $z’&#x3D;[0.9,,0.1,,3.0,,-1.2]$ → 选 C。决策从”删除”翻转为”关闭开关”。</li>
+<li>⑤ 开关无值槽，跳过填充。⑥ 执行，$L_3$ 记录”已关闭 7:30 闹钟”。</li>
+<li>本步关键路径 $1{,}820&#x2F;1473+31&#x2F;17.9&#x3D;1.24+1.73&#x3D;2.97$ s。</li>
+</ul>
+<p><strong>第 3 步</strong>。$s_3$：回到列表，”7:30 闹钟，已关闭”。</p>
+<ul>
+<li>① 候选：A. Tap [Add alarm]；B. Tap [7:30 alarm; currently disabled]；C. Press Back；D. Complete the task。</li>
+<li>③ $z&#x3D;[-1.0,,-0.5,,0.3,,2.5]$，$m&#x3D;2.3\ge0.6$，但第一名 Complete <strong>不合格</strong> → SDR：”Pending&#x3D;none; Evidence&#x3D;7:30 alarm disabled; Action&#x3D;D”（12 个 token，$0.67$ s）→ 执行 Complete。</li>
+<li>本步 $1{,}780&#x2F;1473+12&#x2F;17.9&#x3D;1.21+0.67&#x3D;1.88$ s。</li>
+</ul>
+<p><strong>第 4 步（填充分支，简述）</strong>。若任务改为”搜索牛奶”，某步候选含 “C. Type [Search box]”，$\sigma\ne\varnothing$。$z$ 使 C 以 $m&#x3D;1.1$ 居首且 Type 合格 → 派发”操作 + 目标”；⑤ 发起独立填充请求生成 $v&#x3D;$”milk”；⑥ 校验搜索框仍在后执行 Type(#42, “milk”)。</p>
+<p><strong>三步汇总</strong>【推演】：按恒定吞吐模型，三步平均 $(1.22+2.97+1.88)&#x2F;3&#x3D;2.02$ s，其中 1 步走快路径、2 步走 SDR（含 1 步因类型不合格被拒）。对照原文的总体统计：24.7% 走快路径、快路径 0.9 s、SDR 5.8 s，加权 $0.247\times0.9+0.753\times5.8&#x3D;4.59$ s，与表 2 的 4.4 s 接近【推导】。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p>论文没有公开代码，以下九维表中”论文说明”一列只包含原文明确写出的内容，”待确认&#x2F;建议”一列是本文的标注建议，不代表论文实现。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文说明</th>
+<th>待确认 &#x2F; 建议【推演】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>请求 &#x3D; 字节级不变的静态前缀 + 动态后缀（式 8）；候选表靠近末尾，以 “Decision:” 结束；模型侧为 QAIRT 预编译 W4A16 包与 Q4_0 GGUF</td>
+<td>权重&#x2F;KV 的物理布局由 GenieX 运行时决定，论文未说明；标签 token id 需在部署时用分词器验证</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>外层为交互步循环；内层 decode 仅在 SDR 与填充时发生</td>
+<td>SDR 的停止条件、最大 token 数论文未给出</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>编译档位 $C_{\max}$ 决定 KV cache 预留、静态张量形状与缓冲分配（§2.3）；视觉档位固定 512×512（§4.2）</td>
+<td>档位越大吞吐越低，但具体 KV 占用数字仅在图 4 中</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>基准评测中每步由主机把原始 UI 观察传给手机、回收动作（§4.1.1）；真机验证全部本地</td>
+<td>无障碍树序列化与传输开销论文未量化</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>静态前缀 KV 在运行时支持时可复用（§3.3）</td>
+<td>是否实际开启前缀复用、命中率多少，论文未报告</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>SPAD 接受后立即执行动作，同一续写可在后台进行（§3.4）；NPU 跑模型，CPU&#x2F;GPU 留给应用逻辑与渲染（§1）</td>
+<td>后台续写与下一步 prefill 之间是否存在 NPU 争用，论文未说明</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>prefill 高度并行，decode 串行（§2.2）；设计目标是把更多可并行工作暴露给 prefill</td>
+<td>—</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>QAIRT：预编译 W4A16 包，QNN HTP 后端；llama.cpp：Q4_0 GGUF 配置到 Hexagon NPU（§4.1.1）；上下文档位与视觉档位静态编译（§2.3、§4.2）</td>
+<td>需要”只 prefill、返回末位置 logits、保留 KV 句柄供续写”的运行时接口</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>模型从不生成接地 $g_i$，由执行器维护绑定（§3.2）；标签经分词器验证；执行前校验候选仍有效、值已具备（§3.4）</td>
+<td>候选漏选、界面在推理期间变化等情况的回退策略，论文未详细说明</td>
+</tr>
+</tbody></table>
+<p><strong>关于源码</strong>：论文未提供官方仓库，因此本节不给出任何文件路径或函数名。若要自行实现，建议的最小接口为：<code>prefill_only(tokens) -&gt; (kv_handle, last_logits)</code>、<code>read_label_logits(last_logits, label_ids)</code>、<code>continue_decode(kv_handle, first_pos_mask, stop_cond)</code>、<code>fill(q, s, L, c)</code>。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这套设计对运行时的要求其实很少——"prefill 后拿末位置 logits"和"在同一 KV 上带屏蔽续写"两个接口；难点主要在候选编译与预算裁剪的规则工程，而不是模型侧。</div>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-计算与访存的量级"><a href="#9-1-计算与访存的量级" class="headerlink" title="9.1 计算与访存的量级"></a>9.1 计算与访存的量级</h3><p>【推演，以下均为按 4B 参数量做的量级估算，论文未给出】记模型非嵌入参数约 $N\approx4\times10^9$。</p>
+<p><strong>Decode 是访存受限的</strong>：每个 decode token 要读一遍全部权重。W4A16 下权重约 $4\times10^9\times0.5,\mathrm{B}\approx2.0$ GB，Q4_0（每 32 个权重 18 字节）约 $2.25$ GB。按实测吞吐反推有效带宽：QAIRT $2.0\times17.9\approx36$ GB&#x2F;s，llama.cpp $2.25\times19.6\approx44$ GB&#x2F;s。这与手机 LPDDR 的带宽同一量级，说明 decode 已经接近访存墙，继续提速的空间有限。</p>
+<p><strong>Prefill 是计算受限的</strong>：每个权重被 $C_{\mathrm{req}}$ 个 token 复用，算术强度约为 $C_{\mathrm{req}}$ MAC&#x2F;字节。$1473$ tok&#x2F;s 对应约 $2\times4\times10^9\times1473\approx1.2\times10^{13}$ FLOP&#x2F;s，即十几 TFLOPS 的有效算力。</p>
+<p>** Roofline 视角下的 $\rho$**：$\rho$ 的上限由”算力&#x2F;带宽比”与”每权重字节数”共同决定。对同一块芯片，prefill 把算力吃满，decode 把带宽吃满，两者的吞吐比自然很大；这正是 §2.2 中”NPU 的优势主要集中在 prefill 阶段”【原文】的物理原因。</p>
+<h3 id="9-2-理想模型与实测的差距"><a href="#9-2-理想模型与实测的差距" class="headerlink" title="9.2 理想模型与实测的差距"></a>9.2 理想模型与实测的差距</h3><p>理想模型 $T\approx C&#x2F;P_{\mathrm{prefill}}+N&#x2F;P_{\mathrm{decode}}$ 与实测的差距（§6.2 手算）在 15%–48% 之间，来源包括：（i）吞吐是在 128-token 工作点测得，长上下文下 attention 开销与 KV 带宽压力增加；（ii）prefill 与 decode 之间的图切换、采样与运行时开销；（iii）T3A+ 的摘要调用可能使用不同的请求长度。按指南的 $T_{\mathrm{compute}}$&#x2F;$T_{\mathrm{memory}}$ 框架，这里的 prefill 更接近 $T_{\mathrm{compute}}$、decode 更接近 $T_{\mathrm{memory}}$，二者在时间上串行，所以总时间近似为二者之和而非最大值。</p>
+<h3 id="9-3-收益因果链"><a href="#9-3-收益因果链" class="headerlink" title="9.3 收益因果链"></a>9.3 收益因果链</h3><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>直接效果</th>
+<th>对延迟的贡献（QAIRT&#x2F;W4A16）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>候选接地压缩 + 账本</td>
+<td>输入 4,023 → 1,830 token</td>
+<td>prefill 时间 $2.73\to1.24$ s，省 $1.49$ s【推导】</td>
+</tr>
+<tr>
+<td>单 token 标签 + 边界读出 + SDR 有界格式</td>
+<td>解码 318.6 → 26.7 token</td>
+<td>decode 时间 $17.80\to1.49$ s，省 $16.31$ s【推导】</td>
+</tr>
+<tr>
+<td>SPAD</td>
+<td>24.7% 的决策跳过 SDR</td>
+<td>消融中 5.6 → 4.4 s&#x2F;步，降 21.2%【原文，表 2、§4.4】</td>
+</tr>
+</tbody></table>
+<p><strong>端到端收益与局部收益的区别</strong>：SPAD 对被派发决策的局部收益是 84.9%（5.8 → 0.9 s），但对整体平均只有 21.2%，因为覆盖率只有 24.7%【原文，§4.4】。</p>
+<p><strong>SPAD 的期望延迟模型</strong>【推导】：设覆盖率为 $\phi$，快路径决策的就绪时间为 $T_{\mathrm{fast}}$，续写决策的时间为 $T_{\mathrm{SDR}}$，则每步平均关键路径为 $\mathbb{E}[T]&#x3D;\phi,T_{\mathrm{fast}}+(1-\phi),T_{\mathrm{SDR}}$。代入原文数据 $\phi&#x3D;0.247$、$T_{\mathrm{fast}}&#x3D;0.9$ s、$T_{\mathrm{SDR}}&#x3D;5.8$ s，得 $0.222+4.367&#x3D;4.59$ s，与表 2 的 4.4 s 相符（差异来自平均值与加权值的不完全对应）。若要把平均延迟压到 3 s 以下，在 $T_{\mathrm{SDR}}$ 不变的前提下需要 $\phi\ge(5.8-3.0)&#x2F;(5.8-0.9)&#x3D;57%$，远高于当前的 24.7%——这说明 SPAD 的下一步瓶颈是<strong>覆盖率</strong>（合格类型与阈值的扩展），而不是快路径本身的速度。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Prefill–decode 吞吐（图 2）</td>
+<td>小米 17 &#x2F; Snapdragon 8 Elite Gen 5；Qwen3-4B-Instruct-2507；128-token 工作点</td>
+<td>手机 CPU&#x2F;GPU 后端</td>
+<td>QAIRT&#x2F;W4A16：1,473 vs 17.9 tok&#x2F;s（82.3×）；llama.cpp&#x2F;Q4_0：897.7 vs 19.6 tok&#x2F;s（45.8×）</td>
+<td>NPU 的优势集中在 prefill</td>
+<td>仅在 128 token 处测量；图形中的 CPU&#x2F;GPU 数值未在正文给出</td>
+</tr>
+<tr>
+<td>请求长度研究（图 3）</td>
+<td>AndroidWorld 轨迹重建，361 个决策状态 + 244 次摘要调用；Qwen 分词器</td>
+<td>原始 T3A、M3A 请求</td>
+<td>T3A 动作&#x2F;摘要均值 11.4K&#x2F;20.7K token，4K&#x2F;8K&#x2F;16K 覆盖率 1.8%&#x2F;25.8%&#x2F;59.3%；M3A 5.7K&#x2F;7.6K，覆盖率 8.8%&#x2F;79.5%&#x2F;100.0%</td>
+<td>常规请求长且方差大，小档位装不下</td>
+<td>DroidPrefill 自身请求的分布未在正文给出数字</td>
+</tr>
+<tr>
+<td>档位扩展（图 4）</td>
+<td>QAIRT 4K&#x2F;8K&#x2F;16K 档位；llama.cpp 运行时上限</td>
+<td>同一请求长度、不同 $C_{\max}$</td>
+<td>更大档位在 $C_{\mathrm{req}}$ 不变时 prefill&#x2F;decode 吞吐更低</td>
+<td>大档位不是免费的</td>
+<td>具体吞吐数值仅在图中</td>
+</tr>
+<tr>
+<td>端到端 AndroidWorld（表 1）</td>
+<td>11 组配置：A11y-only &#x2F; 截图 &#x2F; A11y+截图</td>
+<td>T3A+、M3A+、V-Droid-offline、纯截图模型</td>
+<td>A11y-only、llama.cpp&#x2F;Q4_0：T3A+ 13.1&#x2F;5.5（Easy&#x2F;Med+Hard）、34.8 s → DroidPrefill 37.7&#x2F;7.3、5.2 s；QAIRT&#x2F;W4A16：10.7&#x2F;0.0、24.2 s → 23.0&#x2F;3.6、4.6 s</td>
+<td>延迟最多降 85.0%，Easy 成功率最多升 24.6 pp</td>
+<td>Medium+Hard 成功率 ≤7.3%；增益集中在 Easy</td>
+</tr>
+<tr>
+<td>消融（表 2）</td>
+<td>AndroidWorld Easy split；逐项移除</td>
+<td>完整 DroidPrefill：37.7%、1,800.4&#x2F;22.2 token、4.4 s</td>
+<td>w&#x2F;o SPAD：37.7%、5.6 s；w&#x2F;o SDR（改自由 CoT）：21.3%、213.7 token、24.1 s；w&#x2F;o CGUC：31.1%、2,659.7 token、6.4 s；w&#x2F;o BSL：21.3%、5.1 s</td>
+<td>SDR 格式对延迟影响最大；BSL 对成功率影响最大；SPAD 不改变成功率</td>
+<td>表 2 未注明运行时与量化；与表 1 的 DroidPrefill 行数值不一致</td>
+</tr>
+<tr>
+<td>SPAD 分析（图 7）</td>
+<td>$\tau&#x3D;0.6$；合格类型 OpenApp&#x2F;Wait&#x2F;Type&#x2F;Tap</td>
+<td>轨迹保持回放</td>
+<td>一致率：OpenApp 100.0%、Wait 97.2%、Type 93.3%、Tap 84.7%；覆盖率 24.7%；被覆盖决策 95.5% 与 SDR 一致；快路径 0.9 s vs 5.8 s</td>
+<td>快路径能缩短关键路径且不改变成功轨迹</td>
+<td>回放而非真实重跑；不一致只出现在本已失败的轨迹中</td>
+</tr>
+<tr>
+<td>真机验证（§4.5）</td>
+<td>小米 17，RealMobile 代表性任务，全流程本地</td>
+<td>无</td>
+<td>平均端到端单步延迟 5.0 s（含交互开销）</td>
+<td>端侧全流程可行</td>
+<td>非基准规模，不报告成功率</td>
+</tr>
+</tbody></table>
+<h3 id="10-1-头条数字的核对"><a href="#10-1-头条数字的核对" class="headerlink" title="10.1 头条数字的核对"></a>10.1 头条数字的核对</h3><ul>
+<li><strong>85.0%</strong>：$(34.8-5.2)&#x2F;34.8&#x3D;85.06%$，对应 llama.cpp&#x2F;Q4_0 下 T3A+ 与 DroidPrefill-A11y 的对比【推导，核对通过】。QAIRT&#x2F;W4A16 下 $(24.2-4.6)&#x2F;24.2&#x3D;80.99%$，原文写 80.8%，差异应来自未舍入的原始值。</li>
+<li><strong>24.6%</strong>：Easy 成功率 $37.7-13.1&#x3D;24.6$ 个百分点，同样来自 llama.cpp&#x2F;Q4_0【推导，核对通过】。原文表述为 “24.6% improvement”，严格说是百分点。QAIRT&#x2F;W4A16 下为 $23.0-10.7&#x3D;12.3$ 个百分点。</li>
+<li><strong>84.9% 与 21.2%</strong>：$(5.8-0.9)&#x2F;5.8&#x3D;84.5%$，$(5.6-4.4)&#x2F;5.6&#x3D;21.4%$，与原文略有出入，均属舍入范围。</li>
+</ul>
+<h3 id="10-2-公平性与口径"><a href="#10-2-公平性与口径" class="headerlink" title="10.2 公平性与口径"></a>10.2 公平性与口径</h3><p><strong>公平之处</strong>：T3A+ 与 DroidPrefill 在每个运行时下使用同一个 Qwen3-4B-Instruct-2507 检查点，且都未经任务微调【原文，§4.1.2、§4.2】；T3A+ 还被加上了 AndroidLab XML 压缩器，是被加强而非被削弱的基线【原文，§4.1.4】。效率指标把摘要、工作记忆更新、值填充等辅助调用全部计入【原文，§4.1.3】。</p>
+<p><strong>需要注意的口径</strong>：（i）延迟只计模型关键路径，SPAD 派发后在后台继续的计算不计入【原文，§4.1.3】，所以”延迟降低”不等于”算力或能耗降低”；（ii）V-Droid-offline 使用 Llama-3.1-8B 做验证器、Qwen3-4B 做辅助，模型规模与本文不同，不是同模型对比【原文，表 1 脚注】；（iii）截图输入被固定在 512×512，视觉模型的接地能力受到分辨率限制【原文，§4.2】。</p>
+<h3 id="10-3-消融能否证明每项创新的贡献？"><a href="#10-3-消融能否证明每项创新的贡献？" class="headerlink" title="10.3 消融能否证明每项创新的贡献？"></a>10.3 消融能否证明每项创新的贡献？</h3><ul>
+<li>SPAD：关闭后成功率不变、延迟 4.4 → 5.6 s，证明其贡献纯粹在延迟【原文，表 2】。</li>
+<li>SDR：替换为自由 CoT 后输出从 22.2 涨到 213.7 token、成功率降到 21.3%。但这个替换同时改变了<strong>格式</strong>与<strong>长度</strong>，无法区分”结构化格式的价值”和”更短输出的价值”【推导】。</li>
+<li>CGUC：换成通用 XML 压缩后输入增加 859 token、成功率降到 31.1%，支持”按候选保留证据”的价值。</li>
+<li>BSL：换成普通动作历史后输入长度几乎不变（1,771 vs 1,800），成功率却降到 21.3%，说明账本的收益来自信息内容而非 token 数【原文，§4.3】。</li>
+</ul>
+<h3 id="10-4-需要读者自行核对的不一致"><a href="#10-4-需要读者自行核对的不一致" class="headerlink" title="10.4 需要读者自行核对的不一致"></a>10.4 需要读者自行核对的不一致</h3><ol>
+<li><strong>表 1 与表 2 的 DroidPrefill 数值不同</strong>：表 1 llama.cpp&#x2F;Q4_0 为 1,833.4 输入、33.0 输出、5.2 s；表 2 完整版为 1,800.4、22.2、4.4 s。表 2 的成功率 37.7% 与 llama.cpp&#x2F;Q4_0 一致，但未注明运行时；表 1 的 5.2 s 更接近表 2 的 “w&#x2F;o SPAD”（5.6 s、32.4 token）。【推演】表 1 可能使用了较窄的 SPAD 策略或未启用 SPAD，§4.4 所说的 “expanded policy” 暗示存在多个策略版本；论文未明确说明。</li>
+<li><strong>快路径 0.9 s 低于平均 prefill 时间</strong>：按 1,800 token 与 1,473 tok&#x2F;s 计算，仅 prefill 就需 1.22 s。【推演】可能是快路径步骤的 prompt 偏短（OpenApp、Wait 多出现在任务初期），或静态前缀 KV 被复用；论文未解释。</li>
+<li><strong>SPAD 节省的 token 数</strong>：关闭 SPAD 与开启 SPAD 的平均输出相差 $32.4-22.2&#x3D;10.2$ token&#x2F;步；按 24.7% 的覆盖率折算，每个被派发决策需节省约 41 个 token，高于 32.4 的平均值。可能是合格类型步骤的 SDR 本来就更长，或两组数字来自不同运行【推演】。</li>
+<li><strong>W4A16 与 Q4_0 相差 14.7 个百分点</strong>：同一 DroidPrefill-A11y 的 Easy 成功率在两种部署下为 23.0% 与 37.7%。原文明确表示”比较同时改变了推理运行时和量化格式，当前结果没有把激活量化隔离为唯一原因”，并将其视为系统级的运行时&#x2F;量化效应【原文，§4.2】。本文照录这一口径，不做归因。</li>
+</ol>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><p><strong>论文自述的局限</strong>【原文，§5】：依赖紧凑的量化模型与有界上下文，限制语义推理与长程规划；主要依赖无障碍树，对自绘界面可能不完整；SPAD 阈值与合格规则手工标定，账本在超长任务中可能丢信息；只评估了高通 NPU，真机验证只是代表性任务。</p>
+<p><strong>【推演】补充的失效场景与可验证反例</strong>：</p>
+<ol>
+<li><strong>“Tap” 类型的破坏性目标</strong>。合格性按操作类型判定，Tap 合格；但 “Tap [Delete]” 与 “Tap [Cancel]” 的语义后果天差地别。原文说”没有破坏性操作进入快路径”，但未说明”破坏性”是按类型还是按目标语义判定。<strong>验证方法</strong>：构造 50 个 top-2 候选为”破坏性 Tap &#x2F; 保守 Tap”且裕度 $\ge0.6$ 的界面状态，统计 SPAD 派发为破坏性动作的比例；若显著高于 SDR 路径，说明合格集合需要引入目标语义。</li>
+<li><strong>候选数量超过单 token 标签数</strong>。<strong>验证方法</strong>：统计 AndroidWorld 中每步可操作元素数量的分布，统计超过标签上限的步骤比例与被过滤掉的”正确动作”比例。</li>
+<li><strong>$\rho$ 较小的硬件</strong>。在手机 CPU&#x2F;GPU 上 prefill 吞吐低得多（图 2），$\rho$ 下降后，SDR 的节省变小。<strong>验证方法</strong>：在 $\rho\in{5,20,80}$ 的三种配置上重跑表 2，观察 SPAD 的延迟收益是否随 $\rho$ 线性缩放。</li>
+<li><strong>回放偏差</strong>。SPAD 的一致率来自”轨迹保持回放”，而真实派发会改变后续轨迹。<strong>验证方法</strong>：真实重跑并对比成功率与不一致率。</li>
+<li><strong>界面在推理期间变化</strong>。论文在执行前校验候选仍有效，但校验失败后的重试策略未说明。<strong>验证方法</strong>：在 prefill 期间注入界面刷新，统计重试次数与延迟。</li>
+<li><strong>后台续写的资源占用</strong>。后台 SDR 继续占用 NPU，可能与下一步 prefill 争用。<strong>验证方法</strong>：同时记录 NPU 占用率与端到端能耗。</li>
+</ol>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>是否适合迁移？</strong> 本文的场景（LLM、Agent）与读者的日常场景（小算力 NPU、CNN&#x2F;AIISP&#x2F;ViT、整网融合、行级 Tile、跨算子调度）相距较远，但它揭示的两条原则——“把工作从串行相位挪到并行相位”与”在静态 shape 预算下先分配再序列化”——是硬件无关的；”prefill 边界读 logits + 门控派发”则要求端侧 LLM 运行时提供两个很小的接口。下面逐项分析。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>候选标签单 token、边界 argmax</td>
+<td>端侧 LLM 做分类&#x2F;意图识别时仍逐 token 解码</td>
+<td>把生成改写为受限 argmax，复用 LM head 的一次输出</td>
+<td>小算力 NPU 的 decode 更慢，$\rho$ 只会更大</td>
+<td>运行时提供”只 prefill + 返回末位置 logits”；把”按索引取 logits + argmax”融进 LM head 图，避免整张词表 logits 写回 DDR</td>
+<td>边界读出与一步 greedy decode 的一致率（应为 100%）；LM head 输出字节；单步延迟</td>
+</tr>
+<tr>
+<td>式 7 的预算约束</td>
+<td>ViT&#x2F;CNN 输入尺寸可变 vs 静态编译图</td>
+<td>在序列化前按子项分配固定预算，超限时按优先级裁剪</td>
+<td>CNN 的”token”是像素&#x2F;行，裁剪对应 resize 或分桶</td>
+<td>分桶 + padding + mask；为每个子项设定上界</td>
+<td>桶占用率、padding 浪费比、各桶延迟</td>
+</tr>
+<tr>
+<td>静态前缀优先 + KV 复用</td>
+<td>多次请求共享不变前缀</td>
+<td>不变内容逐字节不变地放在前面</td>
+<td>片内 Buffer 容量有限，前缀 KV 可能需要留在 DDR</td>
+<td>前缀 KV 常驻或按需搬入；区分”可复用段”与”必须重算段”</td>
+<td>前缀命中率、节省的 prefill token、KV 搬运字节</td>
+</tr>
+<tr>
+<td>SPAD 快慢路径</td>
+<td>级联网络中的早退&#x2F;置信门控（如 AIISP 轻量级统计决定是否启用重模块）</td>
+<td>用相对置信度（top-2 裕度）门控，并保留结构化回退</td>
+<td>CNN 的置信度来自分类头，标定方式不同</td>
+<td>为每类操作标定阈值；破坏性操作排除在快路径外</td>
+<td>覆盖率–一致率曲线、端到端延迟、质量回退</td>
+</tr>
+<tr>
+<td>确定性账本替代模型摘要</td>
+<td>用规则&#x2F;直方图统计替代一个 NN 子模块</td>
+<td>能用确定性逻辑完成的就不调用模型</td>
+<td>—</td>
+<td>把状态更新实现为 CPU 侧的纯函数</td>
+<td>模型调用次数、成功率变化</td>
+</tr>
+<tr>
+<td>候选编译：模型只出分数、接地留在执行器</td>
+<td>检测&#x2F;识别网络的输出解码</td>
+<td>模型输出闭集分数，后处理与绑定在图外</td>
+<td>—</td>
+<td>图内只保留打分，NMS&#x2F;解码放到 CPU 或融合到末端</td>
+<td>图输出大小、后处理耗时</td>
+</tr>
+<tr>
+<td>prefill 图与 decode 图分离</td>
+<td>同一模型两种相位需要不同 Tile 策略</td>
+<td>按相位分别编译，以 KV 句柄交接</td>
+<td>小算力 NPU 的片内 Buffer 决定 Tile 上限</td>
+<td>prefill 图用大 Tile 吃算力，decode 图用权重驻留吃带宽</td>
+<td>两相各自的吞吐、切换开销</td>
+</tr>
+</tbody></table>
+<p><strong>融合与调度专项分析</strong>【推演】：本文的分支（SPAD&#x2F;SDR）是主机侧对标量的运行时判断，不在 NPU 图内；对编译器而言，它对应一个”图输出 → 主机比较 → 选择下一张图”的断点。断点前的 prefill 图有一个与行级 Tile 直接相关的优化：LM head 只需对<strong>最后一行</strong>隐藏状态计算（$1\times d$ 乘 $d\times|V|$），其余 $C-1$ 行的 LM head 计算可以整体裁掉。以 1,830 行、$d&#x3D;2560$、$|V|\approx1.5\times10^5$ 估算，全量 LM head 约 $7.1\times10^{13}$ MAC，是整个模型主体（约 $6.6\times10^{12}$ MAC）的十倍以上，所以”只算末行”不是锦上添花，而是必需【推演，量级估算】。进一步把”按候选索引取 logits”融合进 LM head 的末行 kernel，可以把输出从约 600 KB 的整行 logits 缩到几十个标量，省掉一次 DDR 写回与读回。</p>
+<p><strong>多分支与共享数据的生命周期</strong>【推演】：从编译器视角看，一步交互会经过最多三张图——prefill 图、SDR 的 decode 图、填充请求的图——并由主机侧在断点处做两次分支判断（是否派发、是否需要填充）。这带来一个与”分支共享数据的生命周期、引用计数”直接相关的问题：第 $t$ 步的 KV cache 同时被两类读者使用——SPAD 派发后在后台继续的续写（仅用于记录），以及可能的 SDR 续写；而第 $t+1$ 步的 prefill 在动作执行完毕后就会开始。若后台续写尚未结束，运行时要么让它与下一步 prefill 争用 NPU，要么为下一步分配第二块 KV 缓冲（双缓冲），这会把 KV 的峰值占用翻倍并挤占静态档位本就紧张的内存预算。本文没有报告这一取舍【原文未明确说明】；在端侧实现时，建议为 KV 句柄加引用计数，并把”后台续写”的优先级降到下一步 prefill 之下，必要时直接取消后台续写。</p>
+<p><strong>建模思路</strong>【推演】：若把 SPAD 决策形式化，固定参数为 $P_{\mathrm{prefill}}$、$P_{\mathrm{decode}}$、$\tau$、合格集合；决策变量为每步”派发或续写”；状态为 $(L_t,s_t,z_t)$；约束为 $T_\theta(x_t)+R_{\mathrm{dec}}+R_{\mathrm{tpl}}\le C_{\max}$ 与候选合法性；目标 A 为期望延迟最小，目标 B 为成功率不低于基线。本文用的是<strong>单步短视策略</strong>（阈值 + 类型过滤），没有考虑当前决策对未来轨迹的影响；由于派发会改变后续状态，严格求解需要把未来轨迹纳入状态，这在实际中不可行，所以原文选择用回放经验性地验证”不改变成功轨迹”【推导】。至于指南中针对融合调度的 frontier DP &#x2F; Pareto 建模，与本文核心机制没有直接对应，本节不强行套用。</p>
+<p><strong>端侧 Agent 框架借用”以 prefill 为中心”的工程条件</strong>【推演】：（1）任务能被归约为闭集决策，且接地信息可以由执行器持有；（2）运行时支持”只 prefill 并返回 logits”与”在同一 KV 上带屏蔽续写”；（3）prompt 能做到静态前缀字节级不变、动态后缀有上界，以适配静态编译档位；（4）硬件的 $\rho$ 足够大，否则把工作挪到 prefill 的收益有限；（5）阈值与合格集合要按”模型 × 量化格式”分别标定——本文 14.7 个百分点的差异说明量化会改变决策分布；（6）延迟与算力口径分开报告，后台续写的能耗要单独度量。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>在目标 NPU 板上测目标 LLM 在 128&#x2F;512&#x2F;1K&#x2F;2K&#x2F;4K prompt 下的 prefill&#x2F;decode 吞吐，得到 $\rho(C)$；记录现有”生成式”决策流水线的单步延迟</td>
+<td>厂商参考数据</td>
+<td>tok&#x2F;s、$\rho$、s&#x2F;步、DDR 带宽</td>
+<td>三次重复偏差 &lt;5%</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小机制：对 200 个决策状态，比较”prefill 边界受限 argmax”与”屏蔽后一步 greedy decode”的输出；比较 LM head 全量 vs 末行 vs 末行 + 索引融合三种实现的 logits 与耗时</td>
+<td>一步 decode</td>
+<td>一致率、logits 最大绝对误差、输出字节、延迟</td>
+<td>一致率 100%；融合后 logits 与参考逐元素相等</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多分支：接入 SPAD&#x2F;SDR 分支，扫 $\tau\in{0.2,0.4,0.6,0.8,1.0}$ 与三组合格集合，在 2 个模型 × 2 种量化格式上重复</td>
+<td>全部走 SDR</td>
+<td>覆盖率、一致率、s&#x2F;步、成功率代理指标</td>
+<td>得到覆盖率–一致率曲线；不同量化下阈值漂移可量化</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：在真实 Agent 闭环（或任一闭集决策 + 回退生成的业务）中端到端对比</td>
+<td>自由生成基线</td>
+<td>端到端延迟、成功率、NPU 占用、能耗（含后台续写）</td>
+<td>延迟下降达到业务阈值且成功率置信区间覆盖基线</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>E0 细节</strong>：输入 Shape 为 4 组 prompt 长度 × 固定 32 个 decode token；变量仅 prompt 长度；预期 $\rho$ 随长度略降。失败判据：decode 吞吐随 KV 占用下降超过 30%——下一步排查 KV 布局与带宽。</li>
+<li><strong>E1 细节</strong>：输入为 200 条以 “Decision:” 结尾的真实 prompt；预期完全一致。失败判据：任何不一致——排查分词器、标签 token id、采样温度设置。</li>
+<li><strong>E2 细节</strong>：预期覆盖率随 $\tau$ 下降而上升、一致率下降；若某种量化格式下曲线整体左移，说明需要按格式重标定。失败判据：最大覆盖率达到 50% 时一致率低于 90%——回到候选描述质量与标签设计。</li>
+<li><strong>E3 细节</strong>：采样不少于 3 个随机种子的完整任务集；预期端到端延迟下降与 E2 预测一致。失败判据：成功率显著下降——检查被派发的破坏性动作。</li>
+</ul>
+<p><strong>模块与接口</strong>【推演】：<code>PrefillOnly</code>、<code>ReadLabelLogits</code>、<code>SpadDecide(z, eligible, τ)</code>、<code>ContinueDecode(kv, first_pos_mask, stop)</code>、<code>FillRequest</code>、<code>BudgetPacker</code>。优先级：P0 为边界读出及其正确性等价测试、KV 续写接口；P1 为阈值标定工具；P2 为预算打包器与前缀 KV 复用。一天内可验证的假设是 E1 的等价性；需要长期投入的是运行时接口与图融合改造。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：在 decode 比 prefill 贵 80 倍的硬件上，让 Agent 的每一步决策尽量停留在 prefill 边界，只把真正困难的决策交给有界的解码。</p>
+<p><strong>核心问题</strong>：GUI Agent 的”长输入、短输出”负载与手机 NPU 的”prefill 快、decode 慢、上下文档位静态”之间的两个失配。</p>
+<p><strong>关键公式</strong>：相位加权成本 $C_{\mathrm{req}}+\rho N_{\mathrm{decode}}$（式 2–3）；预算约束 $T_\theta(x_t)+R_{\mathrm{dec}}+R_{\mathrm{tpl}}\le C_{\max}$（式 7）；边界选择 $\hat c_t&#x3D;\arg\max_i f_\theta(x_t)[\ell_i]$（式 9–10）；派发条件 $m_t\ge\tau\wedge\mathrm{Eligible}$（式 11、13–14）。</p>
+<p><strong>核心算法</strong>：候选编译 → 预算内组装 → 一次 prefill → 读标签 logits → SPAD 派发或 SDR 续写 → 按需填充 → 确定性更新账本。</p>
+<p><strong>收益机制</strong>：解码 token 318.6 → 26.7；输入 4,023 → 1,830；24.7% 的决策跳过续写。</p>
+<p><strong>局限性</strong>：增益集中在 Easy 任务；阈值与合格集合手工标定；量化格式间成功率差异未归因；只在高通平台评估；后台续写不省算力。</p>
+<p><strong>工程迁移价值</strong>：为端侧 LLM 运行时定义了两个小接口；为静态 shape 部署提供了”先分配再序列化”的范式；为 LM head 的末行计算与索引融合提供了明确动机。</p>
+<p><strong>下一步实验</strong>：E1 的等价性测试与 LM head 末行融合；E2 的阈值–量化交互。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>先量相位比，再设计负载</strong>。适用：硬件存在明显不对称相位（prefill&#x2F;decode、计算&#x2F;搬运、串行&#x2F;并行）。不适用：两相成本接近时，挪动工作量的收益有限。</li>
+<li><strong>把开放生成收敛为”闭集打分 + 外部接地”</strong>。适用：动作或输出空间可枚举、接地可由系统维护。不适用：需要创造性或开放文本输出的任务。</li>
+<li><strong>快路径必须配结构化回退，且回退要真正”多想”</strong>。适用：有可靠的置信度信号。本文通过屏蔽首位置标签保证 SDR 不是重复第一眼判断；若回退与快路径读取同一信号，门控就失去意义。</li>
+<li><strong>静态预算下先分配、再序列化，不变内容放前面</strong>。适用：静态编译、固定 shape 的端侧部署。不适用：运行时可动态扩容的后端。</li>
+<li><strong>延迟口径与算力口径分开报告</strong>。早派发缩短的是关键路径，不是总计算量；评估能耗与吞吐时必须把后台计算算回来。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>在 $\rho\approx82$ 的手机 NPU 上，以下哪种改造最能降低单步延迟？A. 把 prompt 缩短 500 token；B. 把输出解码减少 10 token；C. 把模型换成参数量减半的版本但解码长度不变；D. 把上下文档位从 4K 换成 16K。</li>
+<li>SPAD 与经典投机解码的根本区别是什么？A. SPAD 使用更小的草稿模型；B. SPAD 不在执行后撤销动作；C. SPAD 需要两个模型；D. SPAD 只适用于多模态模型。</li>
+<li>为什么 DroidPrefill 要把候选表放在请求末尾并以 “Decision:” 结束？A. 为了节省 token；B. 为了让模型在最后一个位置的 next-token 分布直接对应候选标签；C. 为了兼容 llama.cpp；D. 为了方便前缀缓存。</li>
+</ol>
+<p><strong>公式与数值推导题</strong><br>4. 某 NPU 上 $P_{\mathrm{prefill}}&#x3D;900$ tok&#x2F;s、$P_{\mathrm{decode}}&#x3D;18$ tok&#x2F;s。方案甲输入 6,000 token、输出 200 token；方案乙输入 9,000 token、输出 20 token。分别用恒定吞吐模型计算两者延迟，并求使乙更快的最大输入长度。<br>5. 四个候选的 logits 为 $[1.8,,1.1,,-0.2,,0.5]$，$\tau&#x3D;0.6$。计算裕度、各候选的 softmax 概率、第一名与第二名的概率比，并判断是否派发（假设第一名类型合格）。</p>
+<p><strong>算法执行题</strong><br>6. 某步候选 A. Type [Search]、B. Press Back、C. Tap [Filter]，logits $[2.0,,1.6,,0.3]$，Type 与 Tap 合格、Back 不合格。写出 SPAD 判定、后续步骤以及关键路径上的解码 token 数。<br>7. 承上题，若把 SDR 的”屏蔽首位置标签”去掉，在 greedy 解码下 SDR 的第一个输出 token 会是什么？这对 SDR 的意义有什么影响？</p>
+<p><strong>工程设计题</strong><br>8. 你要在一块小算力 NPU 上为 0.5B 模型实现”prefill 边界读标签 logits”。请设计运行时接口，并说明如何把”按索引取 logits + argmax”融合到 LM head 以减少 DDR 写回。<br>9. 某端侧 ViT 任务的输入分辨率随场景变化，而编译图只支持固定 shape。借鉴式 7 的思路设计一个”预算打包器”，说明分桶、padding 与裁剪优先级如何确定，以及用哪些指标验证。</p>
+<p><strong>反例分析题</strong><br>10. 一个界面有两个候选：”Tap [Delete all]” 与 “Tap [Cancel]”，logits 分别为 2.9 与 2.1。说明此时 SPAD 会如何决策、为什么可能有风险，并设计一个实验来量化这类风险。</p>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>前置论文</strong>：</p>
+<ul>
+<li>AndroidWorld: A Dynamic Benchmarking Environment for Autonomous Agents（Rawles et al., ICLR）——本文的基准与 T3A&#x2F;M3A 基线的来源，重点读 T3A 的动作空间与提示词结构。</li>
+<li>Fast on-device LLM inference with NPUs（Xu et al., ASPLOS）——理解 NPU 上 LLM 推理的异构执行与静态档位的来源。</li>
+<li>Is your NPU ready for LLMs? Dissecting the hidden efficiency bottlenecks in mobile LLM inference（Cai et al., arXiv:2607.05475）——本文多处引用的移动 LLM 运行时测量。</li>
+</ul>
+<p><strong>直接相关论文</strong>：</p>
+<ul>
+<li>V-Droid: Advancing Mobile GUI Agent through Generative Verifiers（Dai et al., MobiCom）——离散动作空间 + 验证器，对比本文的”边界 logits + 派发”。</li>
+<li>LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding（Elhoushi et al., ACL）——理解”自投机”一词的来源与差异。</li>
+<li>Agent-X: Full Pipeline Acceleration of On-Device AI Agents（Chung et al.）——前缀缓存感知的提示词重构，与本文”静态前缀优先”互补。</li>
+<li>AgentProg（Tian et al., MobiSys）——长程 GUI 任务的历史管理，与本文账本对比。</li>
+</ul>
+<p><strong>后续改进方向</strong>【推演】：候选感知与 SPAD 感知的后训练（校准第一眼置信度）、学习式风险感知派发、分层或检索式记忆、按目标语义而非仅按类型判定合格性。</p>
+<p><strong>阅读顺序</strong>：AndroidWorld → Cai et al. 测量 → 本文 → V-Droid → Agent-X。前两篇建立负载与硬件的两端，本文是连接二者的桥梁。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.20772">arXiv:2611.20772</a></li>
+<li>Rawles et al. AndroidWorld: A Dynamic Benchmarking Environment for Autonomous Agents. ICLR.</li>
+<li>Dai et al. V-Droid: Advancing Mobile GUI Agent through Generative Verifiers. MobiCom.</li>
+<li>Xu et al. Fast on-device LLM inference with NPUs. ASPLOS.</li>
+<li>Cai et al. Is your NPU ready for LLMs? Dissecting the hidden efficiency bottlenecks in mobile LLM inference. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2607.05475">arXiv:2607.05475</a></li>
+<li>Yin et al. ShadowNPU: System and Algorithm Co-design for NPU-centric On-device LLM Inference. MobiSys.</li>
+<li>Elhoushi et al. LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding. ACL.</li>
+<li>Schuster et al. Confident Adaptive Language Modeling. NeurIPS.</li>
+<li>Leviathan et al. Fast Inference from Transformers via Speculative Decoding. ICML.</li>
+<li>Tan et al. MobileQuant: Mobile-friendly Quantization for On-device Language Models. Findings of EMNLP.</li>
+<li>Chung et al. Agent-X: Full Pipeline Acceleration of On-Device AI Agents.</li>
+<li>Zhang et al. Does Chain-of-Thought Reasoning Help Mobile GUI Agents? An Empirical Study. Findings of ACL.</li>
+<li>Yang et al. Qwen3 Technical Report. <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2505.09388">arXiv:2505.09388</a></li>
+<li>Bai et al. Qwen3-VL Technical Report. arXiv:2511.21631.</li>
+</ul>
+<!-- 事实核对记录：覆盖 arXiv:2611.20772v1 HTML 全文（2026-12-23 抓取），无附录、无代码链接。核对项：85.0% = (34.8−5.2)/34.8；24.6 pp = 37.7−13.1；80.8%（原文）/ 81.0%（按表 1 计算）；84.9%（原文）/ 84.5%（计算）；21.2%（原文）/ 21.4%（计算）。表 1 与表 2 的 DroidPrefill 行数值不一致、表 2 运行时未注明、快路径 0.9 s 低于平均 prefill 时间、W4A16/Q4_0 的 14.7 pp 差异论文未归因——均已在正文标注。§6–§7 手算数值中标注【推演】者为自造。Qwen3-4B 参数量、词表大小、权重字节数为量级估算，论文未给出。 -->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+        <a href="/tags/Prefill/" class="print-no-link">#Prefill</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-16-droidprefill-gui-agent-mobile-npu/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-17-orion-apple-neural-engine/" title="AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-15-mobile-npu-kv-cache-reuse/" title="AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用">
+                        <span class="hidden-mobile">AI Infra 论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

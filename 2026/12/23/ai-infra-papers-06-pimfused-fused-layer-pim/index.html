@@ -1,0 +1,1654 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：PIMfused: Near-Bank DRAM-PIM with Fused-layer Dataflow for CNN Data Transfer Optimization（Simei Yang, Xinyu Shi, Lu Zhao, Yunyu Ling, Quanjun Wang, Francky Catthoor；arXiv 2025-11，预印本，HTML 与 PDF 版均">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-06-pimfused-fused-layer-pim/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：PIMfused: Near-Bank DRAM-PIM with Fused-layer Dataflow for CNN Data Transfer Optimization（Simei Yang, Xinyu Shi, Lu Zhao, Yunyu Ling, Quanjun Wang, Francky Catthoor；arXiv 2025-11，预印本，HTML 与 PDF 版均">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T03:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:38:07.769Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="CNN">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="PIM">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 11:30" pubdate>
+          2026年12月23日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          27k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          227 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：PIMfused: Near-Bank DRAM-PIM with Fused-layer Dataflow for CNN Data Transfer Optimization（Simei Yang, Xinyu Shi, Lu Zhao, Yunyu Ling, Quanjun Wang, Francky Catthoor；arXiv 2025-11，预印本，HTML 与 PDF 版均未标注作者单位与会议）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2511.07985">arXiv:2511.07985</a> · 代码：论文未给出链接（评测框架基于开源 Ramulator2 与 Accelergy 扩展）· 本文约 12000 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（HTML 版；论文无显式公式；图 5–7 的具体数据点未被 HTML 渲染，本文只核对正文给出的数字）。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>PIMfused: Near-Bank DRAM-PIM with Fused-layer Dataflow for CNN Data Transfer Optimization</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Simei Yang、Xinyu Shi、Lu Zhao、Yunyu Ling、Quanjun Wang、Francky Catthoor【原文 作者栏】；作者单位在 arXiv 版中未标注，本文未核对</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv 2511.07985v1 [cs.AR]，2025 年 11 月 11 日；版式为 IEEE 会议模板，但论文未写明会议</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2511.07985">arXiv:2511.07985</a>；无官方代码仓库；评测框架在 Ramulator2 与 Accelergy 上扩展【原文 §V-A1】</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>近存（near-bank &#x2F; near-memory）DRAM-PIM 架构；CNN 数据流；跨 bank 数据传输优化</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>16-bank GDDR6 通道上的 DRAM-PIM（基于 GDDR6-AiM），两类配置：16 个 1-bank PIMcore 或 4 个 4-bank PIMcore，加 1 个通道级 GBcore；基准 ResNet18【原文 §III-A、§V-A】</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：DRAM bank&#x2F;通道结构、PIM 基本概念、CNN 各层张量形状、fused-layer 数据流的 halo 与重算</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>需扩展 Ramulator2 加入自定义 PIM 命令、用 Accelergy 与 22 nm 后综合数据建模 PIMcore&#x2F;GBcore；论文未给出代码与命令 trace 生成器，完全复现成本较高【原文 §V-A1】</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：在近 bank 的 DRAM-PIM 上，逐层（layer-by-layer）数据流因为”下一层需要上一层所有输出通道、而通道被切分到不同 bank”而被迫做大量跨 bank 传输；PIMfused 改用 fused-layer 数据流——按空间维切 tile，让每个 PIMcore 在一个 tile 上算完所有通道并复用中间结果——从而在融合内核内部消除跨 bank 依赖，并在浅层用融合、深层退回逐层的混合策略下跑完整个 ResNet18。【原文 §I、§IV】</p>
+<p><strong>原来有什么问题？</strong> 近存 PIM 的 CNN 加速普遍采用逐层数据流，中间特征图要在层间重组并跨 bank 搬运，而 bank 之间不能直接交换数据，必须经主机或通道级全局缓冲（GBUF）中转，GBUF 又只能一次读一个 bank。【原文 §I、§II】</p>
+<p><strong>作者发现了什么？</strong> 跨 bank 传输的根源不是硬件而是数据流：若按空间维而非输出通道切分工作，每个 PIMcore 就能独立完成一个子内核，中间数据留在本地 bank 或本地缓冲（LBUF）里；代价是一些数据复制与冗余计算，但相比跨 bank 传输的节省是值得的。【原文 §I，Fig. 1】</p>
+<p><strong>提出了什么？</strong> PIMfused 架构（在 GDDR6-AiM 上增加残差加法、池化、每核 LBUF 与自定义命令）、混合数据流（浅层融合、深层逐层）与 PPA 剖析框架。【原文 §III、§IV、§V】</p>
+<p><strong>效果如何？</strong> 4-bank PIMcore 配置在 GBUF 32 KB、LBUF 256 B 下，相对 GDDR6-AiM-like 基线把存储周期降到 30.6%、能耗降到 83.4%、面积降到 76.5%；前 8 层融合成 4 个 tile 时，数据复制 +18.2%、冗余计算 +17.3%，性能提升 91.2%。【原文 摘要、§I、§V-D】</p>
+<p><strong>有哪些限制？</strong> 只评估了 ResNet18；性能指标是存储系统周期而非端到端延迟；面积收益主要来自 PIMcore 数量从 16 减到 4 而非数据流本身；深层仍需逐层执行；没有与 host 中转或专用传输核（McDRAMv2）方案做直接量化对比。【原文 §V；其余为本文 §10、§11 分析】</p>
+<p><strong>全文阅读地图</strong>：§I 动机（逐层数据流造成跨 bank 传输）→ §II 相关工作（UPMEM、FIM、McDRAMv2、AiM、PIMFlow 都是逐层）→ §III-A 架构（PIMcore + GBcore + LBUF + GBUF）→ §III-B 命令 → §IV 数据流（融合 vs 逐行的映射方式、边界重组）→ §V 实验（GBUF、LBUF、两者同时变化，三条 takeaway）。</p>
+<p><strong>阅读建议</strong>：先看 Fig. 1 的两张图，把”按通道切”与”按空间切”的差别弄清楚，再读 §IV 的两段定义（逐层与融合各一句话）；§V 的三组实验对应三个变量（GBUF、LBUF、两者），读的时候始终问自己”这一组实验改变了哪一个复用对象”。论文没有公式，本文 §6 的关系式是理解实验趋势的最短路径，建议先看 §6.4 的表再回到 Fig. 5–7。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进五问"><a href="#3-1-技术演进五问" class="headerlink" title="3.1 技术演进五问"></a>3.1 技术演进五问</h3><p><strong>1. 最原始的方案是什么？为什么当时采用它？</strong> 【原文 §II】最早的商用近存 PIM（UPMEM）在每个 DDR4 bank 旁放一个通用 RISC 核，跨 bank 传输交给主机处理器；三星 FIM 让一个 PIMcore 服务两个相邻 HBM bank，内含 SIMD ALU 与本地寄存器。它们最初面向 GEMV、GEMM 等规则 kernel，工作被平均分到各 PIMcore，自然采用”按输出通道切分”的逐层方式。</p>
+<p><strong>2. 传统方案的计算流程、数据流和复杂度是什么？</strong> 【原文 §I、Fig. 1(a)】逐层数据流：每层依次执行；每个 PIMcore 负责一部分输出通道 $c_{out}$，权重按 $c_{out}$ 段分布到各 bank，输入激活经 GBUF 广播给所有 PIMcore。由于卷积规则，第 $k{+}1$ 层的每个输出需要第 $k$ 层的全部输出通道，而这些通道分散在不同 bank，于是整个中间特征图必须被读出、重组、再分发。【推导】若中间特征图有 $H_k W_k C_k$ 个元素、$B$ 个 bank，则每层边界至少要搬运 $H_k W_k C_k$ 个元素穿过共享总线，并且 GBUF 一次只能服务一个 bank，串行化程度为 $B$。对 $L$ 层网络，总跨 bank 搬运量随 $\sum_k H_k W_k C_k$ 增长，与网络深度和浅层特征图大小成正比——这正是 CNN 浅层（特征图最大）在近存 PIM 上最吃亏、也是 PIMfused 在前 8 层收益最大的原因。</p>
+<p><strong>3. 规模扩大或硬件变化时出现什么瓶颈？</strong> 【原文 §I】CNN 层数深、通道多，层边界的重组次数随深度线性增长；近存 PIM 的片上缓冲很小（AiM 每通道 2 KB GBUF，FIM 只有有限寄存器文件），中间数据放不下，只能写回 bank 再读出，跨 bank 传输成为主要开销。</p>
+<p><strong>4. 之前的改进方案解决了什么、遗留了什么？</strong> 【原文 §II】McDRAMv2 用一个专用”特殊核”处理跨 bank 传输与缩放&#x2F;偏置&#x2F;非线性&#x2F;量化，灵活但控制复杂、面积大，且所有核间数据都要经过它，容易成为瓶颈；AiM 系列（Newton、GDDR6-AiM）用通道级 GBUF 做广播与跨 bank 传输，硬件简单，但 GBUF 一次只能顺序读一个 bank；PIMFlow 增加到 4 个 GBUF 改善复用。它们全都保持逐层数据流，跨 bank 传输的根源没有改变。</p>
+<p><strong>5. 本文处于技术演进的哪个位置？</strong> 【原文 §II 末】作者自称是第一个在近 bank DRAM-PIM 上用 fused-layer 数据流优化跨 bank 传输的工作；fused-layer 数据流本身来自脉动阵列加速器领域（Alwani et al. 的 fused-layer CNN 与 LoopTree 的设计空间探索）【原文 引用 7】。</p>
+<h3 id="3-2-前置概念"><a href="#3-2-前置概念" class="headerlink" title="3.2 前置概念"></a>3.2 前置概念</h3><p><strong>近存 DRAM-PIM 与 bank 级并行。</strong> 【原文 §I】DRAM 由多个 bank 组成，每个 bank 可以独立读写；近存 PIM 在 bank 旁放置计算单元（PIMcore），数据不必离开 DRAM 芯片即可参与计算，访问能量约为常规 DRAM 访问的一部分（论文假设近 bank 访问消耗 40% 的 DRAM 访问能量，因为绕过了 I&#x2F;O）【原文 §V-A1】。bank 级并行指多个 bank 同时服务不同请求。</p>
+<p><strong>跨 bank 传输。</strong> 【原文 §I】bank（或 PIMcore）之间不能直接交换数据；数据必须从源 bank 读出，经共享内部总线，由主机或通道级 GBUF 路由，再写入目标 bank。</p>
+<p><strong>通道级全局缓冲（GBUF）与本地缓冲（LBUF）。</strong> 【原文 §III-A】GBUF 是通道级的共享缓冲，用于向所有 PIMcore 广播数据并支持跨 bank 传输；LBUF 是本文为每个 PIMcore 新增的本地缓冲，用于本地复用。【原文 §I、§II】GDDR6-AiM 每通道只有 2 KB GBUF，FIM 的 PIMcore 只有有限的寄存器文件——DRAM die 的面积约束让近存 PIM 的片上缓冲天然很小，这也是论文要专门研究缓冲尺寸的原因。GBUF 的访问规则是”一次只读一个 bank、串行进行”，论文认为这避免了冲突但限制了并行【原文 §II】。</p>
+<p><strong>Layer-by-layer 与 fused-layer 数据流。</strong> 【原文 §IV】逐层：按 $c_{out}$ 切分，LBUF 复用权重，GBUF 复用并广播激活；融合：按空间维 $(o_x,o_y)$ 切分，LBUF 复用激活，GBUF 复用并广播权重。两者的”广播谁、本地复用谁”正好互换。</p>
+<p><strong>Halo（重叠区）与冗余计算。</strong> 【推导】按空间维切 tile 时，相邻 tile 的卷积感受野重叠，边界行&#x2F;列要被重复计算或重复存储；tile 越小，重叠比例越大。</p>
+<p><strong>最小例子【推演】</strong>：4 个 bank、4 个 PIMcore，L0 输出 4 个通道、每个 PIMcore 算 1 个通道。L1 的任一输出像素需要 L0 的全部 4 个通道，而这 4 个通道分别在 4 个 bank 里——即使 L1 只算 1 个像素，也要从 4 个 bank 各读一次。若改为融合 L0 与 L1 并按空间切成 4 个 tile，每个 PIMcore 在自己的 tile 上算完 L0 的 4 个通道再算 L1，中间结果不必离开本地。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>UPMEM【原文 §II】</td>
+<td>每 bank 一个 RISC 核，主机管理跨 bank 传输</td>
+<td>通用可编程</td>
+<td>传输走主机，延迟高</td>
+<td>跨 bank 传输用 GBUF，且用数据流消除</td>
+</tr>
+<tr>
+<td>三星 FIM &#x2F; FIM-DSE【原文 §II】</td>
+<td>一核服务两 bank，SIMD + 本地寄存器</td>
+<td>高 bank 并行</td>
+<td>寄存器有限，整网仍需主机重组</td>
+<td>加 LBUF 与融合数据流</td>
+</tr>
+<tr>
+<td>McDRAMv2【原文 §II】</td>
+<td>7 个计算核 + 1 个传输专用核</td>
+<td>传输灵活</td>
+<td>控制复杂、面积大、专用核可能成瓶颈</td>
+<td>不用专用核，靠数据流消除依赖</td>
+</tr>
+<tr>
+<td>AiM（Newton、GDDR6-AiM）【原文 §II】</td>
+<td>PIMcore 含 MAC&#x2F;BN&#x2F;ReLU，GBUF 广播</td>
+<td>硬件简单</td>
+<td>GBUF 顺序读 bank；逐层数据流</td>
+<td>保留 GBUF，改数据流</td>
+</tr>
+<tr>
+<td>PIMFlow【原文 §II】</td>
+<td>4 个 GBUF + 编译器&#x2F;运行时</td>
+<td>复用更好</td>
+<td>仍是逐层</td>
+<td>单 GBUF 下靠融合省传输</td>
+</tr>
+<tr>
+<td>PIMfused【原文 §III、§IV】</td>
+<td>空间切 tile、全通道融合、浅层融合深层逐层</td>
+<td>内核内零跨 bank 依赖</td>
+<td>复制与重算；深层退回逐层</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：跨 bank 传输不是硬件缺陷，而是"按通道切分"这一映射选择的后果；把切分维度换成空间维，依赖就留在本地。</div>
+
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><h3 id="4-1-输入、输出、目标、约束与假设"><a href="#4-1-输入、输出、目标、约束与假设" class="headerlink" title="4.1 输入、输出、目标、约束与假设"></a>4.1 输入、输出、目标、约束与假设</h3><p>【原文 §III、§IV】输入：CNN 计算图（以 ResNet18 为例）、近存 DRAM-PIM 的硬件配置（PIMcore 数量与共享方式、GBUF&#x2F;LBUF 容量）。输出：每一层的映射方式（按通道切分还是按空间切分）、融合内核的划分与 tile 划分、数据在 bank&#x2F;LBUF&#x2F;GBUF 之间的搬运命令序列。目标：在保持 bank 级并行的前提下减少跨 bank 数据传输，改善 PPA（存储周期、能量、面积）。约束：bank 间不能直接传输；GBUF 一次只能顺序访问一个 bank；LBUF 与 GBUF 容量有限；LBUF 与 GBUF 之间的传输必须经过 bank。假设：INT8 量化的 CNN（评测按字节计）；PIMcore 支持 MAC、BN、ReLU，本文扩展支持残差加法与池化。</p>
+<h3 id="4-2-根因与表面现象"><a href="#4-2-根因与表面现象" class="headerlink" title="4.2 根因与表面现象"></a>4.2 根因与表面现象</h3><p>【推导】表面现象是”近存 PIM 跑 CNN 时 GBUF 很忙、周期数高”。根因是一条依赖链：</p>
+<ol>
+<li><strong>映射选择</strong>：逐层数据流按 $c_{out}$ 切分，把一层的输出通道分散到多个 bank。</li>
+<li><strong>卷积语义</strong>：下一层的每个输出需要上一层全部输出通道。</li>
+<li><strong>硬件限制</strong>：bank 之间没有直连，只能经 GBUF 中转；GBUF 顺序访问。<br>三者叠加，使每层边界都要把整张中间特征图串行地拉过 GBUF。只改硬件（加 GBUF、加专用核）是在治第 3 条；本文改第 1 条。</li>
+</ol>
+<h3 id="4-3-优化目标、硬约束与评价指标的区分"><a href="#4-3-优化目标、硬约束与评价指标的区分" class="headerlink" title="4.3 优化目标、硬约束与评价指标的区分"></a>4.3 优化目标、硬约束与评价指标的区分</h3><p>【原文 §V + 推导】论文把”减少跨 bank 传输”当作手段，把 PPA 当作评价：性能用 Ramulator2 的存储系统周期数，能量用 Accelergy 的组件级求和，面积用 SRAM（CACTI 22 nm）加 PIMcore&#x2F;GBcore 的后综合数据。三者不是一回事：减少 GBUF 传输会同时降低周期与能量，但增大 GBUF 会降低周期却提高能量与面积；减少 PIMcore 数量会降低面积与能量却可能提高周期（Fused4 在全网上的表现）。硬约束是 GBUF&#x2F;LBUF 容量与”一次只读一个 bank”的访问规则，它们不参与优化，只在配置中给定。读者不应把”周期降到 30.6%”理解为”延迟降到 30.6%”，也不应把”面积 76.5%”归因于数据流（见 §10）。</p>
+<h3 id="4-4-最小定量例子"><a href="#4-4-最小定量例子" class="headerlink" title="4.4 最小定量例子"></a>4.4 最小定量例子</h3><p>【推演】用 ResNet18 的第一层（7×7 卷积，3→64，步长 2）说明。逐层方式下 16 个 PIMcore 各算 4 个通道，输出 112×112×64 个元素分散在 16 个 bank；下一层（经池化后 56×56×64）的每个输出都要读全部 64 个通道，于是 56×56×64 &#x3D; 200,704 个元素必须先按 bank 顺序读进 GBUF，再广播给 16 个 PIMcore。若改成融合第一层与下一层并按空间切成 16 个 tile，每个 PIMcore 在自己的 tile 上算完两层，内核内部跨 bank 传输为 0，只需把两层权重（46,272 个元素）经 GBUF 广播一次。细节见 §6.4。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：用-fused-layer-数据流打破-bank-间依赖"><a href="#5-1-创新一：用-fused-layer-数据流打破-bank-间依赖" class="headerlink" title="5.1 创新一：用 fused-layer 数据流打破 bank 间依赖"></a>5.1 创新一：用 fused-layer 数据流打破 bank 间依赖</h3><p><strong>观察到什么？</strong> 【原文 §I，Fig. 1】跨 bank 传输由数据流诱导：逐层方式把通道分散到 bank，而卷积又要汇总所有通道。【推导，按 Fig. 1(a) 复述】设 4 个 bank、4 个 PIMcore，L0 与 L1 是相邻两层卷积，每个 PIMcore 负责 1&#x2F;4 的输出通道。L0 执行时，PIMcore0 把自己那 1&#x2F;4 通道的输出写进 bank0，PIMcore3 写进 bank3。L1 执行时，PIMcore0 要算它那 1&#x2F;4 通道的 L1 输出，但每个输出像素需要 L0 的全部通道，于是它必须从 bank1、bank2、bank3 取数——论文在图中用高亮标出 PIMcore0 与 PIMcore3 的这类传输。由于 bank 之间没有直连，这些数据要先经 PIM_BK2GBUF 读到通道级 GBUF，再广播或经 PIM_GBUF2BK 写到目标 bank；而 GBUF 一次只能读一个 bank，四个 bank 的读取只能排队。</p>
+<p><strong>为什么可以利用？</strong> 【推导】卷积在空间维上是局部的：一个输出 tile 只依赖于输入的一个局部区域。只要把工作按空间维切分，一个 tile 所需的全部数据（输入区域 + 全部权重）都能被一个 PIMcore 独立获取，中间结果留在本地。</p>
+<p><strong>改变了哪一步？</strong> 把映射的切分维度从 $c_{out}$ 换成 $(o_x,o_y)$，并把”每层一个 kernel”改为”多层一个融合 kernel”；相应地，GBUF 的广播对象从激活换成权重，LBUF 的复用对象从权重换成激活。【原文 §IV】</p>
+<p><strong>收益与代价？</strong> 收益是内核内零跨 bank 传输、bank 级并行得以保留【原文 §I】；代价是 tile 重叠区的数据复制与冗余计算——论文给出的例子是前 8 层融成 4 个 tile 时复制 +18.2%、冗余计算 +17.3%，换来性能 +91.2%【原文 §I，详见 §V-D】。</p>
+<p><strong>去掉会怎样？</strong> 退回 AiM-like 基线：在 ResNet18 前 8 层上，Fused16 的存储周期可降到基线的 3.8%，而 AiM-like 加同样 LBUF 只能到 30.2%【原文 §V-C】。</p>
+<h3 id="5-2-创新二：面向端到端-CNN-的混合数据流"><a href="#5-2-创新二：面向端到端-CNN-的混合数据流" class="headerlink" title="5.2 创新二：面向端到端 CNN 的混合数据流"></a>5.2 创新二：面向端到端 CNN 的混合数据流</h3><p>【原文 §IV】浅层空间维大、通道少，适合空间切分（tile 数量足够分配给所有 PIMcore，且权重总量小，GBUF 能装下）；深层空间维小、通道多，空间 tile 数不足以喂饱 PIMcore 且权重巨大，于是退回逐层。ResNet18_Full 上：Fused16 把前 8 层作为第一个融合内核、接下来 7 层作为第二个，其余按逐层；Fused4 则是 8 + 7 + 7 三个融合内核【原文 §V-A3】。融合内核的边界仍需 GBUF 重组中间数据，因为边界层的输入可能跨越多个 bank【原文 §IV】。</p>
+<p><strong>为什么”广播对象互换”是关键【推导】</strong>：逐层方式把权重按通道分段存到各 bank，每个 PIMcore 只需要自己那一段权重，所以权重天然本地复用；但激活必须人手一份，只能靠 GBUF 广播。融合方式把输入激活按空间段存到各 bank，每个 PIMcore 只需要自己 tile 的激活，激活天然本地复用；但每个 PIMcore 要算全部通道，需要全部权重，权重只能靠 GBUF 广播。于是同一个 GBUF，在逐层方式下装激活块（2 KB 够用），在融合方式下要装权重块（越大越好）——两种数据流对缓冲容量的要求截然不同，这是论文三组实验的逻辑起点。</p>
+<h3 id="5-3-创新三：架构与命令的配套"><a href="#5-3-创新三：架构与命令的配套" class="headerlink" title="5.3 创新三：架构与命令的配套"></a>5.3 创新三：架构与命令的配套</h3><p>【原文 §III】PIMcore 在 MAC&#x2F;BN&#x2F;ReLU 之外增加残差加法与池化，使其能执行完整的 BasicBlock；通道级 GBcore 承担池化、残差加法等归约任务；每个 PIMcore 新增 LBUF。自定义命令（表 I）区分”所有 bank 与 LBUF 并发传输”（PIM_BK2LBUF &#x2F; PIM_LBUF2BK）与”单 bank 与 GBUF 顺序传输”（PIM_BK2GBUF &#x2F; PIM_GBUF2BK）；一条 PIMcore_CMP 命令并发激活所有 PIMcore。</p>
+<h3 id="5-4-新旧方案对照与数据流图"><a href="#5-4-新旧方案对照与数据流图" class="headerlink" title="5.4 新旧方案对照与数据流图"></a>5.4 新旧方案对照与数据流图</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>逐层数据流（AiM-like）</th>
+<th>融合数据流（PIMfused 浅层）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>切分维度</td>
+<td>输出通道 $c_{out}$</td>
+<td>空间 $(o_x,o_y)$</td>
+</tr>
+<tr>
+<td>分布到 bank 的数据</td>
+<td>权重</td>
+<td>输入激活</td>
+</tr>
+<tr>
+<td>GBUF 广播</td>
+<td>激活</td>
+<td>权重</td>
+</tr>
+<tr>
+<td>LBUF 复用</td>
+<td>权重</td>
+<td>激活</td>
+</tr>
+<tr>
+<td>层间中间数据</td>
+<td>写回 bank → GBUF 重组 → 广播</td>
+<td>留在本地 bank &#x2F; LBUF</td>
+</tr>
+<tr>
+<td>跨 bank 传输</td>
+<td>每个层边界一张完整特征图</td>
+<td>仅融合内核边界</td>
+</tr>
+<tr>
+<td>额外开销</td>
+<td>无</td>
+<td>halo 复制与重算</td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">逐层（Fig. 1a）                              融合（Fig. 1b）<br>bank0..15 各存 L0 的 4 个 cout               bank0..15 各存输入的一个空间 tile<br>L0: PIMcore_i 算 cout 段 i，输出写本 bank     L0: PIMcore_i 在 tile_i 上算全部 64 个 cout<br>L1: 需要 64 个 cout → 从 16 个 bank 读到 GBUF   L1: PIMcore_i 读本地 L0 输出，算 tile_i<br>    → 广播给 16 个 PIMcore（跨 bank 传输）        （内核内无跨 bank 传输）<br></code></pre></td></tr></table></figure>
+
+<pre><code class=" mermaid">flowchart LR
+  A[浅层: 空间维大 / 通道少] --&gt; B[融合内核&lt;br/&gt;按 ox, oy 切 tile]
+  B --&gt; C[GBUF 广播权重&lt;br/&gt;LBUF 复用激活]
+  C --&gt; D[PIMcore 在本地 tile 上&lt;br/&gt;算完所有通道]
+  D --&gt; E[融合内核边界&lt;br/&gt;GBUF 重组中间数据]
+  E --&gt; F&#123;还有可整齐切分的浅层?&#125;
+  F -- 是 --&gt; B
+  F -- 否 --&gt; G[深层: 逐层数据流&lt;br/&gt;按 cout 切分, GBUF 广播激活]
+</code></pre>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><p><strong>说明</strong>：论文没有给出任何显式公式，其”模型”是由 Ramulator2 命令 trace 驱动的周期计数与 Accelergy 的能量&#x2F;面积估算。为满足”建立关系式并手算”的要求，本节按论文描述的数据流（§IV）与命令语义（§III-B）建立一组<strong>传输量与缓冲容量的关系式</strong>，全部标注为【推演】，并用 ResNet18 前两层手算。</p>
+<h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>单位</th>
+<th>取值&#x2F;范围</th>
+<th>决策变量？</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$B$</td>
+<td>每 bank 组的 bank 数 &#x2F; PIMcore 数</td>
+<td>个</td>
+<td>16（1-bank）或 4（4-bank）</td>
+<td>是（硬件配置）</td>
+</tr>
+<tr>
+<td>$H_k,W_k,C_k$</td>
+<td>第 $k$ 层输出特征图的高、宽、通道</td>
+<td>元素</td>
+<td>ResNet18 conv1 后 112,112,64</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$t$</td>
+<td>融合内核末层输出的 tile 边长</td>
+<td>像素</td>
+<td>Fused16: 14；Fused4: 28（56&#x2F;4, 56&#x2F;2）</td>
+<td>是</td>
+</tr>
+<tr>
+<td>$T$</td>
+<td>tile 数 $&#x3D;(W_N&#x2F;t)\times(H_N&#x2F;t)$</td>
+<td>个</td>
+<td>16 或 4</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$r_k$</td>
+<td>第 $k$ 层为 tile 需要产出的行数（含 halo）</td>
+<td>行</td>
+<td>见 §6.2</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$\mathcal{W}_k$</td>
+<td>第 $k$ 层权重元素数</td>
+<td>元素</td>
+<td>conv1: 9,408；首个 3×3: 36,864</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$V_{\mathrm{LB}}$</td>
+<td>逐层数据流下一个层边界的跨 bank 传输量</td>
+<td>元素</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$V_{\mathrm{fused}}$</td>
+<td>融合内核内跨 bank 传输量</td>
+<td>元素</td>
+<td>理想为 0</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$\rho_k$</td>
+<td>第 $k$ 层的冗余计算比</td>
+<td>—</td>
+<td>—</td>
+<td>派生</td>
+</tr>
+<tr>
+<td>$S_{\mathrm{GBUF}},S_{\mathrm{LBUF}}$</td>
+<td>GBUF、LBUF 容量</td>
+<td>B</td>
+<td>G{m}K_L{n} 记法</td>
+<td>是</td>
+</tr>
+<tr>
+<td>$s_k$</td>
+<td>第 $k$ 层时间&#x2F;垂直步长</td>
+<td>—</td>
+<td>conv1: 2；3×3: 1</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$k_k$</td>
+<td>第 $k$ 层垂直核尺寸</td>
+<td>—</td>
+<td>7 或 3</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-关系式一：逐层数据流的跨-bank-传输量"><a href="#6-2-关系式一：逐层数据流的跨-bank-传输量" class="headerlink" title="6.2 关系式一：逐层数据流的跨 bank 传输量"></a>6.2 关系式一：逐层数据流的跨 bank 传输量</h3><p>【推演】第 $k$ 层与第 $k{+}1$ 层之间，若第 $k$ 层输出按 $c_{out}$ 分布在 $B$ 个 bank、第 $k{+}1$ 层的每个 PIMcore 需要全部 $C_k$ 个通道，则层边界经 GBUF 的传输量：</p>
+<p>$$V_{\mathrm{LB}}(k)&#x3D;\underbrace{H_kW_kC_k}<em>{\text{bank}\to\text{GBUF 读取}}+\underbrace{H_kW_kC_k}</em>{\text{GBUF 写回（池化等归约）}}+\underbrace{H_kW_kC_k}_{\text{GBUF 为第 }k+1\text{ 层再读}}$$</p>
+<p>$$\text{广播量}&#x3D;B\cdot H_kW_kC_k\quad(\text{GBUF}\to\text{各 PIMcore})$$</p>
+<p>由于 GBUF 一次只服务一个 bank，若每次 GBUF 传输 $S_{\mathrm{GBUF}}$ 字节，则一个层边界上 GBUF 被串行占用的次数为</p>
+<p>$$N_{\mathrm{GBUF}}(k)&#x3D;\frac{3,H_kW_kC_k}{S_{\mathrm{GBUF}}}$$</p>
+<p>【推演】以 §6.4 的 L0→L1 边界与 2 KB GBUF 为例：$1{,}204{,}224&#x2F;2{,}048\approx 588$ 次串行 GBUF 传输；而融合数据流只对权重做 $\lceil 46{,}272&#x2F;2{,}048\rceil&#x3D;23$ 次传输。</p>
+<p><strong>七步说明</strong>：(1) 解决”逐层方式到底搬多少”的量化问题；(2) 出发点是论文 §IV 对 Fig. 3(b) 的描述：PIMcore 把输出写回本地 bank，GBUF 经 PIM_BK2GBUF 取回供 GBcore 池化，溢出部分经 PIM_GBUF2BK 写回，然后为下一层再读并广播；(3) 三项各对应一次完整的 $H_kW_kC_k$ 读取&#x2F;写入；(4) 广播量乘 $B$ 是因为每个 PIMcore 都需要全部通道；(5) GBUF 一次只服务一个 bank，所以这 $B$ 次读取在时间上是串行的；(6) 成立条件：中间特征图不能全部驻留 GBUF（论文的 2 KB GBUF 远小于特征图）；(7) 它与 tile 大小无关——逐层方式没有 tile 概念，这正是它的病根。</p>
+<h3 id="6-3-关系式二：融合数据流的-tile-依赖、冗余与缓冲需求"><a href="#6-3-关系式二：融合数据流的-tile-依赖、冗余与缓冲需求" class="headerlink" title="6.3 关系式二：融合数据流的 tile 依赖、冗余与缓冲需求"></a>6.3 关系式二：融合数据流的 tile 依赖、冗余与缓冲需求</h3><p>【推演】对一个由 $N$ 层卷积（垂直步长 $s_k$、核高 $k_k$）构成的融合内核，末层输出 tile 高 $t$，反向推导各层需要产出的行数：</p>
+<p>$$r_N&#x3D;t,\qquad r_{k}&#x3D;(r_{k+1}-1),s_{k+1}+k_{k+1}-1+1&#x3D;(r_{k+1}-1)s_{k+1}+k_{k+1}$$</p>
+<p>$$\rho_k&#x3D;\frac{T\cdot r_k^2\cdot C_k}{H_kW_kC_k}-1\quad\text{（}T&#x3D;(H_N&#x2F;t)(W_N&#x2F;t)\text{；当各层空间尺寸相同即步长为 1 时，}\rho_k&#x3D;\frac{r_k^2}{t^2}-1\text{）}$$</p>
+<p>内核内跨 bank 传输与缓冲需求：</p>
+<p>$$V_{\mathrm{fused}}&#x3D;0\ \text{（内部）},\qquad V_{\mathrm{boundary}}&#x3D;H_NW_NC_N\ \text{（每个融合内核边界一次）}$$</p>
+<p>$$S_{\mathrm{GBUF}}\ \ge\ \sum_{k}\mathcal{W}_k\ \Rightarrow\ \text{权重一次广播；否则权重分块经 GBUF，每块读自 bank 的次数}&#x3D;\Big\lceil \tfrac{\sum_k\mathcal{W}<em>k}{S</em>{\mathrm{GBUF}}}\Big\rceil$$</p>
+<p>$$S_{\mathrm{LBUF}}\ \ge\ r_k^2C_k\ \Rightarrow\ \text{第 }k\text{ 层的 tile 中间结果留在 LBUF；否则写回本地 bank 再读回（核内传输，非跨 bank）}$$</p>
+<p><strong>七步说明</strong>：(1) 解决”融合到底省了多少、代价是多少、要多大缓冲”；(2) 出发点是卷积的局部性：输出行 $o$ 依赖输入行 $s\cdot o$ 到 $s\cdot o+k-1$；(3) 反向推导公式的依据是行索引区间取并集；(4) 冗余比是”tile 带 halo 的面积之和 &#x2F; 原面积 − 1”，tile 越小 halo 占比越大，与 $1&#x2F;t$ 同阶；(5) 融合后中间数据在本地 bank 或 LBUF 中流动，不经过 GBUF，所以核内 $V&#x3D;0$；但边界层输入可能跨 bank，需要 GBUF 重组一次【原文 §IV】；(6) GBUF 的角色从”广播激活”变为”广播权重”，所以需要容纳权重总量才有最好的复用——这正是论文 Takeaway 1 的来源；(7) LBUF 的作用是把 tile 的中间结果留在片上，容量不足时退化为本地 bank 的写-读，仍不跨 bank——这是 Takeaway 2 的来源。成立条件：权重与激活为 INT8、按字节计；tile 为正方形且整除；不考虑池化的额外 halo（手算中单独处理）。</p>
+<h3 id="6-4-手算：ResNet18-前两层"><a href="#6-4-手算：ResNet18-前两层" class="headerlink" title="6.4 手算：ResNet18 前两层"></a>6.4 手算：ResNet18 前两层</h3><p><strong>张量【推演，按 ResNet18 标准结构】</strong>：L0 &#x3D; conv1，7×7、3→64、步长 2、输入 224×224×3（150,528 个元素），输出 112×112×64（802,816）；随后 3×3、步长 2 的最大池化 → 56×56×64（200,704）；L1 &#x3D; 第一个 BasicBlock 的首个 3×3 卷积，64→64，输出 56×56×64（200,704）。权重：$\mathcal{W}_0&#x3D;64\cdot3\cdot49&#x3D;9{,}408$，$\mathcal{W}_1&#x3D;64\cdot64\cdot9&#x3D;36{,}864$，合计 46,272。</p>
+<p><strong>逐层数据流（16 个 1-bank PIMcore，各算 4 个通道）</strong>：按 §6.2，L0→L1 边界的 GBUF 传输量 $&#x3D;802{,}816\ (\text{池化读})+200{,}704\ (\text{池化写回})+200{,}704\ (\text{L1 读})&#x3D;1{,}204{,}224$ 个元素，并且对 bank 的访问按 16 次 $50{,}176$ 元素串行进行；广播给 16 个 PIMcore 的激活量 $&#x3D;16\times200{,}704&#x3D;3{,}211{,}264$。GBUF 只需装下当前广播块，2 KB 足够——这与论文”AiM-like 在 2 KB 下已足够复用激活、增大 GBUF 收益甚微”的观察一致【原文 §V-B】。</p>
+<p><strong>融合数据流（L0 + 池化 + L1 为一个内核）</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>Fused16：$t&#x3D;14$，$T&#x3D;16$</th>
+<th>Fused4：$t&#x3D;28$，$T&#x3D;4$</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L1 输入（池化后）行数 $r_1$</td>
+<td>16</td>
+<td>30</td>
+</tr>
+<tr>
+<td>所需 L0 输出行数（池化行 $p$ 用 L0 行 $2p..2p{+}2$）</td>
+<td>33</td>
+<td>61</td>
+</tr>
+<tr>
+<td>所需输入行数（L0 行 $o$ 用输入行 $2o..2o{+}6$）</td>
+<td>71</td>
+<td>127</td>
+</tr>
+<tr>
+<td>输入复制比 $T\cdot r_{in}^2\cdot 3&#x2F;150{,}528-1$</td>
+<td>+60.7%</td>
+<td>+28.6%</td>
+</tr>
+<tr>
+<td>L0 冗余计算比 $T\cdot r_0^2\cdot 64&#x2F;802{,}816-1$</td>
+<td>+38.9%</td>
+<td>+18.7%</td>
+</tr>
+<tr>
+<td>L1 冗余计算比 $T\cdot r_1^2\cdot 64&#x2F;200{,}704-1$</td>
+<td>+30.6%</td>
+<td>+14.8%</td>
+</tr>
+<tr>
+<td>核内跨 bank 传输</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>GBUF 权重广播</td>
+<td>46,272 一次</td>
+<td>46,272 一次</td>
+</tr>
+<tr>
+<td>中间 tile（池化后）大小</td>
+<td>16×16×64 &#x3D; 16 KB</td>
+<td>30×30×64 &#x3D; 57.6 KB</td>
+</tr>
+<tr>
+<td>中间 tile（池化前 L0 输出）大小</td>
+<td>33×33×64 ≈ 68 KB</td>
+<td>61×61×64 ≈ 232 KB</td>
+</tr>
+</tbody></table>
+<p>【推演】解读：(1) 核内 GBUF 传输量从 1.20 M 降到 46 K（权重一次），减少约 26 倍——与论文 ResNet18_First8Layers 上 Fused16 存储周期降到 3.8% 的量级相符（8 层累积的节省更大）。(2) tile 越小冗余越大：Fused16 的冗余计算约三成，Fused4 约一到两成；论文报告 8 层 4 tile 时 +17.3%，与本表 Fused4 一列同量级。(3) 中间 tile 远大于 64–512 B 的 LBUF，所以实际系统里中间数据”spill 到本地 bank”（论文原话），LBUF 的作用是复用输入激活与权重，而不是装下整个中间 tile；只有论文提到的 G64K_L100K 这种 100 KB 级 LBUF 才能装下全部中间数据，但能量与面积急剧上升【原文 §V-D】。(4) 两层权重 46 KB 超过 2 KB GBUF，权重必须分 23 块（$\lceil 46{,}272&#x2F;2048\rceil$）经 GBUF 流过；增大 GBUF 到 32 KB 可一次装下大部分权重，这是 Takeaway 1”PIMfused 需要更大的 GBUF（8 KB、16 KB）”的直接原因【原文 §V-B】。</p>
+<p><strong>边界条件与特殊情况【推演】</strong>：当 $T&lt;B$（tile 数少于 PIMcore 数）时部分 PIMcore 空闲，这正是深层退回逐层的原因；当 $t$ 不能整除 $H_N$ 时边缘 tile 更小，论文规定这些层按逐层执行【原文 §V-A3】；池化层若由 GBcore 执行则会引入一次跨 bank 往返，PIMfused 把池化下沉到 PIMcore 正是为了避免这一点【原文 §III-A】。</p>
+<p><strong>从传输量到周期数的换算【推演】</strong>：论文的周期数由 Ramulator2 按命令时序统计，本文无法复现其绝对值，但可以用传输次数做相对估计。逐层方式下，L0→L1 边界的 GBUF 串行传输约 588 次；融合方式下核内为 0、权重广播 23 次，节省约 25 倍。这个比值与论文 ResNet18_First8Layers 上 Fused16 存储周期降到 3.8%（约 26 倍）吻合——当然 8 层累积的节省与各层形状不同，数值一致只是量级上的印证，不是因果证明。</p>
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>【原文 §IV，Fig. 3(c)】(1) 把 CNN 图按”可整齐切分的浅层”划成若干融合内核；(2) 每个融合内核按 $(o_x,o_y)$ 切 tile，输入激活按空间段预先分布到各 bank；(3) 执行时 GBUF 广播权重、PIMcore 在本地 tile 上逐层计算并把中间数据写入 LBUF 或本地 bank；(4) 融合内核边界由 GBUF 重组中间数据；(5) 剩余深层按逐层数据流执行。</p>
+<p><strong>融合内核如何划分【原文 §V-A3 + 推导】</strong>：论文的划分依据是”该层的输出能否被 tile 边长整除”——Fused16 用 4×4 tile，所以输出空间维能被 4 整除的浅层进入融合内核，ResNet18_Full 上前 8 层为第一个、接下来 7 层为第二个；Fused4 用 2×2 tile，形成 8 + 7 + 7 三个内核；不能整除的层按逐层执行。逐元素算子（BN、ReLU）默认并入前一层，视作同一层【原文 §IV】。更深一层的判据是空间维是否足够大：56×56 可以切 16 份，7×7 切 4 份后每份只有 3×3，无法喂饱 16 个 PIMcore，所以深层自然被排除。</p>
+<h3 id="7-2-模块拆解"><a href="#7-2-模块拆解" class="headerlink" title="7.2 模块拆解"></a>7.2 模块拆解</h3><ol>
+<li><strong>内核划分与 tile 划分</strong>：Fused16 用 4×4、Fused4 用 2×2；ResNet18_Full 上分别形成 2 个与 3 个融合内核【原文 §V-A3】。</li>
+<li><strong>命令生成</strong>：按网络、硬件配置与映射策略生成命令 trace，输入扩展后的 Ramulator2【原文 §V-A1】。</li>
+<li><strong>PIMcore 执行</strong>：一条 PIMcore_CMP 并发激活所有 PIMcore，标志位选择 CONV_BN &#x2F; CONV_BN_RELU &#x2F; POOL &#x2F; ADD_RELU【原文 §III-B，表 I】。</li>
+<li><strong>数据搬运</strong>：PIM_BK2LBUF &#x2F; PIM_LBUF2BK 并发；PIM_BK2GBUF &#x2F; PIM_GBUF2BK 顺序；LBUF 与 GBUF 之间必须经 bank【原文 §III-B】。</li>
+<li><strong>GBcore</strong>：池化、残差加法与归约【原文 §III-A】。</li>
+</ol>
+<h3 id="7-3-伪代码"><a href="#7-3-伪代码" class="headerlink" title="7.3 伪代码"></a>7.3 伪代码</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><code class="hljs text">PIMfused_Run(CNN, HW):<br>  kernels ← partition_shallow_layers(CNN, tile = 4x4 or 2x2)   # 可整齐切分的浅层<br>  for K in kernels:                                              # 融和数据流<br>    distribute_input_activations_by_spatial_tile(K)              # 各 bank 存一个空间 tile<br>    for each weight chunk w in K.weights (顺序, 每块 ≤ S_GBUF):<br>      PIM_BK2GBUF(w); broadcast(w)                               # GBUF 复用并广播权重<br>    for each layer k in K (按拓扑序):<br>      PIMcore_CMP(flags[k])        # 所有 PIMcore 并发: 读本地 tile 输入(LBUF 复用), 算全部 cout<br>      if 中间 tile 放不进 LBUF: PIM_LBUF2BK(中间数据 → 本地 bank)  # 核内传输, 不跨 bank<br>      else:                       留在 LBUF<br>    PIM_BK2GBUF / PIM_GBUF2BK     # 融合内核边界: GBUF 重组下一内核的输入<br>  for k in deep_layers:                                          # 逐层数据流<br>    distribute_weights_by_cout(k); PIM_BK2GBUF(激活块); broadcast(激活块)   # GBUF 广播激活<br>    PIMcore_CMP(CONV_BN_RELU); PIM_LBUF2BK(输出 → 本地 bank)<br>    if POOL/ADD: PIM_BK2GBUF(→ GBcore); GBcore_CMP; PIM_GBUF2BK<br></code></pre></td></tr></table></figure>
+
+<h3 id="7-4-一个-tile-的数据流完整手推"><a href="#7-4-一个-tile-的数据流完整手推" class="headerlink" title="7.4 一个 tile 的数据流完整手推"></a>7.4 一个 tile 的数据流完整手推</h3><p>以 §6.4 的 Fused4（$t&#x3D;28$）为例，跟踪 PIMcore0 处理左上角 tile【推演，命令与规则来自原文 §III-B、§IV】：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>命令</th>
+<th>数据</th>
+<th>位置变化</th>
+<th>跨 bank？</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>准备</td>
+<td>输入区域 127×127×3</td>
+<td>主机写入 bank0（空间段 0）</td>
+<td>否（初始装载）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>PIM_BK2GBUF × 23</td>
+<td>两层权重 46,272 个元素，按 2 KB 分块</td>
+<td>各 bank → GBUF（顺序）</td>
+<td>是（每块读一个 bank）</td>
+</tr>
+<tr>
+<td>3</td>
+<td>广播</td>
+<td>每个权重块</td>
+<td>GBUF → 4 个 PIMcore 并发</td>
+<td>否（广播）</td>
+</tr>
+<tr>
+<td>4</td>
+<td>PIM_BK2LBUF</td>
+<td>输入 tile 的一部分到 LBUF</td>
+<td>bank0 → LBUF0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>5</td>
+<td>PIMcore_CMP(CONV_BN_RELU)</td>
+<td>L0：在 127×127 输入上算 61×61×64</td>
+<td>PE 阵列；权重来自广播，激活来自 LBUF0&#x2F;bank0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>6</td>
+<td>PIM_LBUF2BK</td>
+<td>L0 输出 tile 61×61×64 ≈ 232 KB</td>
+<td>LBUF 放不下 → 写回 bank0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>7</td>
+<td>PIMcore_CMP(POOL)</td>
+<td>池化 → 30×30×64 &#x3D; 57.6 KB</td>
+<td>读 bank0；结果写回 bank0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>8</td>
+<td>PIMcore_CMP(CONV_BN_RELU)</td>
+<td>L1：算 28×28×64 &#x3D; 50,176</td>
+<td>权重来自广播，输入来自 bank0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>9</td>
+<td>PIM_LBUF2BK</td>
+<td>L1 输出 tile</td>
+<td>写回 bank0</td>
+<td>否</td>
+</tr>
+<tr>
+<td>10</td>
+<td>边界</td>
+<td>全部 4 个 tile 完成</td>
+<td>若下一内核输入跨 bank：PIM_BK2GBUF → PIM_GBUF2BK 重组</td>
+<td>是（仅此处）</td>
+</tr>
+</tbody></table>
+<p>整个 tile 的计算在 PIMcore0 内闭合，唯一的顺序 GBUF 流量是第 2–3 步的权重广播；与之对照，逐层数据流中同一 tile 的 L0 输出必须先分散写回、再由 GBUF 逐 bank 读出重组后才能算 L1。【推导】对比论文 §V-C：增加 64–512 B LBUF 使 Fused16 的前 8 层周期降到 3.8%，对应第 4 步的输入激活在 64 个输出通道与 9 个卷积抽头之间被本地复用；若 LBUF 为 0，第 4 步退化为反复访问 bank0，周期上升到 Fig. 5 中无 LBUF 的水平。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p><strong>说明</strong>：论文没有公开代码；以下”论文中的做法”来自 §III–§V，其余为【推演】。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>论文中的做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>逐层：权重按 $c_{out}$ 段分布到各 bank；融合：输入激活按空间 tile 分布到各 bank【原文 §IV】</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>融合内核内按拓扑序逐层执行，每层在 tile 上计算全部输出通道；tile 为 4×4 或 2×2【原文 §V-A3】</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>DRAM bank → LBUF（每 PIMcore）→ PE；通道级 GBUF；LBUF 与 GBUF 之间必须经 bank【原文 §III-B】</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>四条搬运命令；LBUF 路径并发、GBUF 路径顺序；近 bank 访问能量按 DRAM 访问的 40% 建模【原文 §III-B、§V-A1】</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>逐层：LBUF 复用权重、GBUF 复用激活；融合：LBUF 复用激活、GBUF 复用权重【原文 §IV】</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>浅层融合内核 → 边界重组 → 深层逐层；一条命令并发激活所有 PIMcore【原文 §IV、§III-B】</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>bank 级并行：融合内核内各 PIMcore 独立；1-bank（16 核）与 4-bank（4 核）两种配置【原文 §III-A】</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>按网络&#x2F;硬件&#x2F;映射生成命令 trace；框架基于 Ramulator2 + Accelergy；SRAM 用 CACTI 22 nm，PIMcore&#x2F;GBcore 用 22 nm 后综合数据【原文 §V-A1】</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>融合是卷积局部性的直接应用，halo 重算保证数值等价；论文未报告精度验证</td>
+</tr>
+</tbody></table>
+<p><strong>复现要点【推演】</strong>：(1) 在 Ramulator2 中加入表 I 的六条命令与 GBUF&#x2F;LBUF 的容量、并发规则；(2) 写一个 trace 生成器，输入 ResNet18 的层表与 tile 划分，输出命令序列；(3) 用 Accelergy 为 PIMcore 的加法器&#x2F;乘法器&#x2F;比较器&#x2F;桶形移位器建复合组件；(4) 先复现 §V-B 的”AiM-like 对 GBUF 不敏感”，再复现 Fused16 的 6.5%&#x2F;57.7%。教学级的传输量估算骨架（对应 §6 的关系式）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">fused_tile_rows</span>(<span class="hljs-params">t, layers</span>):<br>    <span class="hljs-string">&quot;&quot;&quot;layers: 自末层向上 [(stride, kernel), ...]；返回各层需产出的行数（末层在前）&quot;&quot;&quot;</span><br>    rows = [t]<br>    <span class="hljs-keyword">for</span> s, k <span class="hljs-keyword">in</span> layers[<span class="hljs-number">1</span>:]:<br>        rows.append((rows[-<span class="hljs-number">1</span>] - <span class="hljs-number">1</span>) * s + k)<br>    <span class="hljs-keyword">return</span> rows<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">transfer_bytes</span>(<span class="hljs-params">shape_out, weights, B, S_gbuf, fused</span>):<br>    H, W, C = shape_out<br>    <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> fused:                                   <span class="hljs-comment"># 逐层：池化读+写回、下一层再读，均经 GBUF</span><br>        <span class="hljs-keyword">return</span> <span class="hljs-number">3</span> * H * W * C, <span class="hljs-number">3</span> * H * W * C // S_gbuf<br>    w = <span class="hljs-built_in">sum</span>(weights)                                <span class="hljs-comment"># 融合：核内 0 跨 bank，仅权重分块广播</span><br>    <span class="hljs-keyword">return</span> w, -(-w // S_gbuf)                       <span class="hljs-comment"># ceil 除法</span><br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><p>【推导】论文的性能指标是 Ramulator2 报告的<strong>存储系统周期</strong>，不是端到端延迟；它衡量的是”存储系统忙了多久”，隐含假设计算被访存掩盖。按指南的 $T_{compute}&#x3D;F&#x2F;P_{effective}$、$T_{memory}&#x3D;Q&#x2F;BW_{effective}$，PIMfused 改善的是 $Q$ 中经过 GBUF 的部分以及 GBUF 的串行化程度；PIMcore 的 MAC 吞吐并未改变。因此论文的”memory cycles 降到 30.6%”不能直接读作”快 3.3 倍”——冗余计算增加的 MAC 时间、GBUF 顺序访问的排队效应都只部分体现在周期数里。</p>
+<p><strong>收益的因果链</strong>【推导，结合原文】：(1) 消除核内跨 bank 传输：$V$ 从每层一张特征图降到 0，GBUF 串行访问次数随之下降；(2) 保留 bank 级并行：各 PIMcore 在自己的 tile 上独立运行，论文强调这是相对”把数据集中到 GBUF 再算”的关键优势【原文 §I】；(3) 权重复用：GBUF 装下权重后一次广播给所有 tile，增大 GBUF 对融合数据流有效而对逐层无效（Takeaway 1）【原文 §V-B】；(4) 激活复用：小 LBUF 让 tile 输入在通道与抽头之间本地复用，256 B 后饱和（Takeaway 2）【原文 §V-C】；(5) 代价是 halo 复制与重算，tile 越小越大，但论文认为”相比优化后的融合数据流的收益仍然很小”【原文 §I】。</p>
+<p><strong>能量为何只降 16.6%【推演】</strong>：论文的能量模型中近 bank 访问只按常规 DRAM 访问能量的 40% 计【原文 §V-A1】，这意味着”在 bank 内读写”本来就便宜，融合省掉的 GBUF 传输与写回只占系统能量的一部分；同时 Fused4 的 GBUF 从 2 KB 增到 32 KB、新增 4 个 256 B LBUF、PIMcore 增加了残差加法与池化单元，这些都增加静态与访问能量；冗余计算增加 17% 左右的 MAC 能量。三项相抵，能量只降到 83.4%。论文在结论中把”改进 DRAM 能量估计”列为未来工作，也说明作者意识到能量口径的粗糙。</p>
+<p><strong>Fused16 与 Fused4 的取舍【推导】</strong>：用指南的 $T_{memory}&#x3D;Q&#x2F;BW_{effective}$ 看，Fused16 有 16 个 PIMcore 并发访问各自的 bank，有效带宽高，但 tile 更小、冗余计算与复制更多，且 16 个核的面积大；Fused4 只有 4 个 PIMcore 共享 16 个 bank，并发度低，但 tile 大、冗余少、面积小。论文的结论是两者在能量上接近、Fused16 性能高、Fused4 面积效率高，构成 Pareto 关系【原文 §V-D】。这提示端侧设计者：核数与 tile 数应当匹配，而不是越多越好。</p>
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>动机例子（§I，引 §V-D）</td>
+<td>前 8 层融成 4 tile</td>
+<td>逐层</td>
+<td>数据复制 +18.2%，冗余计算 +17.3%，性能 +91.2%</td>
+<td>融合收益远大于代价</td>
+<td>“性能”的指标未在该处说明</td>
+</tr>
+<tr>
+<td>GBUF 变化，无 LBUF（Fig. 5，§V-B）</td>
+<td>GBUF 2–64 KB，LBUF 0；ResNet18 前 8 层 &#x2F; 全网</td>
+<td>AiM-like G2K_L0</td>
+<td>AiM-like 几乎不变；Fused16 @32 KB：周期 6.5%（前 8 层）&#x2F; 57.7%（全网），面积 +55.1–72.4%；Fused4 全网不如 AiM-like 与 Fused16，面积 44.6–63.1%</td>
+<td>融合数据流需要更大 GBUF 复用权重（Takeaway 1）</td>
+<td>无 LBUF 时中间数据全走 bank</td>
+</tr>
+<tr>
+<td>LBUF 变化，GBUF 固定 2 KB（Fig. 6，§V-C）</td>
+<td>LBUF 64 B–100 KB</td>
+<td>同上</td>
+<td>前 8 层周期：30.2% &#x2F; 3.8% &#x2F; 14.2%（AiM-like &#x2F; Fused16 &#x2F; Fused4）；全网：67.9% &#x2F; 43.7% &#x2F; 1.1×；256 B 后饱和；Fused4 面积 44.6–58.1%</td>
+<td>小 LBUF 即可高效复用激活（Takeaway 2）</td>
+<td>Fused4 在全网并行度不足</td>
+</tr>
+<tr>
+<td>两者同时变化（Fig. 7，§V-D）</td>
+<td>G32K_L256 等；ResNet18 全网</td>
+<td>同上</td>
+<td>Fused4 @G32K_L256：周期 30.6%，能量 83.4%，面积 76.5%；G64K_L256 周期更低但能量面积更高；G64K_L100K 性能与 G64K_L256 相近但能量面积剧增；Fused16 性能最高、面积更大</td>
+<td>联合调节优于单调一项（Takeaway 3）；Fused4 与 Fused16 构成性能-面积 Pareto</td>
+<td>仅 ResNet18；周期数为存储系统口径</td>
+</tr>
+</tbody></table>
+<p><strong>三个头条数字的基线核对【原文 摘要、§V-D】</strong>：30.6% &#x2F; 83.4% &#x2F; 76.5% 均相对”AiM-like，G2K_L0”基线——即 GDDR6-AiM 架构加一个 GBcore、16 个 1-bank 轻量 PIMcore、GBUF 2 KB、无 LBUF、逐层数据流【原文 §V-A3】；对照的 PIMfused 配置是 <strong>Fused4（4 个 4-bank PIMcore）在 G32K_L256（GBUF 32 KB、LBUF 256 B）</strong>。面积”降到 76.5%”意为面积是基线的 76.5%（减少 23.5%）。</p>
+<p><strong>1-bank 与 4-bank 条件【原文 §V-B–D】</strong>：Fused16（1-bank，16 核）性能最好但面积高出基线 55–72%；Fused4（4-bank，4 核）性能略低、面积只有基线的 45–63%，能量略优（tile 少 → 复制与重算少）。摘要选择报告 Fused4 的数字，因为它在三项 PPA 上同时优于基线。</p>
+<p><strong>前 8 层与全网的差距【推导】</strong>：Fused16 在前 8 层上可把周期降到 3.8%–6.5%，全网却只能到 43.7%–57.7%。差距来自两部分：深层按逐层执行，其周期与基线相同，在全网中占比随层数增加；融合内核的边界重组也引入 GBUF 传输。用加权平均估算：若前 8 层融合后周期为基线前 8 层的 4%，深层周期不变，则全网周期比 $&#x3D;0.04,w+(1-w)$，其中 $w$ 为前 8 层在基线总周期中的占比；令其等于 0.437，解得 $w\approx0.58$，即前 8 层约占 ResNet18 基线存储周期的一半多——这与浅层特征图大、传输量大的直觉一致。论文 §I 提到的”性能 +91.2%”应与前 8 层场景相关，但该处未说明指标，本文不作进一步推断。</p>
+<p><strong>公平性与口径分析</strong>【推导】：</p>
+<ul>
+<li><strong>面积收益的来源</strong>：Fused4 只有 4 个 PIMcore，基线有 16 个；论文自己也指出 Fused4 的面积优势来自更少的核。因此 76.5% 的面积主要是”PIMcore 数量减 3&#x2F;4 抵消了 GBUF 从 2 KB 增到 32 KB 与新增 LBUF”的结果，不能归功于数据流本身。若比较 Fused16，面积反而更高。</li>
+<li><strong>能量收益较小</strong>（83.4%）：GBUF 增大 16 倍带来静态与访问能量，近 bank 访问又只按 40% 计，融合节省的是”本来就不算太贵”的传输；论文在结论中也把改进 DRAM 能量估计列为未来工作。</li>
+<li><strong>性能口径</strong>：存储周期数不等同于延迟，冗余计算（+17%）的 MAC 时间未计入。</li>
+<li><strong>基线选择</strong>：只与 AiM-like 比较，没有与 McDRAMv2 式专用传输核或主机中转方案做同框架量化；PIMFlow 的 4 GBUF 也未纳入。</li>
+<li><strong>覆盖面</strong>：仅 ResNet18、仅推理；训练与更多网络列为未来工作。</li>
+<li><strong>精度</strong>：融合与重算不改变数值；论文未报告精度实验。</li>
+</ul>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><p><strong>适用范围</strong>【原文 + 推导】：(1) 深层通道多、空间小，空间 tile 不足以喂饱 PIMcore，论文只能退回逐层，融合的收益随深度衰减——全网周期只降到 30.6%–57.7%，而前 8 层可到 3.8%–6.5%。(2) 权重体量大的融合内核需要大 GBUF，与 DRAM die 面积约束冲突。(3) GBUF 顺序访问的瓶颈在边界重组与权重广播时仍然存在。(4) 只评估了 4×4 与 2×2 两种 tile，没有做 tile 尺寸的搜索。</p>
+<p><strong>规模扩展性【推导】</strong>：通道数更多的网络（如 ResNet50 或 ViT）在浅层就有 64–256 个通道，单个 tile 的中间结果更大（§6.4 表中 16 KB–232 KB），在 DRAM die 的缓冲预算下只能 spill 到 bank；而 bank 带宽在所有 PIMcore 同时 spill 时是否足够，论文没有讨论。另外，PIMcore 数量固定为 4 或 16，对层数更深、分支更多的网络（如 DenseNet 的多次 concat）如何划分融合内核，论文也没有给出通用规则。</p>
+<p><strong>反例一【假设】：通道数极多、空间极小的网络。</strong> 设某层输出 7×7×512，按 2×2 切 tile 只有 4 个且每个仅 3×3，16 个 PIMcore 中 12 个空闲；冗余计算比接近 $(5&#x2F;3)^2-1&#x3D;178%$。预期 PIMfused 在此类层上不优于逐层。<strong>验证方法</strong>：在 trace 生成器中强制对 ResNet18 layer4 使用融合数据流，比较周期数与逐层版本。</p>
+<p><strong>反例二【假设】：LBUF 极小时输入 tile 反复从 bank 读。</strong> 融合数据流让 LBUF 复用激活；若 LBUF &#x3D; 0，每个输出通道、每个卷积抽头都要重新访问本地 bank。虽然仍是核内访问，但 bank 带宽可能成为新瓶颈。验证：在 Fig. 5（无 LBUF）与 Fig. 6（有 LBUF）之间对比 Fused16 的周期数差，若差距大于 30% 则说明 LBUF 是融合数据流的必要条件而非锦上添花——论文的 Takeaway 2 已部分支持这一点。</p>
+<p><strong>反例三【假设】：多分支网络。</strong> ResNet 的残差分支在 ADD 处汇合，论文把 ADD_RELU 放到 PIMcore 或 GBcore；若两个分支的 tile 不在同一 bank，ADD 需要跨 bank 取数。验证：检查 ResNet18 中每个 BasicBlock 的 ADD 是否触发了 PIM_BK2GBUF&#x2F;PIM_GBUF2BK，并统计其在总周期中的占比。</p>
+<p><strong>实现复杂度与隐含假设【推导】</strong>：PIMfused 要求 PIMcore 支持残差加法与池化，并且命令要能并发驱动所有 PIMcore；它假设输入激活可以按空间段预先分布到各 bank（这需要主机或编译器在运行前完成一次分布，论文未讨论这次分布的开销）；它还假设所有 PIMcore 的 tile 大小相同、同步推进，对不能整除的层只能退回逐层。这些假设在真实部署中都需要额外的编译器支持。</p>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>适用性判断【推演】</strong>：端侧 NPU 通常没有 DRAM-PIM，但有多核 + 共享内存（DDR&#x2F;LPSS）+ 片上 SRAM 的层次，其”跨核&#x2F;跨通道依赖”与 PIM 的”跨 bank 依赖”同构。PIMfused 的核心思想——<strong>按空间维切分让每个核在本地闭合一个 tile 的多层计算，把广播对象从激活换成权重</strong>——可以直接迁移到多核 NPU 的 tiling 与融合策略中；而它的教训（深层退回逐层、需要大缓冲装权重、边界仍要重组）也同样适用。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>按 $(o_x,o_y)$ 切 tile 替代按 $c_{out}$ 切</td>
+<td>多核 NPU 融合时中间张量跨核&#x2F;跨通道传输</td>
+<td>空间切分使依赖留在本地</td>
+<td>端侧核间有 NoC，可直接传输，但带宽与功耗仍贵</td>
+<td>tiling pass 以”每核闭合一个空间 tile”为约束</td>
+<td>跨核传输字节、DDR 字节</td>
+</tr>
+<tr>
+<td>GBUF 广播权重、LBUF 复用激活</td>
+<td>权重多播 vs 激活多播的选择</td>
+<td>切分维度决定广播对象</td>
+<td>端侧权重通常在 DDR，多播经 NoC 或共享 L2</td>
+<td>权重预取到共享缓冲并多播</td>
+<td>多播带宽、L2 命中率</td>
+</tr>
+<tr>
+<td>浅层融合、深层逐层</td>
+<td>融合断点选择</td>
+<td>以 tile 数是否喂饱核、权重是否装得下为判据</td>
+<td>端侧核数与 SRAM 容量不同</td>
+<td>断点规则：$T\ge$ 核数且 $\sum\mathcal{W}\le S_{\mathrm{shared}}$</td>
+<td>融合子图数、PE 利用率</td>
+</tr>
+<tr>
+<td>边界由 GBUF 重组</td>
+<td>融合子图之间的 Tensor 放置</td>
+<td>边界只重组一次，内部零跨核</td>
+<td>端侧可让下一子图直接从上一子图的输出所在的核读取</td>
+<td>内存规划时把边界张量标记为”需重分布”</td>
+<td>重分布字节</td>
+</tr>
+<tr>
+<td>LBUF 并发 &#x2F; GBUF 顺序</td>
+<td>共享资源的串行化</td>
+<td>并发本地访问优于串行共享访问</td>
+<td>端侧共享 L2&#x2F;NoC 也可能串行化</td>
+<td>代价模型区分本地&#x2F;共享路径</td>
+<td>共享资源占用率</td>
+</tr>
+</tbody></table>
+<p><strong>融合与调度专项分析【推演】</strong>：</p>
+<ul>
+<li><strong>直线网络到多分支 DAG</strong>：PIMfused 用 PIMcore 内的 ADD_RELU 与 GBcore 处理残差；端侧编译器应把分支汇合节点安排在持有两个分支 tile 的核上，或在汇合处做一次显式的跨核拷贝。</li>
+<li><strong>Kernel &gt; Stride 的重叠行</strong>：§6.3 的 $r_k$ 公式直接给出 tile 的 halo；论文用重算（+17%）换取零传输，端侧可选择驻留（占 SRAM）或重读（多 DMA），由代价模型决定。</li>
+<li><strong>Tile 高度、Buffer 与流水线联动</strong>：tile 越小冗余越大但中间 tile 越小（§6.4 表），存在”中间 tile 恰好装入本地 SRAM”的临界 tile 高度；Double Buffer 要求本地 SRAM 同时容纳两个 tile 的输入，临界值减半。</li>
+<li><strong>延迟最优与 DDR 搬运量最优</strong>：融合减少跨核&#x2F;DDR 传输但增加 MAC，二者可能在某个 tile 尺寸交换次序；维护 Pareto 前沿。</li>
+</ul>
+<p><strong>迁移建模思路（迁移建议，非论文结论）【推演】</strong>：固定参数——核数、每核本地 SRAM 容量、共享缓冲容量与其串行访问规则、本地与共享路径的有效带宽、权重多播成本；决策变量——每层切分维度（通道或空间）、融合内核边界、tile 边长、重叠行策略（重算&#x2F;驻留&#x2F;重读）；状态——已完成的融合内核、各核当前持有的 tile 与中间数据位置、共享缓冲占用；约束——依赖合法性、本地 SRAM 容量、tile 整除、共享缓冲一次一源的访问规则；目标 A——端到端延迟，目标 B——跨核&#x2F;DDR 传输字节数。历史信息中必须保留”每个中间 tile 当前在哪一级存储、还被哪些消费者需要”，否则边界重组与释放时机会算错。小规模子图用穷举建立 oracle；整网用逐层贪心（按 §6.3 的 $r_k$ 与 $\rho_k$ 估计）加局部搜索，并明确其非最优性。</p>
+<p><strong>PIM 思想对端侧 NPU + 共享内存系统的启发【推演】</strong>：</p>
+<ol>
+<li><strong>把”数据在哪里算”放在”怎么算”之前</strong>：PIMfused 的全部收益来自改变数据驻留位置而非计算方式；端侧编译器应把”tile 的中间数据不离开本核 SRAM”作为融合的首要约束。</li>
+<li><strong>广播对象与切分维度绑定</strong>：按通道切分就要广播激活，按空间切分就要广播权重；端侧应选”更小的那个作为广播对象”——浅层激活大、权重小，正适合空间切分。</li>
+<li><strong>共享缓冲的串行化是隐形瓶颈</strong>：GBUF 一次读一个 bank 等价于端侧共享 L2 或 NoC 的单端口争用；代价模型要区分本地与共享路径的带宽。</li>
+<li><strong>深层要有退路</strong>：当 tile 数不足以喂饱核或权重装不下时，融合反而有害；编译器需要逐层判断而非全局一刀切。</li>
+<li><strong>用共享内存做多核间的”边界重组”</strong>：PIMfused 只在融合内核边界经 GBUF 重组，端侧可把边界张量放在共享内存并由消费者直接读取，避免额外的 DDR 往返。</li>
+</ol>
+<p><strong>一个 AIISP 的例子【推演】</strong>：多帧降噪网络的浅层是 3×3 卷积链，输入 112×112×8（8 帧×RGB 取平均后按通道拼接），输出通道 16、32、64。若 4 个 NPU 核按通道切分，每层边界都要把 112×112×64 的中间图经共享 L2 重组；若按空间 2×2 切分，每核在 56×56 的 tile（含 halo 后第一层需算 60×60）上算完三层，中间数据留在各核 SRAM（最大的中间 tile 是第二层输出的 58×58×32 ≈ 105 KB INT8，SRAM 需 128 KB 以上），权重（三层合计 $1{,}152+4{,}608+18{,}432&#x3D;24{,}192$ 个元素，约 24 KB）经共享缓冲多播一次。这正是 PIMfused 在端侧的对应物：用空间切分把依赖锁在核内，用多播把小权重复用到所有核。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>建立 Baseline：端侧多核 NPU 上 ResNet18 前 8 层的逐层执行（按通道切分）</td>
+<td>原始编译器</td>
+<td>正确性、延迟、跨核&#x2F;DDR 传输字节</td>
+<td>可重复</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小机制：前两层按空间切成与核数相同的 tile，每核闭合计算</td>
+<td>E0</td>
+<td>跨核传输字节、延迟、MAC 数</td>
+<td>跨核字节显著下降，延迟不劣化</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多层&#x2F;分支子图：前 8 层 + 一个 BasicBlock，比较 2×2 与 4×4 tile、LBUF（本地 SRAM）大小</td>
+<td>E1</td>
+<td>冗余计算比、峰值 SRAM、延迟</td>
+<td>找到冗余与传输的平衡点</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：ResNet18 全网采用”浅层融合、深层逐层”</td>
+<td>原始编译器</td>
+<td>端到端延迟、DDR 字节、功耗、精度</td>
+<td>精度比特一致；延迟或 DDR 字节达到业务阈值</td>
+</tr>
+</tbody></table>
+<p><strong>E1 细节【推演】</strong>：输入 224×224×3 INT8；硬件为端侧多核 NPU 开发板；变量为 tile 数（等于核数）与是否融合；采样 100 次取中位数；预期跨核字节从约 1.2 M（§6.4）降到接近 0，MAC 增加 15%–40%；失败判据：延迟劣化 &gt; 10%，排查权重多播带宽与本地 SRAM 容量。</p>
+<p><strong>E2 细节【推演】</strong>：子图为 ResNet18 前 8 层（含一个 BasicBlock 的残差 ADD）；变量为 tile 划分（2×2 &#x2F; 4×4 &#x2F; 7×7）与本地 SRAM 配额（64 &#x2F; 128 &#x2F; 256 KB）；采集冗余计算比（按 §6.3 公式预测并与实测 MAC 计数对照）、峰值 SRAM、延迟；预期 4×4 比 2×2 的跨核字节相同但冗余更高、中间 tile 更小，存在一个由 SRAM 配额决定的临界 tile；失败判据：所有 tile 划分的延迟均劣于 E0，排查残差 ADD 的跨核取数与共享缓冲争用。</p>
+<p><strong>建议模块与优先级</strong>：(P0) tiling pass 增加”空间切分、全通道闭合”模式；(P0) 代价模型区分本地&#x2F;共享路径；(P1) 融合断点规则（tile 数 ≥ 核数且权重装得下）；(P2) 边界张量的共享内存放置。一天内可验证：前两层融合能否消除跨核传输；长期投入：多分支 DAG 的 tile 对齐与共享内存规划。<strong>测试用例</strong>：单层按空间切分的输出与参考实现逐元素一致；融合内核内跨核传输计数为零；边界重组字节数等于边界层输出大小。</p>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><ul>
+<li><strong>一句话思想</strong>：跨 bank 传输是逐层”按通道切分”的后果；按空间切 tile 让每个 PIMcore 本地闭合多层计算，核内零跨 bank 传输，深层退回逐层。</li>
+<li><strong>核心问题</strong>：近存 DRAM-PIM 上 CNN 的层间重组与跨 bank 传输。</li>
+<li><strong>关键关系式</strong>：$V_{\mathrm{LB}}&#x3D;3,H_kW_kC_k$（层边界经 GBUF）对 $V_{\mathrm{fused}}&#x3D;0$（核内）；$r_k&#x3D;(r_{k+1}-1)s_{k+1}+k_{k+1}$（tile 的 halo）；$S_{\mathrm{GBUF}}\ge\sum\mathcal{W}$、$S_{\mathrm{LBUF}}\ge r_k^2C_k$（缓冲条件）【推演】。</li>
+<li><strong>核心算法</strong>：浅层融合内核 → GBUF 广播权重、PIMcore 本地算全部通道 → 边界重组 → 深层逐层。</li>
+<li><strong>收益机制</strong>：消除核内跨 bank 传输、保留 bank 级并行、权重复用；代价是 halo 复制与重算。</li>
+<li><strong>局限性</strong>：仅 ResNet18；周期数口径；面积收益来自核数减少；深层退化；无代码。</li>
+<li><strong>工程迁移价值</strong>：空间切分闭合 tile、广播对象与切分维度绑定、共享缓冲串行化建模。</li>
+<li><strong>下一步实验</strong>：§13 的 E1。</li>
+</ul>
+<p><strong>卡片使用说明【推演】</strong>：把这张卡片与第 04 篇（ACCO）对照阅读会很有收获——两者都在做 fused-layer，但目标硬件相反：ACCO 面向有片上全局缓冲的加速器，融合的目的是让中间激活留在片上、省 DRAM；PIMfused 面向没有大缓冲的近存 PIM，融合的目的是让依赖留在 bank 内、省跨 bank 传输。同一个”空间切 tile”的思想在两种硬件上分别对应”减少 DDR 字节”与”减少共享总线占用”，迁移到端侧 NPU 时两者都要同时考虑。</p>
+<p><strong>可迁移设计原则</strong>：</p>
+<ol>
+<li><strong>依赖留在本地优先于传输更快</strong>：改变切分维度消除跨单元依赖，通常优于优化传输路径；适用于卷积等局部算子，不适用于全连接&#x2F;注意力等全局归约。</li>
+<li><strong>广播较小的那个操作数</strong>：按通道切分广播激活，按空间切分广播权重，选体积小的；不适用于权重与激活都很大的层。</li>
+<li><strong>共享资源要按串行建模</strong>：GBUF 一次一 bank、共享 L2 单端口，都是隐藏的串行化点。</li>
+<li><strong>融合要有退路</strong>：tile 数不足或权重装不下时退回逐层，逐层判断。</li>
+<li><strong>缓冲大小由复用对象决定</strong>：复用权重要大 GBUF，复用激活只需小 LBUF；先定复用对象再定容量。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><p><strong>概念选择题</strong></p>
+<ol>
+<li>近存 PIM 上逐层数据流产生跨 bank 传输的根本原因是？A. bank 之间没有总线；B. 按输出通道切分使下一层需要所有 bank 的数据；C. GBUF 容量太小；D. PIMcore 算力不足。</li>
+<li>PIMfused 融合数据流中，GBUF 与 LBUF 分别复用什么？A. 激活、权重；B. 权重、激活；C. 都复用权重；D. 都复用激活。</li>
+<li>为什么深层要退回逐层数据流？A. 深层权重太小；B. 深层空间维小、tile 数不足以分配给 PIMcore 且权重大；C. 深层没有卷积；D. 深层的 bank 更多。</li>
+</ol>
+<p><strong>公式与数值推导题</strong><br>4. 用 §6.3 的 $r_k$ 公式计算：末层 tile 高 $t&#x3D;7$，上面一层是 3×3 步长 1 卷积，再上面是 7×7 步长 2 卷积，求最上层需产出的行数与输入行数。<br>5. 对 §6.4 的两层，若 GBUF 为 8 KB，权重需要分几块经 GBUF 广播？若 Fused4 的 4 个 PIMcore 同时消费这些权重，总 GBUF 读量为多少？</p>
+<p><strong>算法手推题</strong><br>6. 按 §7.4 的步骤，写出 Fused16（$t&#x3D;14$）下 PIMcore5 处理第 2 行第 2 列 tile 时第 5–8 步的数据量。<br>7. 若把最大池化改由 GBcore 执行，§7.4 的命令序列会多出哪些步骤？哪些步骤会成为跨 bank 传输？</p>
+<p><strong>工程设计题</strong><br>8. 为多核端侧 NPU 设计一个”空间切分闭合 tile”的融合 pass，说明如何选择 tile 数、如何在核间多播权重、如何处理 BasicBlock 的残差 ADD。<br>9. 给定共享 L2 单端口的端侧 SoC，建立一个区分本地 SRAM 访问与共享 L2 访问的代价模型，并说明如何用它判断某个融合子图是否应当退回逐层。</p>
+<p><strong>反例分析题</strong><br>10. 某网络浅层输出 14×14×256、权重 1.2 MB，共 16 个 PIMcore。判断 PIMfused 的融合数据流是否仍有收益，并用 §6.3 的关系式给出定量依据与验证方案。</p>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><ul>
+<li><strong>前置</strong>：Alwani et al., Fused-Layer CNN Accelerators, MICRO 2016——融合数据流与 halo 重算的来源。</li>
+<li><strong>前置</strong>：Kwon et al., GDDR6-AiM, IEEE JSSC 2023【原文 引用 4】——本文架构的基础，重点读 GBUF 广播与 PIMcore 的 MAC&#x2F;BN&#x2F;ReLU。</li>
+<li><strong>直接相关</strong>：Gilbert, Wu, Emer, Sze. LoopTree: Exploring the Fused-Layer Dataflow Accelerator Design Space. IEEE TCAS-AI 2024【原文 引用 7】——融合数据流设计空间的系统方法。</li>
+<li><strong>直接相关</strong>：Shin et al., PIMFlow: Compiler and Runtime Support for CNN Models on Processing-in-Memory DRAM. CGO 2023【原文 引用 6】——4 个 GBUF 的 AiM 扩展，可与本文对比。</li>
+<li><strong>直接相关</strong>：Cho et al., McDRAM v2. IEEE Access 8, 2020【原文 引用 10】——专用传输核路线。</li>
+<li><strong>工具</strong>：Luo et al., Ramulator 2.0. IEEE CAL 2023；Wu, Emer, Sze, Accelergy. ICCAD 2019【原文 引用 11、12】。</li>
+<li><strong>阅读顺序</strong>：Fused-Layer → GDDR6-AiM → LoopTree → PIMfused → PIMFlow&#x2F;McDRAMv2。读 PIMfused 时建议把 Fig. 1 画成自己的 4-bank 草图并标出每一次 bank→GBUF→bank 的路径，再对照表 I 的命令名理解 §III-B；由于论文没有公式，读者可先用本文 §6 的关系式在自己的网络形状上估一遍传输量与冗余比，再去看 Fig. 5–7 的趋势，会更容易把”缓冲大小—复用对象—PPA”三者的因果串起来。</li>
+</ul>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ol>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2511.07985">arXiv:2511.07985</a>（v1，2025-11-11）。</li>
+<li>Devaux. The True Processing In Memory Accelerator. Hot Chips 2019（UPMEM）。</li>
+<li>Kwon et al. A 20nm 6GB Function-in-Memory DRAM. ISSCC 2021（三星 FIM）。</li>
+<li>He et al. Newton: A DRAM-Maker’s Accelerator-in-Memory Architecture for Machine Learning. MICRO 2020.</li>
+<li>Kwon et al. A 1ynm 1.25V 8Gb 16Gb&#x2F;s&#x2F;pin GDDR6-Based Accelerator-in-Memory. IEEE JSSC 58(1), 2023（GDDR6-AiM）。</li>
+<li>Shin et al. PIMFlow. CGO 2023.</li>
+<li>Gilbert, Wu, Emer, Sze. LoopTree. IEEE TCAS-AI 2024.</li>
+<li>Cho et al. McDRAM v2. IEEE Access 8, 2020.</li>
+<li>Luo et al. Ramulator 2.0. IEEE CAL 23(1), 2023；Wu, Emer, Sze. Accelergy. ICCAD 2019。</li>
+</ol>
+<!-- 事实核对记录
+- 作者、arXiv 版本：arXiv HTML 页眉与 PDF 首页，已核对；作者单位与会议：两处均未标注，未核对。
+- 架构、命令表 I、数据流描述、三组实验的正文数字（6.5%/57.7%、30.2%/3.8%/14.2%、67.9%/43.7%/1.1×、30.6%/83.4%/76.5%、+18.2%/+17.3%/+91.2%）：arXiv HTML 正文，已核对。
+- 图 5–7 的其余数据点：HTML 未渲染，未核对。
+- 论文无显式公式；§6 的全部关系式与手算数值为本文自建（【推演】），已用脚本复算（逐层 GBUF 传输 1,204,224；Fused16 冗余 L0 +38.9%/L1 +30.6%；Fused4 +18.7%/+14.8%）。
+- ResNet18 前两层的张量尺寸按标准 ImageNet 结构假定，论文未给出其"前 8 层"的具体定义。
+- 代码：论文未给出链接。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/CNN/" class="print-no-link">#CNN</a>
+      
+        <a href="/tags/PIM/" class="print-no-link">#PIM</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-06-pimfused-fused-layer-pim/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-07-hybrid-vit-edge-accelerator-layer-fusion/" title="AI Infra 论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-05-fadiff-fusion-aware-differentiable-scheduling/" title="AI Infra 论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合">
+                        <span class="hidden-mobile">AI Infra 论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

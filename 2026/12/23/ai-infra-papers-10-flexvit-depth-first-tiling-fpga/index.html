@@ -1,0 +1,1712 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers（Hubert Dymarkowski, Xingjian Fu, Rappy Saha, Jude Haris, José Cano &#x2F; School of Computing Science, University of Glasgow">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-10-flexvit-depth-first-tiling-fpga/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers（Hubert Dymarkowski, Xingjian Fu, Rappy Saha, Jude Haris, José Cano &#x2F; School of Computing Science, University of Glasgow">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T05:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:16:01.569Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="FPGA">
+<meta property="article:tag" content="ViT">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 13:30" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          36k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          301 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers（Hubert Dymarkowski, Xingjian Fu, Rappy Saha, Jude Haris, José Cano &#x2F; School of Computing Science, University of Glasgow，arXiv 2026-06）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2606.31938">arXiv:2606.31938</a> · <a target="_blank" rel="noopener" href="https://github.com/gicLAB/FlexViT">代码</a> · 本文约 1.2 万字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（§I–§VII、Table I–V、Algorithm 1、Figure 1–3；该版本没有附录）；另外阅读了 GitHub 仓库中 <code>src/src/secda_delegates/vit_delegate/v9/</code> 下的调度器、PE 与主机驱动源码，用于 §6 的搬运量公式与 §8 的实现分析。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Hubert Dymarkowski、Xingjian Fu、Rappy Saha、Jude Haris、José Cano；School of Computing Science, University of Glasgow, Scotland, UK</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv v1，2026-06-30（cs.AR）；论文正文未标注会议</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2606.31938">arXiv:2606.31938</a>；<a target="_blank" rel="noopener" href="https://github.com/gicLAB/FlexViT">github.com&#x2F;gicLAB&#x2F;FlexViT</a></td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>端侧 FPGA 加速器、ViT 推理、软硬件协同设计</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>标准 ViT（ViT-T、DeiT-T、Swin-T）与混合 ViT（MobileViT-S、EfficientViT-b1）的 INT8 FC&#x2F;CONV 层；PYNQ-Z2 开发板（AMD Zynq-7000 SoC：ARM Cortex-A9 + FPGA fabric），综合时钟 200 MHz</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等。需要：GEMM 分块与数据流（weight-stationary &#x2F; output-stationary）、im2col、INT8 量化与重定标、FPGA 的 BRAM&#x2F;DSP 资源模型、AXI-Stream&#x2F;DMA 基本概念</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>PYNQ-Z2 板卡、SECDA-TFLite 工具链、Xilinx HLS&#x2F;Vivado（论文未说明具体版本）；官方仓库包含 5 个 INT8 TFLite 模型、已综合的 bitstream（.bit&#x2F;.hwh）与 SystemC 加速器源码</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：FlexViT 把 ViT 里的 FC 层和 CONV 层统一成一个 INT8 GEMM 引擎，用”按层在两种数据流之间切换”解决形状差异，用”归约维 K 不切分、单趟累加”消灭片外部分和（partial sum），在一块低端 FPGA 上实测得到算子级 2.74× 、端到端 1.40× 的加速。</p>
+<p><strong>问题、发现、方案、效果、限制</strong>【原文】：ViT 在边缘设备上的困难不只是计算量大，更在于现代”混合 ViT”同时包含 FC 与 CONV，张量形状差异极大，而既有 FPGA 加速器要么只支持 FC 主导的标准 ViT，要么只支持某一种混合架构，且多数依赖高端 FPGA 的大片上缓存（§I、Table I）。作者发现三件事可以利用：（1）CONV 经 im2col 后与 FC 一样是 GEMM，因此一个引擎就够；（2）GEMM 的行数 $N$ 与列数 $M$ 谁大谁小因层而异，所以”广播谁、切分谁”应当在运行时按层选择；（3）绝大多数层的归约深度 $K$ 不超过 1024，只要片上缓冲能装下一个 tile 的完整 $K$ 深度，部分和就可以全程留在寄存器里，不需要写回 DRAM。据此他们提出了统一的 GEMM 引擎 + 双模数据流（Input-Broadcast &#x2F; Weight-Broadcast）+ depth-first tiling（单趟累加），在 PYNQ-Z2 上对 5 个 ViT 模型做了实测：加速器执行的 FC&#x2F;CONV 层加速 1.77×–2.74×，端到端加速 1.24×–1.40×，资源占用 BRAM 83.9%、DSP 71.8%、LUT 69.3%，整板功耗 2.19–2.29 W（§V）。限制也很清楚：Softmax、LayerNorm、reshape 等”Other”算子仍留在 CPU 上，在混合 ViT 上它们占了一半以上时间，所以端到端收益被 Amdahl 定律压制（§V-B1）；执行模型仍是逐层（layer-by-layer）的，作者在结论里把”缓解内存瓶颈的系统级优化”列为未来工作。</p>
+<p><strong>全文阅读地图</strong>：背景（§II：标准 ViT &#x2F; 混合 ViT &#x2F; 端侧加速器与 SECDA-TFLite）→ 瓶颈（§III：层异构、维度差异、资源受限，Table II 给出 CPU 上 FC&#x2F;CONV&#x2F;Other 的耗时占比）→ 核心洞察（§III-A 统一 GEMM；§III-B 双模数据流与 Algorithm 1；§III-C 单趟累加与缓冲深度 $T_K&#x3D;1024$）→ 硬件实现（§IV：Scheduler、ReadInp&#x2F;ReadWgt&#x2F;ReadBias、GEMM Engine、PPU，Table III 给出架构参数）→ 实验（§V：Table IV 模型、Table V 延迟能耗、Figure 3 资源）→ 相关工作（§VI）→ 结论（§VII）。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进：从-CPU-到统一-GEMM-引擎"><a href="#3-1-技术演进：从-CPU-到统一-GEMM-引擎" class="headerlink" title="3.1 技术演进：从 CPU 到统一 GEMM 引擎"></a>3.1 技术演进：从 CPU 到统一 GEMM 引擎</h3><p><strong>第一代：直接在 CPU 上跑</strong>。最原始的做法是把 INT8 量化的 TFLite 模型交给带 NEON SIMD 的 ARM 核执行。当时采用它的原因很朴素——不需要任何硬件开发，模型转换完就能部署。它的计算流程是逐算子顺序执行：每个算子从 DDR 读入全部输入和权重，算完把输出写回 DDR。对于 ViT 这种参数量大的模型，复杂度是 $O(\text{MACs})$ 的计算与 $O(\text{参数量}+\text{激活量})$ 的访存，而 Cortex-A9 这类核的有效算力只有约 1 GMAC&#x2F;s 量级（【推演】由 Table V 反推：ViT-T 的 FC+CONV 约 1.07 GMAC 用了 0.94 s），所以 ViT-T 要 2.04 s、Swin-T 要 7.67 s（Table V）。</p>
+<p><strong>第二代：面向 FC 主导 ViT 的 FPGA 加速器</strong>。这类工作（论文 §VI 提到的 Auto-ViT-Acc、VAQF、ME-ViT、ViA、ViTA 等）把注意力块里的矩阵乘映射成脉动阵列或向量 MAC，配合混合量化、token 剪枝&#x2F;合并来减少计算。它们的数据流大多是固定的——典型的是 weight-stationary 或 output-stationary——并在片上放入较大的权重&#x2F;激活缓冲。这些方案解决了”FC 层算得慢”的问题，但遗留了两个问题：一是只能处理 FC（或某个特定模型）这一种计算模式；二是为容纳大缓冲，往往需要 ZCU102、Alveo U50 等高端 FPGA，功耗 18–39 W（§V-C）。</p>
+<p><strong>规模与架构变化带来的瓶颈</strong>。MobileViT、EfficientViT 这类混合 ViT 专门为端侧设计：用卷积提取局部特征，用轻量 transformer 块提取全局信息（§II-B）。它们的计算图里 CONV 与 FC 并存，而且形状差异极大——EfficientViT 的序列长度从 stem 的 12,000 个 token 跌到后面阶段的 49 个，通道数从 MobileViT 早期的 16 到 EfficientViT 的 1536（§III-B）。CONV 经 im2col 之后变成”又高又瘦”的矩阵：空间维 $N$ 很大而通道维 $M$ 很窄。固定数据流在这种形状上会出现两种浪费：一部分核心没活干（利用率低），以及为对齐 tile 而做的 padding 带来无效搬运。</p>
+<p><strong>第三代：混合 ViT 专用加速器</strong>。Shao et al.（ISCAS 2024）和 M2ViT（TVLSI 2025）分别针对 EfficientViT 设计了专用加速器，但它们运行在 ZCU102 上，逻辑资源是 PYNQ-Z2 的 10 倍以上；Shao et al. 的 DSP 利用率 40.6% 也对应 1000 多个 DSP，接近 PYNQ-Z2 总量的 5 倍（§V-C）。另外 ViTA 的吞吐是由综合结果估算的而非实机运行（§V-C）。</p>
+<p><strong>本文的位置</strong>：FlexViT 选择在”低端 FPGA + 实测端到端”这个约束下做通用性——不追求某个算子的极致效率，而是用一个可重构的 GEMM 引擎覆盖所有 FC&#x2F;CONV 层，用按层切换的数据流适应形状差异，用小缓冲下的单趟累加避免部分和回写。它属于”以灵活性换通用性、以软硬件分工换简洁性”的一类设计。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>ViT 块就是四个 GEMM</strong>【推导】。一个标准 transformer 块包含 $Q,K,V$ 投影、输出投影和两层 MLP，它们全是矩阵乘。以 ViT-T（patch 16、输入 $224\times224$、宽度 $D&#x3D;192$、12 层）为例，$224&#x2F;16&#x3D;14$，所以有 $14\times14&#x3D;196$ 个 patch，加上 1 个 class token 共 197 个 token，即 $N&#x3D;197$。四组 GEMM 的 $(N, M, K)$ 分别是：QKV 投影 $(197, 576, 192)$、输出投影 $(197, 192, 192)$、MLP 第一层 $(197, 768, 192)$、MLP 第二层 $(197, 192, 768)$。论文 §III-B 正是用 $(N, M, K)$ 三个维度描述每个被卸载的层：$N$ 是输入行数（通常来自空间 patch），$M$ 是输出列数（滤波器或神经元个数），$K$ 是归约维。</p>
+<p><strong>im2col：把卷积展开成矩阵乘</strong>。直观例子（一维）：输入序列 $[1,2,3,4]$，卷积核 $[a,b]$，步长 1，直接卷积得到三个输出 $[a+2b,\ 2a+3b,\ 3a+4b]$。im2col 把每个窗口拉成一列，得到矩阵 $\begin{bmatrix}1&amp;2&amp;3\2&amp;3&amp;4\end{bmatrix}$（$K&#x3D;2$ 行，$N&#x3D;3$ 列），再与核向量 $[a,b]$ 做矩阵乘，结果完全相同。对二维卷积，$N&#x3D;H_{out}\cdot W_{out}$，$K&#x3D;C_{in}\cdot k_h\cdot k_w$，$M&#x3D;C_{out}$。代价是输入被复制了 $k_h\cdot k_w$ 份（3×3 卷积是 9 份）。</p>
+<p><strong>GEMM 分块与”广播 &#x2F; 切分”</strong>。一个 $N\times M$ 的输出通常被切成 $T_N\times T_M$ 的 tile。每算一个 tile 需要一个 $T_N\times K$ 的输入子块和一个 $T_M\times K$ 的权重子块。当有 $C$ 个并行核心时，有两种分法：让所有核心共用同一个输入子块、各拿不同的权重子块（输入”广播”、权重”切分”），或反过来。前者让输入被复用 $C$ 次，后者让权重被复用 $C$ 次。经典数据流分类（weight-stationary、output-stationary 等）描述的是”哪个操作数在 PE 阵列里保持不动”，而 FlexViT 的双模讲的是”哪个操作数在核心之间广播”，两者正交。</p>
+<p><strong>部分和与归约维切分</strong>。每个输出元素是长度为 $K$ 的点积。如果片上缓冲装不下整个 $T_N\times K$ 的输入子块，就必须把 $K$ 切成几段，分段累加，中间结果（部分和）得先写到某处再读回来继续累加。若写回 DDR，每次额外 pass 每个输出就多 8 B 的往返（写 4 B + 读 4 B），而最终输出本身只有 1 B。</p>
+<p><strong>INT8 量化与重定标</strong>。INT8 矩阵乘的累加值需要乘一个缩放因子并 saturate 到 int8：$y&#x3D;\mathrm{clip}(\mathrm{round}(S\cdot \mathrm{acc}+b))$。TFLite 里这个缩放用定点乘法加右移实现，$S\approx M\cdot2^{-n}$（§IV-D）；FC 层用 per-tensor 缩放，CONV 层用 per-channel 缩放（§IV-D）。当输入、权重都带零点（zero-point）时，还要减去 $\sum a$、$\sum w$ 相关的修正项——这就是论文里说的”quantization offsets（zero-point correction terms）”（§IV-B）。</p>
+<p><strong>SECDA-TFLite 与 delegate</strong>【原文】。SECDA-TFLite 是基于 SECDA 方法论的 DNN 加速器开发工具包，利用 TFLite 的 delegate 机制把模型的一部分或全部交给自定义硬件执行（§II-C）。它的好处是能在真实模型图与运行时形状上做端到端评测，这对分析混合 ViT 的不规则维度很关键。</p>
+<p><strong>FPGA 的三类资源与”每周期多少次乘加”</strong>【推演】。读这篇论文需要知道 FPGA 为什么要在 DSP、LUT、BRAM 之间做取舍。DSP 是硬化的乘加单元，Zynq-7000 的一个 DSP48E1 每周期可以完成一次 8×8 的乘法（或 25×18 的更大位宽），但数量少（Zynq-7020 共 220 个）；LUT 是通用查找表，数量多（53,200 个），但用 LUT 拼一个 8×8 乘法器大约要消耗上百个 LUT，所以”把一部分乘法放到 LUT”是在用面积换 DSP；BRAM 是片上存储块（每块 36 Kb，共 140 块），容量决定 tile 能开多大、归约维能不能不切分。FlexViT 的选择是：PE 每周期做 $3\times4\times16&#x3D;192$ 次乘加，其中一半走 DSP、一半走 LUT（源码 <code>PE.sc.h</code>），最终 DSP 用了 158 个（71.8%），LUT 用了约 36,900 个（69.3%），BRAM 用了约 118 块（83.9%）。这个分配解释了为什么论文反复强调”在 PYNQ-Z2 的约束下”——换成有 2,760 个 DSP 的 ZCU102，根本不需要这类拆分。</p>
+<p><strong>GEMM 的 padding 利用率</strong>。把维度补齐到 tile 的倍数会让部分计算结果被丢弃。定义核心利用率 $\eta&#x3D;\dfrac{N M}{\tilde N_{pad}\tilde M_{pad}}$，其中 Input-Broadcast 模式下 $\tilde N_{pad}&#x3D;T_N\lceil N&#x2F;T_N\rceil$、$\tilde M_{pad}&#x3D;C T_M\lceil M&#x2F;(C T_M)\rceil$，Weight-Broadcast 模式下两者互换。以 ViT-T 的 QKV 层为例：Input-Broadcast 的 $\eta&#x3D;197\times576&#x2F;(256\times576)&#x3D;77%$，Weight-Broadcast 的 $\eta&#x3D;197\times576&#x2F;(384\times576)&#x3D;51%$；对 §4 那个 $65{,}536\times32$ 的卷积，Input-Broadcast 的 $\eta&#x3D;32&#x2F;192&#x3D;17%$，Weight-Broadcast 的 $\eta\approx99.8%$。利用率与 §6.3 的搬运量公式从两个角度刻画了同一件事：被切分的维度若远小于 $C T$，浪费就大。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CPU-only（NEON，INT8 TFLite）</td>
+<td>逐算子软件执行</td>
+<td>零硬件开发，精度即模型精度</td>
+<td>ViT-T 2.04 s、Swin-T 7.67 s（Table V）</td>
+<td>把占大头的 FC&#x2F;CONV 卸载到 FPGA</td>
+</tr>
+<tr>
+<td>FC 专用 ViT 加速器（ViTA、ViA、Auto-ViT-Acc 等）</td>
+<td>固定数据流 + 量化&#x2F;剪枝</td>
+<td>FC 层效率高</td>
+<td>不支持 CONV；部分工作只报估算值</td>
+<td>统一 GEMM 引擎，CONV 经 im2col 后同样执行</td>
+</tr>
+<tr>
+<td>混合 ViT 专用加速器（Shao et al.、M2ViT）</td>
+<td>针对单一混合架构定制</td>
+<td>该架构上效率高</td>
+<td>依赖 ZCU102 等高端 FPGA；泛化性差</td>
+<td>以 PYNQ-Z2 为目标， $C&#x3D;3$ 核、$64\times64$ tile、$T_K&#x3D;1024$</td>
+</tr>
+<tr>
+<td>FlexViT</td>
+<td>统一 GEMM + 双模数据流 + 单趟累加</td>
+<td>同时支持标准&#x2F;混合 ViT，实测端到端，开源</td>
+<td>“Other”算子留在 CPU；逐层执行；无各创新的消融实验</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><p><strong>输入、输出与目标</strong>【原文】。输入是转换为全 INT8 TFLite 格式的 ViT 模型（Table IV：ViT-T 5.7 M 参数、DeiT-T 5.7 M、Swin-T 28 M、MobileViT-S 5.6 M、EfficientViT-b1 9.1 M；输入分辨率 $224\times224$ 或 $256\times256$）。输出是与 CPU 执行一致的推理结果（余弦相似度 &gt; 99%，§V-A）。目标是降低端侧推理的端到端延迟，并维持或改善每次推理的能量；评价指标是资源利用率、端到端延迟、每次推理平均能量（§V-A）。</p>
+<p><strong>约束与假设</strong>。硬约束是 PYNQ-Z2 的 FPGA 资源：Zynq-7020 有 220 个 DSP、140 个 36 Kb BRAM、53,200 个 LUT（【推导】器件公开手册数据；论文只给出利用率百分比）。隐含假设有三条：（1）Softmax、LayerNorm、reshape 等非线性或形状类算子不在 FPGA 上执行，由 CPU 负责（§III-A）；（2）CONV 的 im2col 在 CPU 上完成（§III-A）；（3）被卸载层的归约深度 $K$ 大多不超过 1024（§III-C）。</p>
+<p><strong>根因 vs 表象</strong>。表象是”ViT 在 PYNQ-Z2 上跑得慢”。拆开看，根因有三个，分别对应论文 §III 的三小节：</p>
+<ol>
+<li><strong>层异构</strong>（§III-A）：Table II 显示，ViT-T&#x2F;DeiT-T 有 45.14% 的时间在 FC、CONV 仅 1.22%；MobileViT-S 则是 FC 16.20%、CONV 29.93%；EfficientViT-b1 几乎没有 FC（0.54%），CONV 占 40.29%。一个只擅长 FC 的加速器在 EfficientViT 上几乎派不上用场。</li>
+<li><strong>维度差异</strong>（§III-B）：同一模型内部，$N$ 从 12,000 掉到 49，通道从 16 到 1536。CONV 层经 im2col 后是”高而瘦”的矩阵，固定 weight-stationary 数据流在这种形状上要么核心闲置，要么带宽被浪费。</li>
+<li><strong>资源受限</strong>（§III-C）：BRAM 有限就意味着不能靠”把所有东西都放片上”来回避部分和问题；如果 tile 的 $K$ 深度超过缓冲，就必须回写 32 位部分和到主存。</li>
+</ol>
+<p><strong>最小定量例子</strong>【推演】。考虑 MobileViT-S 早期的一个 3×3 卷积（输入 16 通道、输出 32 通道、特征图 $256\times256$）：im2col 后 $N&#x3D;65{,}536$、$K&#x3D;144$、$M&#x3D;32$。如果固定使用”输入广播、权重切分”的模式（每个核心每次处理 64 列，3 个核心共 192 列），那么 $M&#x3D;32$ 只占 192 列中的 1&#x2F;6，每个 tile 步有 5&#x2F;6 的权重加载与输出计算是 padding 造成的浪费。用 §6 推导的公式计算，这一层的片外搬运约 53.2 MB；换成”权重广播、输入切分”则只需 14.2 MB，相差 3.7 倍。这个例子说明：数据流不能静态固定，必须按层选择。</p>
+<p><strong>为什么现有方案不能直接解决</strong>。高端 FPGA 方案靠大缓冲掩盖了形状问题（§V-C 指出它们”容纳大得多的片上缓冲，减少了片外流量”）；FC 专用方案则根本不处理 CONV。要在 PYNQ-Z2 上同时覆盖五类模型，必须同时解决”算什么”（统一 GEMM）、”怎么分”（双模数据流）和”放哪里”（单趟累加）三个问题。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><p>FlexViT 有三项创新，下面逐项回答七个问题：观察到什么？为什么可利用？改变了哪一步？收益来自哪种机制？代价是什么？去掉会怎样？属于新思想、组合还是工程贡献？</p>
+<h3 id="5-1-创新一：FC-与-CONV-统一到一个-GEMM-引擎"><a href="#5-1-创新一：FC-与-CONV-统一到一个-GEMM-引擎" class="headerlink" title="5.1 创新一：FC 与 CONV 统一到一个 GEMM 引擎"></a>5.1 创新一：FC 与 CONV 统一到一个 GEMM 引擎</h3><ul>
+<li><strong>观察</strong>：CONV 经 im2col 后就是矩阵乘，FC 本来就是矩阵乘（§III-A）。</li>
+<li><strong>为什么可利用</strong>：两者的算术结构相同，差别只在操作数如何从内存中取出。</li>
+<li><strong>改变了哪一步</strong>：不再为 CONV 和 FC 分别设计计算单元，而是在自定义 TFLite delegate 拦截到算子时，先在 CPU 上做 im2col，再把两者都交给同一个 GEMM 引擎（Input × Weights + Bias）。</li>
+<li><strong>收益机制</strong>：不是减少计算或搬运，而是减少硬件种类——一份 DSP&#x2F;BRAM 被所有层共享，避免为某一类层专门留资源却在其他层闲置。</li>
+<li><strong>代价</strong>：im2col 让输入膨胀 $k_h\cdot k_w$ 倍，并且这一步在 CPU 上做；论文没有量化这部分开销（【推演】见 §11）。</li>
+<li><strong>去掉会怎样</strong>【推演】：需要独立的卷积引擎，逻辑与 BRAM 占用上升，在 PYNQ-Z2 上很可能放不下 $C&#x3D;3$ 个核心。</li>
+<li><strong>归类</strong>【推导】：这是”已有技术（im2col、GEMM 引擎）的新组合”，本身不是新算术；价值在于把它放进 delegate 并与后面的双模数据流配合。</li>
+</ul>
+<h3 id="5-2-创新二：按层切换的双模数据流"><a href="#5-2-创新二：按层切换的双模数据流" class="headerlink" title="5.2 创新二：按层切换的双模数据流"></a>5.2 创新二：按层切换的双模数据流</h3><ul>
+<li><strong>观察</strong>：有的层宽（$M$ 大，如 QKV 投影），有的层高（$N$ 大，如混合模型的早期卷积）（§III-B）。</li>
+<li><strong>为什么可利用</strong>：GEMM 的两个操作数在 tile 级别对称——把谁广播、把谁切分，只影响缓冲的管理与路由，不影响算术数据通路（§IV-B、§IV-C）。</li>
+<li><strong>改变了哪一步</strong>：传统加速器在综合时固定一种数据流；FlexViT 让主机驱动在每层启动前选择模式（Algorithm 1），硬件调度器据此改变 tile 的遍历顺序和操作数的广播方式（§IV-A）。</li>
+<li><strong>收益机制</strong>：提高利用率（减少 padding 浪费的核心周期）和减少搬运（把需要重复读取的操作数换成更小的那个）。</li>
+<li><strong>代价</strong>：调度器需要动态控制逻辑（LUT 占用的一部分来自此，§V-B2）；主机需要做搬运量估算。</li>
+<li><strong>去掉会怎样</strong>【推演】：回到固定数据流，在”高而瘦”的 CONV 上搬运量增加数倍（§4 的例子是 3.7 倍）。</li>
+<li><strong>归类</strong>【推导】：这是本文最有特色的部分，属于”已知的数据流思想 + 运行时选择”的组合创新。</li>
+</ul>
+<p>两种模式的具体定义【原文】（§III-B，记号见 Table III）：</p>
+<ul>
+<li><strong>Input-Broadcast（输入广播、权重切分）</strong>：当 $\tilde M\ge C T_M$，或该调度的估计 DMA 流量更低时使用。外循环沿 $\tilde N$ 以 $T_N$ 为步长前进，一个输入 tile 加载一次并广播给所有核心；内循环沿 $\tilde M$ 以 $C T_M$ 为步长前进，每个核心拿到不同的权重 tile。最大化激活复用，适合 FC 主导的层。</li>
+<li><strong>Weight-Broadcast（权重广播、输入切分）</strong>：当层太窄以致 Input-Broadcast 无法让所有核心在输出宽度方向忙起来，或该调度流量更低时使用。外循环沿 $\tilde M$ 以 $T_M$ 前进，一个权重 tile 广播给所有核心；内循环沿 $\tilde N$ 以 $C T_N$ 前进，每个核心拿不同的输入 tile。适合空间范围大的 CONV。</li>
+</ul>
+<h3 id="5-3-创新三：”depth-first-tiling”——归约维-K-单趟累加"><a href="#5-3-创新三：”depth-first-tiling”——归约维-K-单趟累加" class="headerlink" title="5.3 创新三：”depth-first tiling”——归约维 K 单趟累加"></a>5.3 创新三：”depth-first tiling”——归约维 K 单趟累加</h3><p>这一项需要先做命名辨析。**【原文】**摘要与 §I 把它描述为”depth-first tiling strategy that completes accumulation in a single pass, eliminating off-chip partial-sum transfers”；§III-C 进一步说明：固定每个核心的执行粒度，把片上输入&#x2F;权重缓冲的深度定为 $T_K$，使其能装下一个 tile 的完整深度，PE 在本地寄存器里累加完整个点积，因此”从不把 32 位部分和写入主存，只写最终的量化 8 位值”。</p>
+<p>**【推导】**从循环变换的角度看，它做的是：<strong>不切分归约维 $K$</strong>。tile 大小为 $T_N\times T_M$，要求 $K\le T_K$，于是 $K$ 循环完整地留在一个输出 tile 的计算内部，累加器 output-stationary 地驻留在寄存器里，直到点积结束才做一次量化输出。这和经典的”depth-first”层间融合（如 LoopTree、LBDF 一类工作，先算完一个 tile 在所有层上的结果再转向下一个 tile）<strong>不是同一件事</strong>：前者说的是单层 GEMM 内部归约维的遍历方式，后者说的是跨层的 tile 遍历顺序。两者是正交的——一个 GEMM 引擎完全可以既做 $K$ 单趟累加，又被嵌在一个跨层 depth-first 的调度里。本系列把 FlexViT 归入”Depth-First 融合”分类，是因为它讨论的”单趟累加消除中间结果回写”与层间融合要解决的问题（中间张量落 DDR）在机制上同源，但读者不应把它误解为跨层融合。</p>
+<ul>
+<li><strong>观察</strong>：四个模型（ViT、DeiT、Swin、MobileViT）的所有层、EfficientViT 的 44 个骨干层的 $K$ 都不超过 1024，只有 EfficientViT 最后一个分类层 $K&#x3D;1536$ 超出（§III-C）。</li>
+<li><strong>为什么可利用</strong>：$64\times1024$ 的 INT8 子块只有 64 KB，三个核心的输入与权重缓冲加起来仍在 PYNQ-Z2 的 BRAM 预算内（Table III、§V-B2）。</li>
+<li><strong>改变了哪一步</strong>：传统做法会为通用性把 $K$ 切成固定深度并支持部分和回写；FlexViT 把缓冲深度直接定为 1024，使 4&#x2F;5 的模型完全不需要沿 $K$ 分块。</li>
+<li><strong>收益机制</strong>：减少搬运（省掉 4 B&#x2F;输出&#x2F;pass 的部分和写读）和减少控制复杂度（不需要多 pass 的读写同步）。</li>
+<li><strong>代价</strong>：缓冲按最大深度分配，BRAM 占用高达 83.9%；对 $K&gt;1024$ 的层仍需回写。</li>
+<li><strong>去掉会怎样</strong>【推演】：若 $T_K$ 取更小（例如 256），ViT-T 的 MLP 第二层（$K&#x3D;768$）就要 3 个 pass，每个输出额外 $2\times8&#x3D;16$ B 的片外往返。</li>
+<li><strong>归类</strong>【推导】：这是”把 output-stationary 数据流做到极致”的工程贡献，而不是新的分块理论。</li>
+</ul>
+<h3 id="5-4-新旧方案对照与数据流图"><a href="#5-4-新旧方案对照与数据流图" class="headerlink" title="5.4 新旧方案对照与数据流图"></a>5.4 新旧方案对照与数据流图</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>固定数据流的 FC 专用加速器</th>
+<th>FlexViT</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>支持的算子</td>
+<td>FC（或特定模型的算子）</td>
+<td>FC + CONV（im2col 后统一为 GEMM）</td>
+</tr>
+<tr>
+<td>数据流</td>
+<td>综合时固定</td>
+<td>每层由 Algorithm 1 在 Input-Broadcast &#x2F; Weight-Broadcast 间选择</td>
+</tr>
+<tr>
+<td>核心间操作数</td>
+<td>固定广播某一操作数</td>
+<td>按模式决定广播输入或权重</td>
+</tr>
+<tr>
+<td>归约维处理</td>
+<td>常切分并支持部分和回写</td>
+<td>$T_K&#x3D;1024$ 单趟累加，部分和只在寄存器中</td>
+</tr>
+<tr>
+<td>非线性算子</td>
+<td>视设计而定</td>
+<td>全部留在 CPU</td>
+</tr>
+<tr>
+<td>评测方式</td>
+<td>部分为估算</td>
+<td>PYNQ-Z2 实测，100 次取平均</td>
+</tr>
+</tbody></table>
+<p>下面用 ASCII 画出两种模式在一个 $3\times3$ 个 tile 的输出矩阵上的遍历顺序（$C&#x3D;2$，每个 tile 为 $T_N\times T_M$，一个 tile 步覆盖 $C$ 个 tile）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs text">Input-Broadcast（输入广播）              Weight-Broadcast（权重广播）<br>外循环沿 N，内循环沿 M，每次推进 C·T_M 列     外循环沿 M，内循环沿 N，每次推进 C·T_N 行<br>M:  0   1   2                            M:  0   1   2<br>N ┌───┬───┬───┐                        N ┌───┬───┬───┐<br>0 │ 1 │ 1 │ 2 │ ← 行块 0 加载一次输入    0 │ 1 │ 2 │ 3 │ ← 列块 0 加载一次权重<br>  ├───┼───┼───┤                          ├───┼───┼───┤<br>0&#x27;│ 1 │ 1 │ 2 │   （核心 0/1 分别拿      1 │ 1 │ 2 │ 3 │<br>  ├───┼───┼───┤     权重块 0,1 然后块 2）  ├───┼───┼───┤<br>2 │ 3 │ 3 │ 4 │ ← 行块 1 重新加载输入    1&#x27;│ 1 │ 2 │ 3 │   （核心 0/1 分别拿<br>  └───┴───┴───┘                          └───┴───┴───┘     输入块 0,1 然后块 2）<br></code></pre></td></tr></table></figure>
+
+<p>图中数字是 tile 步的序号。Input-Broadcast 下每个行块的输入只加载一次，权重被重新读取 $\lceil \tilde N&#x2F;T_N\rceil$ 次；Weight-Broadcast 相反。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：FlexViT 的三项创新分别回答"算什么"（统一 GEMM）、"怎么分"（双模数据流）、"放哪里"（$K$ 单趟累加）。其中"depth-first tiling"指的是归约维 $K$ 不切分、部分和驻留寄存器，与跨层的 depth-first 层间融合正交。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值（本文）</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$N, M, K$</td>
+<td>GEMM 的行数、列数、归约深度</td>
+<td>元素个数</td>
+<td>因层而异</td>
+<td>否（由模型决定）</td>
+</tr>
+<tr>
+<td>$\tilde N,\tilde M,\tilde K$</td>
+<td>padding 后的维度</td>
+<td>元素个数</td>
+<td>对齐到 tile</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$T_N,T_M$</td>
+<td>每核心的行&#x2F;列 tile 大小</td>
+<td>元素个数</td>
+<td>64, 64（Table III）</td>
+<td>设计时常量</td>
+</tr>
+<tr>
+<td>$T_K$</td>
+<td>片上缓冲的最大归约深度</td>
+<td>元素个数</td>
+<td>1024（Table III）</td>
+<td>设计时常量</td>
+</tr>
+<tr>
+<td>$C$</td>
+<td>并行核心数</td>
+<td>个</td>
+<td>3（Table III）</td>
+<td>设计时常量</td>
+</tr>
+<tr>
+<td>$K_f$</td>
+<td>核心内沿 $K$ 的 SIMD 宽度</td>
+<td>个</td>
+<td>16（Table III）</td>
+<td>设计时常量</td>
+</tr>
+<tr>
+<td>$f$</td>
+<td>时钟频率</td>
+<td>Hz</td>
+<td>200 MHz（§V-A）</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$n_{tiles},m_{tiles}$</td>
+<td>两个方向上的 tile 数</td>
+<td>个</td>
+<td>$\lceil\tilde N&#x2F;T_N\rceil$ 等</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$mode$</td>
+<td>执行模式</td>
+<td>{IB, WB}</td>
+<td>按层选择</td>
+<td><strong>是</strong>（Algorithm 1）</td>
+</tr>
+<tr>
+<td>$B_{IB},B_{WB}$</td>
+<td>两种模式下的片外搬运字节数</td>
+<td>B</td>
+<td>见 §6.3</td>
+<td>否（用于决策）</td>
+</tr>
+<tr>
+<td>$F$</td>
+<td>卸载层的 MAC 总数</td>
+<td>MAC</td>
+<td>ViT-T 约 1.07 G</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$Q$</td>
+<td>卸载层的片外读写字节总数</td>
+<td>B</td>
+<td>ViT-T 约 32 MB（【推演】）</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-卷积到-GEMM-的维度映射"><a href="#6-2-卷积到-GEMM-的维度映射" class="headerlink" title="6.2 卷积到 GEMM 的维度映射"></a>6.2 卷积到 GEMM 的维度映射</h3><p><strong>它解决什么问题</strong>：确定 im2col 后 GEMM 的三个维度。<strong>出发点</strong>：直接卷积的定义 $y[o,i,j]&#x3D;\sum_{c}\sum_{u}\sum_{v}x[c,,s i+u,,s j+v]\cdot w[o,c,u,v]$。<strong>变换依据</strong>：把 $(c,u,v)$ 合并成一个索引 $k$、把 $(i,j)$ 合并成一个索引 $n$，求和就变成对 $k$ 的点积：</p>
+<p>$$N&#x3D;H_{out}\cdot W_{out},\qquad K&#x3D;C_{in}\cdot k_h\cdot k_w,\qquad M&#x3D;C_{out},\qquad H_{out}&#x3D;\left\lfloor\frac{H_{in}+2p-k_h}{s}\right\rfloor+1 .$$</p>
+<p><strong>每一项的含义</strong>：$N$ 是输出空间位置数，$K$ 是每个输出要”看”的输入元素数，$M$ 是输出通道数。<strong>成立条件</strong>：im2col 矩阵按 $N$ 行 $K$ 列排列，权重按 $M$ 行 $K$ 列排列，与 §III-B 的约定一致。<strong>数值例子</strong>【推演】：ViT-T 的 patch 嵌入是一个 $16\times16$、步长 16、输入 3 通道、输出 192 通道的卷积，$N&#x3D;14\cdot14&#x3D;196$，$K&#x3D;3\cdot16\cdot16&#x3D;768$，$M&#x3D;192$，MAC 数 $&#x3D;196\cdot768\cdot192&#x3D;28.9$ M。<strong>边界情况</strong>：分组卷积、扩张卷积也能映射，但 $K$ 的含义会变化；论文没有讨论这些变体。</p>
+<h3 id="6-3-两种数据流的片外搬运量"><a href="#6-3-两种数据流的片外搬运量" class="headerlink" title="6.3 两种数据流的片外搬运量"></a>6.3 两种数据流的片外搬运量</h3><p><strong>它解决什么问题</strong>：为 Algorithm 1 中的 <code>EstimateTransferBytes</code> 给出可计算的表达式。**【原文】<strong>Algorithm 1 只写了函数名，论文正文没有给出其定义。</strong>【推导】**下面的公式是依据官方仓库 <code>accelerator/driver/vit_driver.h</code> 中的 <code>EstimateDenseTransferBytes</code>（对应 Input-Broadcast）与 <code>EstimateMobileTransferBytes</code>（对应 Weight-Broadcast）整理并简化的，包含主项，省略了每步几十到几百字节的 bias 与重定标参数。</p>
+<p>从定义出发。Input-Broadcast 模式下，外循环有 $n_{tiles}&#x3D;\lceil\tilde N&#x2F;T_N\rceil$ 步，每步加载一个 $T_N\times K$ 的输入 tile（1 B&#x2F;元素）；内循环有 $m_{tiles}&#x3D;\lceil\tilde M&#x2F;(C T_M)\rceil$ 步，每步加载 $C$ 个 $T_M\times K$ 的权重 tile 并写出 $T_N\times C T_M$ 的输出：</p>
+<p>$$B_{IB}\approx n_{tiles}\cdot T_N K+n_{tiles}\cdot m_{tiles}\cdot\big(C,T_M K+T_N\cdot C,T_M\big).$$</p>
+<p>Weight-Broadcast 模式把 $N$ 与 $M$ 的角色互换：</p>
+<p>$$B_{WB}\approx m’<em>{tiles}\cdot T_M K+m’</em>{tiles}\cdot n’<em>{tiles}\cdot\big(C,T_N K+C,T_N\cdot T_M\big),\qquad m’</em>{tiles}&#x3D;\lceil\tilde M&#x2F;T_M\rceil,\ n’_{tiles}&#x3D;\lceil\tilde N&#x2F;(C T_N)\rceil.$$</p>
+<p><strong>每一项的物理含义</strong>：第一项是”被广播的操作数”的总读取量——它在每个外循环步只读一次；第二项是”被切分的操作数”的读取量——它在外循环的每一步都要被重新读一遍，共读 $n_{tiles}$（或 $m’_{tiles}$）次；第三项是输出写入量，两种模式相同（忽略 padding 差异）。</p>
+<p><strong>化简</strong>：若 $\tilde N$、$\tilde M$ 都是 $C T$ 的倍数，则 $n_{tiles}&#x3D;\tilde N&#x2F;T_N$，$m_{tiles}&#x3D;\tilde M&#x2F;(C T_M)$，代入得</p>
+<p>$$B_{IB}\approx \tilde N K+\frac{\tilde N}{T_N}\tilde M K+\tilde N\tilde M,\qquad B_{WB}\approx \tilde M K+\frac{\tilde M}{T_M}\tilde N K+\tilde N\tilde M .$$</p>
+<p>两式相减，输出项抵消，重复读取项之差为 $\tilde N\tilde M K(1&#x2F;T_N-1&#x2F;T_M)$，当 $T_N&#x3D;T_M$ 时该项也为零，于是</p>
+<p>$$B_{IB}-B_{WB}\approx K(\tilde N-\tilde M)\quad (T_N&#x3D;T_M).\qquad\Rightarrow\quad \text{Input-Broadcast 更省}\iff \tilde N&lt;\tilde M .$$</p>
+<p><strong>结论</strong>【推导】：当两个 tile 尺寸相等时，两种模式的”重复读取量”是一样的（都把切分的操作数读 $1&#x2F;T$ 遍），差别只在于<strong>被广播的那个操作数本身的总大小</strong>。所以规则是”广播较小的操作数”：行少列宽的层广播输入，行多列窄的层广播权重。padding 不为零时，被切分的维度要向上取整到 $C T$（192），小维度上的浪费会压倒这个规则，所以源码对 CONV 层直接比较两种模式的字节数而不是用启发式。</p>
+<p><strong>手算实例：ViT-T 的 QKV 投影层</strong>【推演，参数来自 ViT-T 公开配置，公式来自源码】。取 $N&#x3D;197$、$M&#x3D;576$、$K&#x3D;192$，$T_N&#x3D;T_M&#x3D;64$、$C&#x3D;3$，FC 层有 bias。</p>
+<p>Input-Broadcast：$n_{tiles}&#x3D;\lceil197&#x2F;64\rceil&#x3D;4$（$\tilde N&#x3D;256$），$m_{tiles}&#x3D;\lceil576&#x2F;192\rceil&#x3D;3$。</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>计算</th>
+<th>字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>输入</td>
+<td>$4\times64\times192$</td>
+<td>49,152</td>
+</tr>
+<tr>
+<td>权重</td>
+<td>$4\times3\times(192\times192)&#x3D;12\times36{,}864$</td>
+<td>442,368</td>
+</tr>
+<tr>
+<td>输出</td>
+<td>$12\times(64\times192)&#x3D;12\times12{,}288$</td>
+<td>147,456</td>
+</tr>
+<tr>
+<td>bias</td>
+<td>$12\times(192\times4)$</td>
+<td>2,304</td>
+</tr>
+<tr>
+<td>权重和、输入和、偏移</td>
+<td>$12\times(192\times4)+12\times(64\times4)+12\times8$</td>
+<td>9,216 + 3,072 + 96</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td><strong>653,664 B ≈ 654 KB</strong></td>
+</tr>
+</tbody></table>
+<p>Weight-Broadcast：$m’<em>{tiles}&#x3D;\lceil576&#x2F;64\rceil&#x3D;9$，$n’</em>{tiles}&#x3D;\lceil197&#x2F;192\rceil&#x3D;2$（$\tilde N$ 被填到 384，几乎一半是 padding）。</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>计算</th>
+<th>字节</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>权重</td>
+<td>$9\times(64\times192)$</td>
+<td>110,592</td>
+</tr>
+<tr>
+<td>输入</td>
+<td>$18\times(192\times192)$</td>
+<td>663,552</td>
+</tr>
+<tr>
+<td>输出</td>
+<td>$18\times(192\times64)$</td>
+<td>221,184</td>
+</tr>
+<tr>
+<td>bias、和、偏移</td>
+<td>$18\times(256+256+768+8)$</td>
+<td>23,184</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td><strong>1,018,512 B ≈ 1.02 MB</strong></td>
+</tr>
+</tbody></table>
+<p>Input-Broadcast 省 1.56 倍，与 Algorithm 1 对 FC 层的启发式（$\tilde M&#x3D;576\ge192$）一致。</p>
+<p><strong>对照实例：MobileViT 早期卷积</strong>【推演】。$N&#x3D;65{,}536$、$M&#x3D;32$、$K&#x3D;144$，CONV 层（per-channel 重定标参数）。Input-Broadcast：$n_{tiles}&#x3D;1024$，$m_{tiles}&#x3D;\lceil32&#x2F;192\rceil&#x3D;1$，输入 $1024\times9{,}216&#x3D;9{,}437{,}184$ B，每步权重+输出+参数 $&#x3D;27{,}648+12{,}288+2{,}760&#x3D;42{,}696$ B，合计 $1024\times42{,}696&#x3D;43{,}724{,}904$ B，总计 <strong>53.2 MB</strong>。Weight-Broadcast：$m’<em>{tiles}&#x3D;1$，$n’</em>{tiles}&#x3D;\lceil65{,}536&#x2F;192\rceil&#x3D;342$，权重 9,216 B，每步 $27{,}648+12{,}288+1{,}608&#x3D;41{,}544$ B，合计 $342\times41{,}544&#x3D;14{,}208{,}048$ B，总计 <strong>14.2 MB</strong>。Weight-Broadcast 省 3.74 倍，因为 Input-Broadcast 要为 32 列加载 192 列的权重。</p>
+<h3 id="6-4-单趟累加的成立条件与部分和代价"><a href="#6-4-单趟累加的成立条件与部分和代价" class="headerlink" title="6.4 单趟累加的成立条件与部分和代价"></a>6.4 单趟累加的成立条件与部分和代价</h3><p><strong>成立条件</strong>：一个 tile 的输入子块与权重子块都要完整驻留片上，所以 $K\le T_K$。片上缓冲需求为 $C,T_N T_K+C,T_M T_K$ 字节（INT8）；取 Table III 的参数得 $3\times64\times1024\times2&#x3D;393{,}216$ B，约 384 KB。</p>
+<p><strong>超出时的代价</strong>：若 $K&gt;T_K$，需要 $\lceil K&#x2F;T_K\rceil$ 个 pass，第 2 个 pass 起每个输出要先读回 4 B 的部分和、再写出 4 B，额外搬运 $8(\lceil K&#x2F;T_K\rceil-1)$ B&#x2F;输出。以 EfficientViT-b1 的分类层 $K&#x3D;1536$ 为例：2 个 pass，每个 tile 的部分和 $64\times64\times4&#x3D;16$ KB，相对于该层 1,000×1536 B ≈ 1.5 MB 的权重，额外量约为 2%——这就是为什么作者只把它作为”唯一需要深度分块的层”一笔带过（§III-C）。</p>
+<p><strong>数值稳定性</strong>：INT8 乘积的绝对值不超过 $128\times128&#x3D;16{,}384$，$K&#x3D;1024$ 时累加值不超过 $2^{14}\times2^{10}&#x3D;2^{24}$，远小于 32 位有符号整数上限 $2^{31}-1$（§IV-C 指出部分和在 32 位寄存器中累加），不会溢出。</p>
+<h3 id="6-5-重定标公式"><a href="#6-5-重定标公式" class="headerlink" title="6.5 重定标公式"></a>6.5 重定标公式</h3><p><strong>【原文】</strong>§IV-D：PPU 用 32 位整数乘法加右移做定点缩放，$S\approx M\cdot2^{-n}$。**【推导】**其来源是 TFLite 的量化公式：实数缩放因子 $S&#x3D;S_x S_w&#x2F;S_y$ 被分解为 $[0.5,1)$ 内的 $M$ 和一个 2 的幂 $2^{-n}$，于是 $\mathrm{round}(S\cdot z)&#x3D;\mathrm{round}(M\cdot z\cdot 2^{-n})$，用 32 位乘法加移位即可，避免浮点。<strong>零点修正</strong>：若输入零点 $z_a$、权重零点 $z_w$ 非零，$\sum(a-z_a)(w-z_w)&#x3D;\sum aw-z_a\sum w-z_w\sum a+K z_a z_w$，其中 $\sum w$（每列）与 $\sum a$（每行）可以预先算好随参数流送入——源码驱动里的 <code>wt_sum</code>、<code>in_sum</code> 正对应这两项。</p>
+<h3 id="6-6-Amdahl-定律"><a href="#6-6-Amdahl-定律" class="headerlink" title="6.6 Amdahl 定律"></a>6.6 Amdahl 定律</h3><p>端到端加速 $S_{e2e}&#x3D;1&#x2F;\big((1-f)+f&#x2F;s\big)$，$f$ 为被卸载部分占原运行时间的比例，$s$ 为其加速比。ViT-T：$f&#x3D;(0.92+0.02)&#x2F;2.04&#x3D;0.461$，$s&#x3D;2.61$，$S_{e2e}&#x3D;1&#x2F;(0.539+0.461&#x2F;2.61)&#x3D;1.397$，与 Table V 的 1.40× 一致；MobileViT-S：$f&#x3D;1.97&#x2F;4.27&#x3D;0.461$，$s&#x3D;1.77$，$S_{e2e}&#x3D;1.26$，Table V 报 1.25×（差异来自”Other”时间从 2.30 s 变为 2.31 s）。</p>
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>**【原文】+【推导，源码】**一次被卸载层的执行分为五步：</p>
+<ol>
+<li><strong>拦截与 im2col</strong>（CPU，delegate）：TFLite 运行时把 FC&#x2F;CONV 节点交给自定义 delegate；若是 CONV，CPU 先做 im2col，得到 $(N,K)$ 的输入矩阵。</li>
+<li><strong>padding 与模式选择</strong>（CPU，<code>block_add()</code>）：把维度补齐到 $(\tilde N,\tilde M,\tilde K)$，按 Algorithm 1 选模式。</li>
+<li><strong>参数流</strong>：主机通过一条 AXI-Stream 把层类型、模式、$\tilde N,\tilde M,\tilde K$、是否有 bias、tile 尺寸以及（FC 层的）重定标参数写给调度器。</li>
+<li><strong>tile 循环</strong>（FPGA，<code>Scheduler()</code>）：按模式的双重循环推进；每个 tile 步依次触发输入&#x2F;权重&#x2F;bias 读取、PE 计算、PPU 后处理。</li>
+<li><strong>输出回写</strong>（CPU）：主机从 DMA 接收缓冲把有效输出拷回 TFLite 张量（去掉 padding）。</li>
+</ol>
+<h3 id="7-2-Input-Broadcast-模式的伪代码"><a href="#7-2-Input-Broadcast-模式的伪代码" class="headerlink" title="7.2 Input-Broadcast 模式的伪代码"></a>7.2 Input-Broadcast 模式的伪代码</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs text">Input : padded A[N~ × K] (int8), W[M~ × K] (int8), bias[M~], requant params<br>Const : T_N = T_M = 64, C = 3, K_f = 16, T_K = 1024   (K ≤ T_K)<br>Output: Y[N~ × M~] (int8)<br><br>for n = 0 .. N~ step T_N:                       # 外循环：行块<br>    load A[n : n+T_N, 0 : K]  -&gt; 输入缓冲（广播给 C 个核心）   # T_N·K 字节<br>    for m = 0 .. M~ step C·T_M:                  # 内循环：每次 C 个列块<br>        load W[m+c·T_M : m+(c+1)·T_M, 0 : K] -&gt; 核心私有权重缓冲  # c = 0..C-1<br>        load bias[m : m+C·T_M], wt_sum, in_sum, offsets          # 几百字节<br>        for each core c in 0..C-1 (并行):<br>            for i in 0..T_N-1:                   # 行<br>                for j in 0..T_M-1 step 4:        # 每次处理 4 列<br>                    acc[0..3] &lt;- 0               # 32 位寄存器<br>                    for k in 0..K step K_f:      # 归约维单趟，II = 1<br>                        acc[q] += Σ_&#123;l&lt;K_f&#125; A[n+i, k+l] · W[m+c·T_M+j+q, k+l]<br>                    res[c][i][j+q] += acc[q]     # 仍在片上<br>        PPU: y = requant(res + bias, per-tensor 或 per-channel), 打包成 32 位<br>        DMA 写出 Y[n : n+T_N, m : m+C·T_M]        # T_N·C·T_M 字节<br></code></pre></td></tr></table></figure>
+
+<p>Weight-Broadcast 模式只需把两个循环的角色互换：外循环沿 $M$ 每次加载一个 $T_M\times K$ 的权重 tile 广播给所有核心，内循环沿 $N$ 每次给每个核心一个不同的 $T_N\times K$ 输入 tile。<strong>中间状态</strong>：输入缓冲（$T_N\times K$，广播时为 1 份）、权重缓冲（$C$ 份 $T_M\times K$）、累加寄存器（每核心 $T_N\times T_M$ 个 32 位）。<strong>依赖关系</strong>：第 $m$ 步的输出只依赖当前输入 tile 与当前权重 tile；PPU 处理第 $t$ 个 tile 时，读取单元可以预取第 $t+1$ 个 tile 的数据（§IV-A）。</p>
+<h3 id="7-3-最小非平凡例子完整手推"><a href="#7-3-最小非平凡例子完整手推" class="headerlink" title="7.3 最小非平凡例子完整手推"></a>7.3 最小非平凡例子完整手推</h3><p>**【推演】**为能在纸面上看清每一步，把参数缩小为 $T_N&#x3D;T_M&#x3D;2$、$C&#x3D;2$、$K_f&#x3D;2$（真实值分别为 64、64、3、16），取一个 $N&#x3D;3$、$M&#x3D;6$、$K&#x3D;3$ 的 GEMM：</p>
+<p>$$A&#x3D;\begin{bmatrix}1&amp;2&amp;3\4&amp;5&amp;6\7&amp;8&amp;9\end{bmatrix},\qquad W_{m,\cdot}&#x3D;[m+1,\ 1,\ 1],\ m&#x3D;0,\dots,5 .$$</p>
+<p>于是 $y[n,m]&#x3D;a_{n,0}(m+1)+a_{n,1}+a_{n,2}$，真实答案 $y[0,\cdot]&#x3D;[6,7,8,9,10,11]$，$y[1,\cdot]&#x3D;[15,19,23,27,31,35]$，$y[2,\cdot]&#x3D;[24,31,38,45,52,59]$。</p>
+<p><strong>模式选择</strong>：按 Algorithm 1，这是 FC 层，$\tilde M&#x3D;6\ge C T_M&#x3D;4$，选 Input-Broadcast。$\tilde N&#x3D;4$（补一行 0），$n_{tiles}&#x3D;2$，$m_{tiles}&#x3D;\lceil6&#x2F;4\rceil&#x3D;2$（$\tilde M$ 补到 8）。</p>
+<p><strong>第一个 tile 步</strong>（$n&#x3D;0$，$m&#x3D;0$）：输入行块 ${[1,2,3],[4,5,6]}$ 加载一次；核心 0 拿权重行 $m&#x3D;0,1$，核心 1 拿 $m&#x3D;2,3$。核心 0 的四个累加器按 $K_f&#x3D;2$ 分两次累加：</p>
+<table>
+<thead>
+<tr>
+<th>累加器</th>
+<th>$k&#x3D;{0,1}$ 后</th>
+<th>$k&#x3D;{2}$ 后</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$(0,0)$</td>
+<td>$1\cdot1+2\cdot1&#x3D;3$</td>
+<td>$3+3\cdot1$</td>
+<td>6</td>
+</tr>
+<tr>
+<td>$(0,1)$</td>
+<td>$1\cdot2+2\cdot1&#x3D;4$</td>
+<td>$4+3$</td>
+<td>7</td>
+</tr>
+<tr>
+<td>$(1,0)$</td>
+<td>$4\cdot1+5\cdot1&#x3D;9$</td>
+<td>$9+6$</td>
+<td>15</td>
+</tr>
+<tr>
+<td>$(1,1)$</td>
+<td>$4\cdot2+5\cdot1&#x3D;13$</td>
+<td>$13+6$</td>
+<td>19</td>
+</tr>
+</tbody></table>
+<p>核心 1 同理得到 8、9、23、27。部分和始终在寄存器里，没有写回内存。</p>
+<p><strong>第二个 tile 步</strong>（$n&#x3D;0$，$m&#x3D;4$）：核心 0 拿 $m&#x3D;4,5$，得到 10、11、31、35；核心 1 拿 $m&#x3D;6,7$——这是 padding，权重全 0，四个输出都是 0，<strong>这 4 个结果是无效计算</strong>。输入行块没有被重新加载。</p>
+<p><strong>第三、四个 tile 步</strong>（$n&#x3D;2$，输入行块 ${[7,8,9],[0,0,0]}$）：得到 24、31、38、45 和 52、59，以及 8 个 padding 导致的 0。</p>
+<p><strong>统计</strong>：有效输出 18 个，实际计算 $4\times2\times2\times2&#x3D;32$ 个，利用率 56.25%；搬运量：输入 $2\times(2\times3)&#x3D;12$ B，权重 $4\times(4\times3)&#x3D;48$ B，输出 $4\times8&#x3D;32$ B，合计 92 B。</p>
+<p><strong>反事实：如果用 Weight-Broadcast</strong>。$m’<em>{tiles}&#x3D;3$（列块 ${0,1},{2,3},{4,5}$），$n’</em>{tiles}&#x3D;\lceil3&#x2F;4\rceil&#x3D;1$（行块 ${0,1}$ 给核心 0，${2,3}$ 给核心 1）。每个列块加载权重 6 B 一次，输入 $4\times3&#x3D;12$ B，输出 8 B；合计权重 18 B + 输入 36 B + 输出 24 B &#x3D; <strong>78 B</strong>，计算的 24 个输出中 18 个有效，利用率 75%。</p>
+<p><strong>被淘汰的方案与结论</strong>：这个例子里 Algorithm 1 的 FC 启发式选了 Input-Broadcast，但按字节数算 Weight-Broadcast 更省（78 B 对 92 B）。原因是启发式只看 $\tilde M$ 是否够宽，没有考虑 $M&#x3D;6$ 要被补到 8 的 padding 浪费。这并不说明启发式错误——在 ViT-T 的真实 FC 层上（§6.3）它选出了正确模式——而是说明：<strong>对小矩阵应直接比较两种模式的估计字节数</strong>，源码把这一判断留给了 CONV 层，FC 层仍走启发式。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><h3 id="8-1-九维分析"><a href="#8-1-九维分析" class="headerlink" title="8.1 九维分析"></a>8.1 九维分析</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>FlexViT 的做法</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>输入矩阵 $N\times K$、权重 $M\times K$ 均为行主序 INT8，4 个元素打包成 32 位字；权重&#x2F;输入缓冲按循环分区（cyclic partitioning）交错放到多个 BRAM bank</td>
+<td>§IV-B；源码 <code>PE.sc.h</code> 中 <code>rows_packed</code>&#x2F;<code>cols_packed</code> 按 4 B 读取</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>双重 tile 循环 + 核心内 $i\to j\ (\text{step }4)\to k\ (\text{step }K_f)$ 三重循环，$k$ 循环 II&#x3D;1；沿 $K$ 不切分</td>
+<td>§IV-C；源码 <code>PE()</code></td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>DDR（模型与 im2col 结果）→ DMA 缓冲 → 片上输入&#x2F;权重缓冲（深度 $T_K$）→ 累加寄存器（32 位）；部分和不进 BRAM</td>
+<td>§III-C、§IV-C</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>4 条独立 AXI-Stream（元数据、输入、权重、bias），32 位 AXI4 burst；读取单元并行触发</td>
+<td>§IV-B</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>Input-Broadcast 下输入 tile 在一个行块内复用 $m_{tiles}$ 次并广播给 $C$ 个核心；Weight-Broadcast 下权重 tile 复用 $n’_{tiles}$ 次</td>
+<td>§III-B、§IV-B</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>集中式 Scheduler 通过有效信号握手触发各级；PPU 处理 tile $t$ 时读取单元预取 $t+1$</td>
+<td>§IV-A</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>$C&#x3D;3$ 个核心，每核心 SIMD 宽度 $K_f&#x3D;16$，每次处理 4 列；每周期 $3\times16\times4&#x3D;192$ 次 INT8 乘加</td>
+<td>【推导】源码 <code>PE()</code> 的循环展开</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>SystemC + HLS（<code>.sc.h</code>），主机端为 TFLite delegate（<code>vit_delegate.cc</code>）与驱动（<code>vit_driver.h</code>）</td>
+<td>源码目录</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>与 CPU 输出余弦相似度 &gt; 99%；int32 累加不溢出；去 padding 后写回</td>
+<td>§V-A</td>
+</tr>
+</tbody></table>
+<h3 id="8-2-两个值得单独说明的硬件细节"><a href="#8-2-两个值得单独说明的硬件细节" class="headerlink" title="8.2 两个值得单独说明的硬件细节"></a>8.2 两个值得单独说明的硬件细节</h3><p><strong>bank 分区为什么能消除冲突</strong>【原文】+【推导】。§IV-B 说输入与权重缓冲采用循环分区（cyclic partitioning），连续元素以轮转方式交错放进不同的物理 bank，这样向量处理单元可以在一个周期内取出连续的数据块。用一个小例子说明：若分成 4 个 bank，第 $i$ 个 32 位字放在 bank $i\bmod 4$。PE 每次要读 4 个连续的字（16 个 INT8，正好是 $K_f&#x3D;16$ 的一个 SIMD 步），这 4 个字落在 4 个不同的 bank 上，可以并行读出；如果按顺序分区（前 1&#x2F;4 放 bank 0……），这 4 个字就全在同一个 bank 里，需要 4 个周期。源码 <code>acc.sc.h</code> 中 <code>array_partition variable=cols_packed cyclic factor=4</code> 正是这一策略的实现。</p>
+<p><strong>PPU 为什么要把 bias 路径拆开</strong>【原文】。PPU 是深度流水化的，延迟 29 个周期、启动间隔 2 个周期，原因是其中有多处读写竞争（§IV-D）。如果按顺序执行”等 PE 算完 → 去内存取 bias 和量化偏移 → 相加 → 重定标 → 写出”，PE 会在每次取 bias 时停下来等内存。FlexViT 把 bias 与量化偏移的计算拆成一条与 PE 并行的数据通路，由 <code>ReadBias</code> 单元提前读取（§IV-B、§IV-D），PE 结束时这些数据已经就位。对 FC 层用 per-tensor 缩放、对 CONV 层用 per-channel 缩放的选择由调度器的层控制信号决定，这就是”灵活”二字在后处理部分的体现。</p>
+<h3 id="8-3-官方源码导读"><a href="#8-3-官方源码导读" class="headerlink" title="8.3 官方源码导读"></a>8.3 官方源码导读</h3><p>以下路径均来自 <a target="_blank" rel="noopener" href="https://github.com/gicLAB/FlexViT">gicLAB&#x2F;FlexViT</a> 仓库 <code>main</code> 分支，位于 <code>src/src/secda_delegates/vit_delegate/v9/</code>（【推导】本文实际下载阅读了其中的 <code>scheduler.sc.h</code>、<code>PE.sc.h</code>、<code>acc_config.sc.h</code>、<code>vit_driver.h</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>关键内容</th>
+<th>阅读要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>accelerator/acc_config.sc.h</code></td>
+<td><code>pn_block 64</code>、<code>pm_block 64</code>、<code>NUM_CORES 3</code>、<code>pkF 16</code>、<code>max_pk 1024</code>；<code>MODE_DENSE 0</code>（广播输入、切分权重，注释写明用于”fat layers”）、<code>MODE_MOBILE 1</code>（广播权重、切分输入，用于”skinny&#x2F;square layers”）</td>
+<td>这就是 Table III 的硬件常量来源</td>
+</tr>
+<tr>
+<td><code>accelerator/scheduler.sc.h</code> → <code>ACCNAME::Scheduler()</code></td>
+<td>从 <code>din1</code> 流读入 <code>layer_t</code>、<code>mode</code>、<code>pN/pM/pK</code>、<code>is_bias</code>、<code>no_rows/no_cols</code>；<code>if (_mode == MODE_DENSE)</code> 分支外循环 <code>n += pn_block</code>、内循环 <code>m += pm_block*NUM_CORES</code>，<code>else</code> 分支角色互换；每步依次写 <code>wgtReadReadyS</code>、<code>biasReadReadyS</code>、<code>peReadyS</code>、<code>ppuReadyS</code> 并等待完成</td>
+<td>与 Algorithm 1、§IV-A 的描述一一对应</td>
+</tr>
+<tr>
+<td><code>accelerator/PE.sc.h</code> → <code>ACCNAME::PE()</code></td>
+<td><code>for i &lt; 64</code> → <code>for j &lt; 64 step 4</code> → <code>for k &lt; pK step 16</code>（<code>HLS PIPELINE II=1</code>）；内层对 3 个核心、16 个 $k$ 展开，各算 4 列；<code>l &lt; pkF/2</code> 的乘法用普通 <code>*</code>（综合到 LUT），其余用带 <code>HLS RESOURCE core=Mul</code> 的 <code>mul_s8</code>（DSP）；最后把 16 路部分和做加法树合并</td>
+<td>解释了论文所说的”混合算术拆分”：按 SIMD 通道把一半乘法放到 LUT、一半放到 DSP</td>
+</tr>
+<tr>
+<td><code>accelerator/driver/vit_driver.h</code> → <code>block_add()</code></td>
+<td>默认策略 <code>VIT_MODE_POLICY 2</code>：先按 <code>pM &gt;= HW_COLS*HW_CORES</code> 选 DENSE&#x2F;MOBILE，若 <code>layer_t != 0</code>（CONV）再改为比较 <code>EstimateDenseTransferBytes</code> 与 <code>EstimateMobileTransferBytes</code>；随后按模式做逐 tile 的 <code>memcpy</code>（含 padding）→ <code>dma_start_send</code> → <code>dma_wait_recv</code> → 输出 <code>memcpy</code></td>
+<td>Algorithm 1 的主机侧实现；两个 <code>Estimate*</code> 函数即 §6.3 公式的出处</td>
+</tr>
+<tr>
+<td><code>vit_delegate.cc</code></td>
+<td>TFLite delegate 注册、节点拦截、im2col 与量化参数准备</td>
+<td>复现端到端流程的入口</td>
+</tr>
+</tbody></table>
+<p><strong>复现思路</strong>【推导】：按仓库 README 把 bitstream 下载到 PYNQ-Z2、加载 INT8 TFLite 模型并注册 delegate，即可在板上得到 Table V 的延迟；主机驱动里的 <code>prf_start/prf_end</code> 计时点（<code>param_copy</code>、<code>inp_copy</code>、<code>wgt_copy</code>、<code>bias_copy</code>、<code>out_copy</code>）可以用来拆解每层时间花在参数拷贝、输入拷贝、权重拷贝还是输出拷贝上。</p>
+<h3 id="8-4-一个值得注意的实现细节：主机驱动是逐-tile-同步的"><a href="#8-4-一个值得注意的实现细节：主机驱动是逐-tile-同步的" class="headerlink" title="8.4 一个值得注意的实现细节：主机驱动是逐 tile 同步的"></a>8.4 一个值得注意的实现细节：主机驱动是逐 tile 同步的</h3><p>**【推导，源码】**在 <code>block_add()</code> 的 Input-Broadcast 分支里，每个 tile 步的顺序是：<code>memcpy</code> 输入 tile → 启动输入 DMA → <code>memcpy</code> 三个核心的权重 tile → 启动权重 DMA → 准备 bias&#x2F;重定标参数 → 启动参数 DMA 与 bias DMA → 启动接收 DMA → <code>multi_dma_wait_send()</code> → <code>dma_wait_recv()</code> → 把输出 <code>memcpy</code> 回张量。也就是说，主机在收到本 tile 的输出之前不会开始准备下一个 tile 的数据。硬件内部的 PPU 与下一次读取可以重叠（§IV-A），但主机侧的搬运准备与等待是串行的。这一点在 §9 用来解释实测吞吐与峰值之间的差距。</p>
+<h3 id="8-5-教学用参考实现：搬运量估算器"><a href="#8-5-教学用参考实现：搬运量估算器" class="headerlink" title="8.5 教学用参考实现：搬运量估算器"></a>8.5 教学用参考实现：搬运量估算器</h3><p>下面是与源码逻辑等价的简化 Python（【推导】教学实现，省略了 bias 与 per-channel 参数项，便于在编译器代价模型里复用）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">def</span> <span class="hljs-title function_">ceil_div</span>(<span class="hljs-params">a, b</span>):<br>    <span class="hljs-keyword">return</span> -(-a // b)<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">transfer_bytes</span>(<span class="hljs-params">N, M, K, TN=<span class="hljs-number">64</span>, TM=<span class="hljs-number">64</span>, C=<span class="hljs-number">3</span></span>):<br>    <span class="hljs-string">&quot;&quot;&quot;返回 (Input-Broadcast 字节数, Weight-Broadcast 字节数)，仅主项。&quot;&quot;&quot;</span><br>    n_tiles, m_tiles = ceil_div(N, TN), ceil_div(M, C * TM)<br>    ib = n_tiles * TN * K + n_tiles * m_tiles * (C * TM * K + TN * C * TM)<br>    m_tiles2, n_tiles2 = ceil_div(M, TM), ceil_div(N, C * TN)<br>    wb = m_tiles2 * TM * K + m_tiles2 * n_tiles2 * (C * TN * K + C * TN * TM)<br>    <span class="hljs-keyword">return</span> ib, wb<br><br><span class="hljs-keyword">assert</span> transfer_bytes(<span class="hljs-number">197</span>, <span class="hljs-number">576</span>, <span class="hljs-number">192</span>) == (<span class="hljs-number">638_976</span>, <span class="hljs-number">995_328</span>)   <span class="hljs-comment"># ViT-T QKV，主项</span><br><span class="hljs-keyword">assert</span> transfer_bytes(<span class="hljs-number">65536</span>, <span class="hljs-number">32</span>, <span class="hljs-number">144</span>)[<span class="hljs-number">0</span>] &gt; <span class="hljs-number">3</span> * transfer_bytes(<span class="hljs-number">65536</span>, <span class="hljs-number">32</span>, <span class="hljs-number">144</span>)[<span class="hljs-number">1</span>]<br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-计算量与实测有效算力"><a href="#9-1-计算量与实测有效算力" class="headerlink" title="9.1 计算量与实测有效算力"></a>9.1 计算量与实测有效算力</h3><p>【推演】ViT-T 被卸载层的 MAC 数：每个 transformer 块 $197\times192\times(576+192+768+768)&#x3D;197\times192\times2304&#x3D;87.07$ M，12 层共 1,044.8 M；patch 嵌入 28.9 M；分类头 $192\times1000&#x3D;0.19$ M；合计 $F\approx1.074$ G MAC。Table V 中 CPU+加速器执行 FC+CONV 用时 $0.35+0.01&#x3D;0.36$ s，所以有效算力 $P_{effective}&#x3D;1.074\text{ G}&#x2F;0.36\approx2.98$ GMAC&#x2F;s；CPU 基线为 $1.074\text{ G}&#x2F;0.94\approx1.14$ GMAC&#x2F;s。</p>
+<p>【推导】从源码的 PE 结构看，每周期完成 $3\times4\times16&#x3D;192$ 次乘加，200 MHz 下峰值 $192\times2\times10^{8}&#x3D;38.4$ GMAC&#x2F;s。实测 2.98 GMAC&#x2F;s 只有峰值的约 7.8%。</p>
+<h3 id="9-2-搬运量与带宽需求"><a href="#9-2-搬运量与带宽需求" class="headerlink" title="9.2 搬运量与带宽需求"></a>9.2 搬运量与带宽需求</h3><p>【推演】用 §6.3 的公式逐层估算 ViT-T：QKV 654 KB、输出投影约 253 KB、MLP 第一层约 864 KB、MLP 第二层约 843 KB，每块约 2.61 MB，12 块 31.3 MB，加 patch 嵌入约 836 KB 与分类头约 310 KB，$Q\approx32$ MB。在 0.36 s 内完成对应 $BW\approx90$ MB&#x2F;s，远低于 Zynq-7000 的 DDR 可用带宽（【假设】板级有效带宽量级为数百 MB&#x2F;s 到 1 GB&#x2F;s，需要在板上实测）。</p>
+<h3 id="9-3-T-compute-T-memory-模型及其与实测的差距"><a href="#9-3-T-compute-T-memory-模型及其与实测的差距" class="headerlink" title="9.3 $T_{compute}&#x2F;T_{memory}$ 模型及其与实测的差距"></a>9.3 $T_{compute}&#x2F;T_{memory}$ 模型及其与实测的差距</h3><p>按指南的模型：</p>
+<p>$$T_{compute}&#x3D;\frac{F}{P_{effective}}&#x3D;\frac{1.074\times10^{9}}{38.4\times10^{9}}\approx28\ \text{ms},\qquad T_{memory}&#x3D;\frac{Q}{BW_{effective}} .$$</p>
+<p>取 $BW_{effective}&#x3D;500$ MB&#x2F;s（【假设】），$T_{memory}\approx64$ ms。串行估计 $28+64&#x3D;92$ ms，重叠估计 $\max(28,64)&#x3D;64$ ms，都远小于实测的 360 ms。<strong>结论</strong>【推演】：FlexViT 在 ViT-T 上既不是算力受限也不是 DDR 带宽受限，而是<strong>延迟受限</strong>——时间花在 tile 级的同步握手上。</p>
+<p>把这一点量化：ViT-T 的 tile 步数为 $12\times(4\times3+4+4\times4+4)+4+6&#x3D;442$（【推演】按 §6.3 的 $n_{tiles}$、$m_{tiles}$ 计算），平均每步 $0.36\text{ s}&#x2F;442\approx0.81$ ms，折合 200 MHz 下约 16 万个周期。而一个 QKV tile 步的纯计算只需 $64\times16\times(192&#x2F;16)&#x3D;12{,}288$ 周期（约 61 µs），权重加载 36,864 B 若按每周期 4 B 也只需约 9,216 周期。也就是说每步大约 90% 的时间不在计算或加载上。源码 §8.4 的同步流程与这个观察一致：主机驱动在每个 tile 步都要完成一轮”准备—发送—等待接收—回拷”。</p>
+<h3 id="9-4-收益的因果链"><a href="#9-4-收益的因果链" class="headerlink" title="9.4 收益的因果链"></a>9.4 收益的因果链</h3><ul>
+<li><strong>算子级 2.74×（DeiT-T）</strong>【原文】：CPU 执行 FC+CONV 0.96 s，加速器 0.35 s。即使 PE 利用率不到 8%，3 个核心并行加单趟累加仍比 NEON 核快近 3 倍。</li>
+<li><strong>端到端 1.40×</strong>【原文】：由 Amdahl 定律决定，$f\approx0.46$、$s\approx2.6$。</li>
+<li><strong>能量</strong>【原文】：整板功耗 2.19–2.29 W（§V-C）；ViT-T 从 3.53 J 降到 3.31 J（1.07×），EfficientViT-b1 从 2.95 J 升到 3.16 J（0.93×），因为只有约 41% 的运行时间卸载到 FPGA，而 CPU 与 FPGA 同时保持活跃（§V-B1）。</li>
+<li><strong>双模数据流与单趟累加的收益</strong>：论文没有给出消融数据，无法从 Table V 直接分离这两项各自的贡献（见 §10）。</li>
+</ul>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：实测有效算力约 3 GMAC/s、带宽需求约 90 MB/s，都远低于硬件峰值；FlexViT 的端到端收益主要来自"用并行核心替代 NEON 核"，而 tile 级同步握手是下一步最值得优化的瓶颈。</div>
+
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CPU 上算子耗时画像（Table II）</td>
+<td>Zynq-7000 CPU，SECDA-TFLite 画像工具</td>
+<td>—</td>
+<td>ViT-T：FC 45.14% &#x2F; CONV 1.22% &#x2F; Other 53.64%；MobileViT-S：16.20 &#x2F; 29.93 &#x2F; 53.87；EfficientViT-b1：0.54 &#x2F; 40.29 &#x2F; 59.17</td>
+<td>不同模型的 FC&#x2F;CONV 比例差异巨大</td>
+<td>只统计时间占比，不统计各层形状</td>
+</tr>
+<tr>
+<td>延迟与能量（Table V）</td>
+<td>PYNQ-Z2，200 MHz，INT8 TFLite，100 次平均</td>
+<td>同板 Cortex-A9 + NEON</td>
+<td>ViT-T 2.04→1.46 s（1.40×），DeiT-T 2.04→1.46 s（1.40×），Swin-T 7.67→5.68 s（1.35×），MobileViT-S 4.27→3.42 s（1.25×），EfficientViT-b1 1.71→1.377 s（1.24×）；能量增益 1.07×、1.09×、1.03×、0.98×、0.93×</td>
+<td>端到端加速与算子级加速（2.61×、2.74×、2.05×、1.77×、2.00×）随卸载比例变化</td>
+<td>无各创新的消融；无 FPGA 加速器对比实验</td>
+</tr>
+<tr>
+<td>资源利用率（Figure 3、§V-B2）</td>
+<td>PYNQ-Z2</td>
+<td>—</td>
+<td>BRAM 83.9%、DSP 71.8%、LUT 69.3%</td>
+<td>设计紧贴器件预算</td>
+<td>4 个核心会超出 BRAM 的说法未给出数据</td>
+</tr>
+<tr>
+<td>与已有工作的比较（§V-C）</td>
+<td>定性比较</td>
+<td>ViTA、Cao et al.、Shao et al.、M2ViT</td>
+<td>功耗 2.19–2.29 W，对比 18.2–39 W</td>
+<td>端侧平台上的实测可行性</td>
+<td>平台差异太大，无法比吞吐或能效</td>
+</tr>
+</tbody></table>
+<p><strong>公平性</strong>【原文】：CPU 基线开启 NEON，100 次取平均；为避免 FPGA 逻辑的静态功耗影响 CPU-only 测量，基线使用只含系统设计的最小 bitstream（§V-A）；加速器执行的是未修改的 INT8 TFLite 模型，精度与软件一致。</p>
+<p><strong>统计口径</strong>。算子级加速比是”CPU 执行 FC+CONV 的时间 &#x2F; CPU+加速器执行 FC+CONV 的时间”，例如 DeiT-T $(0.93+0.03)&#x2F;(0.34+0.01)&#x3D;2.74$；端到端加速比是总时间之比。前者不含”Other”算子，后者含。论文把两者都报了出来，并明确用 Amdahl 定律解释差距，口径是清楚的。需要注意，加速器执行 FC&#x2F;CONV 的时间包含了 CPU 侧 im2col、驱动拷贝与同步的开销，并非纯硬件时间。</p>
+<p><strong>消融</strong>。论文没有报告”只启用一种数据流”或”$T_K$ 取更小值”的对照实验，所以无法从数据上分离双模数据流与单趟累加各自贡献了多少；§III-C 关于”四个模型完全不需要深度分块”的陈述是对 $K$ 分布的事实描述，不是性能证据。</p>
+<p><strong>实测值、上界与估算值的区分</strong>。为避免把不同性质的数字混在一起，把本文涉及的关键数字分成三类：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>性质</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ViT-T 端到端 2.04 s → 1.46 s，FC+CONV 0.94 s → 0.36 s</td>
+<td>论文实测（100 次平均）</td>
+<td>Table V</td>
+</tr>
+<tr>
+<td>算子级 2.61×、端到端 1.40×</td>
+<td>论文实测</td>
+<td>Table V</td>
+</tr>
+<tr>
+<td>整板功耗 2.19–2.29 W</td>
+<td>论文实测</td>
+<td>§V-C</td>
+</tr>
+<tr>
+<td>PE 峰值 38.4 GMAC&#x2F;s（192 MAC&#x2F;周期 × 200 MHz）</td>
+<td>由源码结构推出的理论上界</td>
+<td>【推导】<code>PE.sc.h</code></td>
+</tr>
+<tr>
+<td>有效算力 2.98 GMAC&#x2F;s（利用率约 7.8%）</td>
+<td>本文由实测延迟与 MAC 数估算</td>
+<td>【推演】§9.1</td>
+</tr>
+<tr>
+<td>卸载层搬运量约 32 MB、带宽需求约 90 MB&#x2F;s</td>
+<td>本文由 §6.3 公式估算</td>
+<td>【推演】§9.2</td>
+</tr>
+<tr>
+<td>每 tile 步约 0.81 ms</td>
+<td>本文由 tile 步数与实测时间估算</td>
+<td>【推演】§9.3</td>
+</tr>
+<tr>
+<td>Input-Broadcast 比 Weight-Broadcast 省 1.56×（ViT-T QKV）、Weight-Broadcast 省 3.74×（高瘦卷积）</td>
+<td>本文公式计算，未经实测</td>
+<td>【推演】§6.3</td>
+</tr>
+</tbody></table>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><ol>
+<li><strong>“Other”算子主导混合模型</strong>【原文】：Softmax、LayerNorm、reshape 等留在 CPU，MobileViT-S 与 EfficientViT-b1 的”Other”占 53.87% 与 59.17%，端到端只有 1.25× 与 1.24×。作者明确表示只有在某个非线性算子成为所有 ViT 变体的一致瓶颈时才会考虑硬件实现它（§III-A）。</li>
+<li><strong>im2col 的额外搬运与 CPU 开销</strong>【推演】：3×3 卷积的输入被放大 9 倍，这份放大后的矩阵由 CPU 写入 DDR、再由加速器读回；对 MobileViT 早期 $256\times256\times16$ 的输入，im2col 结果为 $65{,}536\times144\approx9.4$ MB，而原始输入只有 1 MB。论文没有把这部分计入搬运量，CONV 列的加速比（例如 MobileViT-S 的 CONV 从 1.28 s 到 0.84 s）已经包含了 CPU 侧开销，但读者无法得知 im2col 本身占多少。</li>
+<li><strong>逐 tile 同步的主机驱动</strong>【推导】：见 §8.4、§9.3，利用率低的主要来源在系统结构而非 PE。</li>
+<li><strong>能量并非总能下降</strong>【原文】：EfficientViT-b1 的能量增加 7%，MobileViT-S 略增 2%。</li>
+<li><strong>$K&gt;1024$ 的层</strong>【原文】：EfficientViT-b1 的分类层需要沿深度分块；更大的模型（例如宽度 1024 以上的 MLP）会更频繁地触发部分和回写。</li>
+<li><strong>动态形状</strong>：tile 尺寸与缓冲深度固定，运行时只切换模式；若输入分辨率改变，$N$ 变化只会改变 $n_{tiles}$，机制仍成立，但论文只评测了两种分辨率。</li>
+<li><strong>精度</strong>：累加用 32 位整数，与 TFLite 参考实现一致，余弦相似度 &gt; 99% 是与 CPU 输出比较而非与 FP 模型比较，所以”精度不变”的准确含义是”与 INT8 软件实现一致”。</li>
+</ol>
+<p><strong>值得验证的反例</strong>。**【假设】**对 $M&lt;192$ 但 $N$ 也不大的”小方阵”层（例如混合模型中 $N&#x3D;64$、$M&#x3D;64$、$K&#x3D;64$ 的 1×1 卷积），Algorithm 1 对 FC 的启发式会选 Input-Broadcast，而 $\tilde M$ 要从 64 补到 192，2&#x2F;3 的权重加载与输出是浪费的。验证方法：用 §8.5 的估算器扫描 TFLite 模型中所有被卸载层的 $(N,M,K)$，统计”启发式选择”与”字节最优选择”不一致的层及其占总时间的比例；若比例显著，把 FC 层也改为按字节数选择（源码中 <code>VIT_MODE_POLICY</code> 改为 1 即可），重新测量端到端延迟。</p>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>适用性判断</strong>。FlexViT 是 FPGA 上单层 GEMM 的加速器，不涉及跨层融合，但它处理的三个问题——算子统一、tile 遍历顺序的选择、归约维是否切分——在端侧 NPU 上同样存在，只是”核心”换成了 Cube 单元、”片上缓冲”换成了 UB&#x2F;L1。它的同步式主机驱动是要避免的反例，而它的搬运量公式可以直接写进编译器的代价模型。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FC&#x2F;CONV 统一为 GEMM</td>
+<td>整网融合时 Conv 与 MatMul 走不同通路，难以统一分块</td>
+<td>把 Conv 的 $(N,M,K)$ 显式化，用同一套 tiling 规则处理</td>
+<td>NPU 的 Cube 单元通常直接支持卷积，不需要显式 im2col 与 9 倍展开</td>
+<td>只在编译器内部用 GEMM 视角做代价估算，不下发 im2col</td>
+<td>融合候选子图数量、DDR 字节</td>
+</tr>
+<tr>
+<td>双模数据流（广播谁、切分谁）</td>
+<td>行级 tile 遍历顺序决定哪个操作数驻留 L1&#x2F;UB</td>
+<td>公式 $B_{IB}-B_{WB}\approx K(\tilde N-\tilde M)$：广播较小的操作数；小维度要计入 $C T$ 对齐的 padding</td>
+<td>单核 NPU 对应 $C&#x3D;1$，广播变成”在 L1 中保留哪个操作数的 tile”</td>
+<td>把模式选择实现为循环顺序选择（外层 M 还是外层 N）</td>
+<td>L1 命中率、DDR 字节、MatMul 延迟</td>
+</tr>
+<tr>
+<td>$T_K$ 单趟累加</td>
+<td>归约维切分导致部分和落 UB&#x2F;DDR</td>
+<td>单趟条件 $T_N K+T_M K\le$ 可用缓冲；超出时额外 $8$ B&#x2F;输出&#x2F;pass</td>
+<td>NPU 有 L0A&#x2F;L0B&#x2F;L0C 分层，部分和可留在 L0C 而不必到 DDR</td>
+<td>在 tiling 中把 $K$ 的切分设为”尽量不切”，必须切时用 L0C 累加</td>
+<td>L0C 累加次数、输出写回字节</td>
+</tr>
+<tr>
+<td>运行时按层选择模式</td>
+<td>静态编译与运行时形状的矛盾</td>
+<td>对形状差异大的层用解析代价而非固定规则</td>
+<td>NPU 编译器通常在编译期已知形状</td>
+<td>编译期对每层选模式，动态形状时保留两种 kernel</td>
+<td>编译时间、形状覆盖数</td>
+</tr>
+<tr>
+<td>逐 tile 同步驱动</td>
+<td>算子内多个 tile 的流水线</td>
+<td>反例：主机等待每个 tile 的输出会吃掉 90% 的时间</td>
+<td>NPU 由硬件队列驱动，无需主机逐 tile 干预</td>
+<td>用 double buffer 与事件依赖让 tile $t+1$ 的搬运与 tile $t$ 的计算重叠</td>
+<td>Cube 利用率、端到端延迟</td>
+</tr>
+</tbody></table>
+<p><strong>归约维切分与 UB 容量</strong>【推演】。以一块 UB 为 192 KB、单核 Cube 的端侧 NPU 为例，若取 $T_N&#x3D;T_M&#x3D;64$，两个操作数各占 $64\times K$ 字节（INT8），$K&#x3D;1024$ 时合计 128 KB，可以单趟；$K&#x3D;1536$ 时合计 192 KB 已顶满，再考虑输出和对齐就必须切分 $K$。这与 FlexViT 的 $T_K&#x3D;1024$ 是同一个算术。更常见的情况是 FP16：字节数翻倍，$T_N&#x3D;T_M&#x3D;64$ 时 $K$ 只能到 512；要么减小 $T_N$ 或 $T_M$（降低 Cube 利用率），要么切 $K$（增加 L0C 累加和一次额外的 UB 往返）。这就是端侧 GEMM tiling 中”tile 大小—UB 容量—归约切分”的三角权衡，FlexViT 的贡献是给出了一条清晰的单趟判据。</p>
+<p><strong>与 Depth-First 融合的关系</strong>。在行级 depth-first 融合中，上一层输出的若干行会直接被下一层消费；如果下层的 $K$ 很大（例如 MLP 第二层 $K&#x3D;768$），行块的 $K$ 深度乘积会更快耗尽 UB，迫使融合在 $K$ 方向切分——这与 FlexViT 的”单趟”目标冲突。可行做法是让行块的 $T_N$ 自适应：$T_N\le(\text{UB}-\text{reserve})&#x2F;(K_{cur}+K_{next})$，再按行高选择驻留、重读或重算策略。</p>
+<p><strong>多分支 DAG 与 Pareto</strong>【推演】。双模选择只依赖单个 GEMM 的 $(N,M,K)$，扩展到多分支图时，分支汇合点之前的层可以各自独立选模式，但汇合层的输入 tile 必须等所有前驱的对应行块就绪，这会限制行块高度。可以分别求”延迟最优”（让每层处于算力&#x2F;带宽的 Roofline 平衡点）和”DDR 字节最优”（§6.3 的公式加上融合省下的中间张量）两组方案，并维护 Pareto 前沿；融合断点的候选集合由 UB 容量与分支生命周期共同决定。</p>
+<p><strong>把上述问题写成规划问题</strong>【推演，属于迁移建议而非论文结论】。固定参数：Cube 有效算力 $P$、DDR 有效带宽 $BW$、UB 容量 $U$、DMA 启动与同步成本 $\lambda$。决策变量：每层的循环顺序 $o_l\in{\text{外层 }N,\text{外层 }M}$、tile 尺寸 $(T_N,T_M)$、归约切分数 $k_l&#x3D;\lceil K&#x2F;T_K\rceil$、融合边界集合。状态：已完成的层与 tile、当前驻留 UB 的行块及其位置、UB 占用、流水线各阶段进度；对融合调度还必须记录每个活跃行块的”已被哪些后继消费”，否则无法判断何时可以释放。约束：依赖合法、$T_N K_{cur}+T_M K_{cur}\le U$（单趟条件）、对齐、精度、资源互斥。目标 A：最小化 $\sum_l\max(F_l&#x2F;P,\ Q_l&#x2F;BW)+\lambda\cdot(\text{tile 步数})$；目标 B：最小化 $\sum_l Q_l$。小规模子图可以穷举 $(o_l,T_N,T_M,k_l)$ 的组合建立 oracle，再与编译器的启发式对照；大规模图按层独立决策再加汇合点约束做剪枝。这一框架里 FlexViT 贡献的是 $Q_l$ 的解析式与单趟条件，而 $\lambda$ 一项正是 §9.3 观察到的”每步 0.81 ms”在 NPU 上的对应物——在 NPU 上它通常小一到两个数量级，这就是为什么同一个 GEMM 引擎在 NPU 上不必像 FlexViT 那样担心 tile 同步。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>在目标 NPU 上建立 Baseline：ViT-T 的四组 GEMM（$197\times576\times192$、$197\times192\times192$、$197\times768\times192$、$197\times192\times768$）及一个”高瘦”卷积（$65{,}536\times32\times144$，im2col 后）</td>
+<td>原始编译器的默认 tiling</td>
+<td>延迟、DDR 读写字节、Cube 利用率</td>
+<td>三次运行延迟偏差 &lt; 5%，字节数可用 Profiling 工具复现</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>单个 GEMM 的两种循环顺序（外层 N &#x2F; 外层 M）与 $K$ 切&#x2F;不切</td>
+<td>固定顺序 + 固定 $K$ 切分</td>
+<td>延迟、L1 命中率、UB 峰值、L0C 累加次数</td>
+<td>字节数与 §6.3 公式误差 &lt; 15%，延迟变化方向与公式预测一致</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>一个 ViT-T 块（四个 GEMM + LayerNorm + Softmax）</td>
+<td>逐算子执行</td>
+<td>块延迟、UB 峰值、流水线断点次数</td>
+<td>块级加速不低于 E1 中最好结果的 80%，UB 不溢出</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网 ViT-T 与 MobileViT-S</td>
+<td>原始编译器方案</td>
+<td>端到端延迟、精度、DDR 总字节、功耗</td>
+<td>精度在基线容差内，端到端收益达到业务阈值（阈值由业务确定）</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>输入与硬件</strong>：E1 的 shape 取 ViT-T 的 QKV 层与 MobileViT 风格的卷积各一；硬件为具备 UB 容量与 Cube 利用率计数器的端侧 NPU 开发板。</li>
+<li><strong>变量</strong>：循环顺序（2 种）× $K$ 切分（单趟 &#x2F; 2 趟）× double buffer（开 &#x2F; 关）。</li>
+<li><strong>采样方法</strong>：每个配置预热 10 次、采样 100 次取中位数与方差；字节数用 Profiling 工具的 DMA 计数器。</li>
+<li><strong>预期现象</strong>【假设】：宽层在外层 N 顺序下字节更少；高瘦层在外层 M 顺序下字节减少约 3 倍；double buffer 对小 $K$ 层的收益最大。</li>
+<li><strong>失败判据与排查</strong>：若字节减少但延迟不降，检查 Cube 利用率是否已饱和（此时应以利用率为目标）；若 UB 溢出，先减小 $T_N$ 再考虑切 $K$。</li>
+<li><strong>建议模块</strong>【推演】：代价模型中新增 <code>estimate_gemm_bytes(N, M, K, order)</code>（§8.5 的函数）；tiling pass 中新增”循环顺序选择”和”单趟优先的 $K$ 切分”两个开关；运行时增加 DMA 字节与 Cube 周期的计数接口。优先级：E1 的循环顺序实验可在一天内完成；$K$ 切分与 UB 规划的联动需要长期改造。</li>
+</ul>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：用一个 INT8 GEMM 引擎覆盖 ViT 的全部 FC&#x2F;CONV 层，按层在”广播输入”与”广播权重”之间切换以适应形状差异，并让归约维 $K$ 不切分、部分和全程驻留寄存器。</p>
+<p><strong>核心问题</strong>：资源受限的边缘 FPGA 如何同时高效支持标准 ViT 与混合 ViT。</p>
+<p><strong>关键公式</strong>：$B_{IB}\approx \tilde N K+\frac{\tilde N}{T_N}\tilde M K+\tilde N\tilde M$；$B_{WB}\approx \tilde M K+\frac{\tilde M}{T_M}\tilde N K+\tilde N\tilde M$；当 $T_N&#x3D;T_M$ 时 $B_{IB}-B_{WB}\approx K(\tilde N-\tilde M)$；单趟条件 $K\le T_K$。</p>
+<p><strong>核心算法</strong>：Algorithm 1——FC 层按 $\tilde M\ge C T_M$ 选模式，CONV 层比较两种模式的估计 DMA 字节数；硬件按模式执行双重 tile 循环。</p>
+<p><strong>收益机制</strong>：并行核心替代 NEON（算子级 1.77–2.74×）；减少 padding 浪费与重复读取（双模）；消除部分和回写（单趟）。</p>
+<p><strong>局限</strong>：”Other”算子留在 CPU；im2col 的额外搬运未计入；主机驱动逐 tile 同步导致 PE 利用率低；缺少消融实验。</p>
+<p><strong>工程迁移价值</strong>：搬运量公式与单趟判据可直接进入 NPU 编译器的代价模型；同步驱动是反面教材。</p>
+<p><strong>下一步实验</strong>：在端侧 NPU 上验证循环顺序对字节数与延迟的影响（E1），再评估 UB 约束下的 $K$ 切分策略（E2）。</p>
+<p><strong>可迁移的设计原则</strong>：</p>
+<ol>
+<li><strong>广播较小的操作数</strong>——当两个操作数的 tile 尺寸相同时，重复读取量相同，差别只在被广播者的大小；适用于任意 GEMM 分块，不适用于 $T_N\ne T_M$ 或 padding 占比很高的小矩阵（此时应直接比较字节数）。</li>
+<li><strong>归约维尽量不切</strong>——片上缓冲能装下整个 $K$ 深度时，省掉的是每个输出 8 B&#x2F;pass 的往返和一次同步；不适用于 $K$ 远超缓冲的层，此时应把部分和留在片上累加器而非 DDR。</li>
+<li><strong>算子统一换硬件简洁</strong>——当两类算子的算术结构相同时，用一个引擎加软件预处理比两个引擎更省资源；不适用于预处理（如 im2col）带来的搬运成为主要开销的场合。</li>
+<li><strong>代价模型要算 padding</strong>——按 $C T$ 对齐的浪费在小维度上可能超过数据流本身的差别；适用于任何有固定 tile 对齐的加速器。</li>
+<li><strong>别让主机等每个 tile</strong>——计算与搬运的重叠必须发生在比主机往返更细的粒度上；适用于一切有 DMA 启动延迟的系统。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><ol>
+<li>【概念选择】FlexViT 所说的 “depth-first tiling” 指的是：A. 先算完一个 tile 在所有层上的输出再算下一个 tile；B. 在单个 GEMM 内不切分归约维 $K$，部分和留在寄存器；C. 沿输出深度方向优先遍历输出通道；D. 把权重按深度优先顺序加载。</li>
+<li>【概念选择】Input-Broadcast 模式下，下列哪一项被加载一次后供多个核心共用？A. 权重 tile；B. 输入 tile；C. bias；D. 输出 tile。</li>
+<li>【概念选择】与固定 weight-stationary 数据流的 FC 专用加速器相比，FlexViT 处理混合 ViT 的关键差别是：A. 使用更高的时钟频率；B. 使用更多的 DSP；C. CONV 经 im2col 后与 FC 共用一个 GEMM 引擎并按层切换数据流；D. 把 Softmax 也放到 FPGA 上。</li>
+<li>【公式推导】已知 $T_N&#x3D;T_M&#x3D;64$、$C&#x3D;3$，某层 $N&#x3D;100$、$M&#x3D;400$、$K&#x3D;256$。分别计算 Input-Broadcast 与 Weight-Broadcast 的主项搬运字节数，并判断哪种模式更省。</li>
+<li>【公式推导】某层 $K&#x3D;2048$，片上缓冲深度 $T_K&#x3D;1024$，输出 tile 为 $64\times64$。计算单层的部分和额外搬运字节数，并与输出本身的字节数比较。</li>
+<li>【算法手推】用 §7.3 的矩阵 $A$、$W$，但改用 $C&#x3D;3$、$T_N&#x3D;T_M&#x3D;2$ 的 Input-Broadcast 模式，列出每个 tile 步的输入、权重、输出和有效输出个数。</li>
+<li>【算法手推】对 §7.3 的例子，若 Algorithm 1 改为”始终比较字节数”，会选哪种模式？总字节数是多少？哪些输出是 padding 产生的无效结果？</li>
+<li>【工程设计】在 UB 为 128 KB、FP16 输入的端侧 NPU 上，要使 $K&#x3D;768$ 的 GEMM 单趟完成，$T_N+T_M$ 最大是多少？若希望 $T_N&#x3D;T_M$，tile 边长最大是多少？</li>
+<li>【工程设计】你要把”按层选择循环顺序”加入 NPU 编译器的 MatMul tiling pass。请写出代价函数的输入、需要修改的 pass 位置以及验证指标。</li>
+<li>【反例分析】某混合模型的分类头是 $N&#x3D;1$、$M&#x3D;1000$、$K&#x3D;1536$ 的 GEMM，片上缓冲深度 $T_K&#x3D;1024$。FlexViT 的机制在这一层会遇到哪些浪费？效率大约是多少？</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>前置论文</strong>：</p>
+<ul>
+<li>Dosovitskiy et al., <em>An Image is Worth 16x16 Words</em>（arXiv:2010.11929）——理解 ViT 的 patch 嵌入与 transformer 块结构，对应本文 §II-A。</li>
+<li>Vaswani et al., <em>Attention Is All You Need</em>（NeurIPS 2017）——多头注意力与 MLP 的矩阵乘形态，对应本文 §II-A。</li>
+<li>Haris et al., <em>SECDA-TFLite</em>（JPDC 2023）与 <em>SECDA</em>（SBAC-PAD 2021）——本文的软硬件协同与 delegate 评测框架，对应 §II-C、§V-A。</li>
+</ul>
+<p><strong>直接相关论文</strong>：</p>
+<ul>
+<li>Mehta &amp; Rastegari, <em>MobileViT</em>（ICLR 2022）；Liu et al., <em>EfficientViT</em>（CVPR 2023）——两类混合 ViT 的结构，对应 §II-B、§III-B 的形状差异。</li>
+<li>Nag et al., <em>ViTA</em>（ISCAS 2023）；Wang et al., <em>ViA</em>（TCAD 2022）；Li et al., <em>Auto-ViT-Acc</em>（FPL 2022）；Zhang et al., <em>ME-ViT</em>（HiPC 2023）——FC 主导 ViT 的 FPGA 加速器，阅读时关注它们的数据流与片上缓冲假设，对应 §VI。</li>
+<li>Shao et al.（ISCAS 2024）；Liang et al., <em>M2ViT</em>（TVLSI 2025）——混合 ViT 专用加速器，注意它们的平台（ZCU102）与本文的差异，对应 §V-C。</li>
+</ul>
+<p><strong>后续改进方向</strong>【推演】：把 GEMM 引擎嵌入跨层 depth-first 调度以减少中间张量落 DDR；把非线性的 LayerNorm 用整数量化近似放到 PPU 里；把主机驱动改为多 tile 批量描述加 double buffer。建议先读本文 §III 与 §IV，再读上述加速器的数据流章节，最后回到 §9 的性能模型思考”为什么实测利用率低”。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ol>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2606.31938">FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers</a>，arXiv:2606.31938v1，2026-06-30。</li>
+<li>代码：<a target="_blank" rel="noopener" href="https://github.com/gicLAB/FlexViT">gicLAB&#x2F;FlexViT</a>，<code>src/src/secda_delegates/vit_delegate/v9/</code>。</li>
+<li>Haris, Gibson, Cano, Agostini, Kaeli. <em>SECDA-TFLite: a toolkit for efficient development of FPGA-based DNN accelerators for edge inference</em>. JPDC 173, 2023.</li>
+<li>Haris, Gibson, Cano, Agostini, Kaeli. <em>SECDA: Efficient Hardware&#x2F;Software Co-Design of FPGA-based DNN Accelerators for Edge Inference</em>. SBAC-PAD 2021.</li>
+<li>Dosovitskiy et al. <em>An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale</em>. arXiv:2010.11929.</li>
+<li>Mehta, Rastegari. <em>MobileViT: Light-weight, General-purpose and Mobile-friendly Vision Transformer</em>. ICLR 2022.</li>
+<li>Liu, Peng, Zheng, Yang, Hu, Yuan. <em>EfficientViT: Memory Efficient Vision Transformer with Cascaded Group Attention</em>. CVPR 2023.</li>
+<li>Nag, Datta, Kundu, Chandrachoodan, Beerel. <em>ViTA: A Vision Transformer Inference Accelerator for Edge Applications</em>. ISCAS 2023.</li>
+<li>Liang, Shi, Wang. <em>M2-ViT: Accelerating Hybrid Vision Transformers with Two-Level Mixed Quantization</em>. IEEE TVLSI 33(5), 2025.</li>
+<li>Amdahl. <em>Validity of the single processor approach to achieving large scale computing capabilities</em>. AFIPS 1967.</li>
+</ol>
+<!-- 事实核对记录
+1. 【原文核对】Table II（FC/CONV/Other 占比）、Table III（T_N=T_M=64、T_K=1024、C=3、K_f=16）、Table V（延迟与能量）均逐项对照 arXiv HTML 版 v1；算子级与端到端加速比已用 Table V 数值复算（2.74×、2.61×、2.05×、1.77×、2.00×；1.40×、1.40×、1.35×、1.25×、1.24×）。
+2. 【原文核对】资源利用率 83.9%/71.8%/69.3%、功耗 2.19–2.29 W、时钟 200 MHz、余弦相似度 >99%、100 次平均均来自 §V。
+3. 【源码核对】EstimateDenseTransferBytes / EstimateMobileTransferBytes 的公式、Scheduler() 的双重循环、PE() 的 192 MAC/周期结构、VIT_MODE_POLICY=2 的分支逻辑，来自 2026-12-23 下载的仓库 main 分支文件。
+4. 【推演标注】ViT-T 的 MAC 数（1.074 G）、搬运量（约 32 MB）、有效算力（2.98 GMAC/s）、tile 步数（442）、每步 0.81 ms 均为本文估算，论文未给出；PYNQ-Z2（Zynq-7020）的 220 DSP / 140 BRAM / 53,200 LUT 为器件公开数据。
+5. 【口径说明】论文正文未标注会议，本文不写会议名；GitHub 仓库描述自称被 FPL 2026 接收，但该信息不在论文正文中，仅在此记录。
+6. 【不确定】"混合算术拆分"在论文中描述为"点积的 8 位放到 LUT、高 8 位放到 DSP"，而源码中是按 SIMD 通道下标把一半乘法放 LUT、一半放 DSP，两种表述不完全一致，本文按源码表述并标注为推导。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/ViT/" class="print-no-link">#ViT</a>
+      
+        <a href="/tags/FPGA/" class="print-no-link">#FPGA</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-10-flexvit-depth-first-tiling-fpga/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-11-fpga-cnn-bilstm-depth-first-execution/" title="AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-09-tiny-transformers-mcu-depth-first-tiling/" title="AI Infra 论文精读（09）：MCU 上的 Tiny Transformer——MHSA 的 Depth-First Tiling 与 Fused-Weight Self-Attention">
+                        <span class="hidden-mobile">AI Infra 论文精读（09）：MCU 上的 Tiny Transformer——MHSA 的 Depth-First Tiling 与 Fused-Weight Self-Attention</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

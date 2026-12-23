@@ -1,0 +1,1683 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution（Aaron Zhou, Yaqian Xu, Chen Chen, James Yen, Weihang Zheng, Mark Zhao, Mingzhe Sun,">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/ai-infra-papers-11-fpga-cnn-bilstm-depth-first-execution/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution（Aaron Zhou, Yaqian Xu, Chen Chen, James Yen, Weihang Zheng, Mark Zhao, Mingzhe Sun,">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T06:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T07:25:41.109Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="AI-Infra">
+<meta property="article:tag" content="CNN">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="FPGA">
+<meta property="article:tag" content="ai-infra-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 14:00" pubdate>
+          2026年12月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          30k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          246 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution（Aaron Zhou, Yaqian Xu, Chen Chen, James Yen, Weihang Zheng, Mark Zhao, Mingzhe Sun, Naize Yang, Xilin Liu &#x2F; University of Toronto；Andrew G. Richardson &#x2F; University of Pennsylvania；IEEE OJCAS 2026，arXiv 2026-10）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.00669">arXiv:2611.00669</a> · 代码：论文未给出公开代码链接 · 本文约 1.3 万字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（§I–§VI、Table I–V、Figure 1–14、Algorithm 1–2、Eq. (1)），该版本没有附录。<br>标注约定：【原文】&#x3D; 论文明确写出的内容（附节&#x2F;式&#x2F;图表号）；【推导】&#x3D; 本文明示的推导或解释；【推演】&#x3D; 本文作者的工程推演；【假设】&#x3D; 待验证假设。</p>
+</blockquote>
+<h2 id="2-论文基本信息与一分钟总结"><a href="#2-论文基本信息与一分钟总结" class="headerlink" title="2. 论文基本信息与一分钟总结"></a>2. 论文基本信息与一分钟总结</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>论文标题</td>
+<td>FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution</td>
+</tr>
+<tr>
+<td>作者与机构</td>
+<td>Aaron Zhou、Yaqian Xu、Chen Chen、James Yen、Weihang Zheng、Mark Zhao、Mingzhe Sun、Naize Yang、Xilin Liu（Edward S. Rogers Sr. Department of Electrical and Computer Engineering, University of Toronto）；Andrew G. Richardson（Department of Neurosurgery, University of Pennsylvania）</td>
+</tr>
+<tr>
+<td>发表时间、会议或期刊</td>
+<td>arXiv v1，2026-10-31（cs.AR）；论文 Table IV 自标期刊为 OJCAS（IEEE Open Journal of Circuits and Systems），版权声明为 2026</td>
+</tr>
+<tr>
+<td>原文与官方代码链接</td>
+<td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.00669">arXiv:2611.00669</a>；论文未提供代码链接</td>
+</tr>
+<tr>
+<td>研究领域</td>
+<td>可穿戴生物医学信号处理、FPGA 神经网络加速器、FFT 快速卷积、量化</td>
+</tr>
+<tr>
+<td>研究对象及硬件平台</td>
+<td>单通道 EEG 睡眠分期 CNN-BiLSTM 模型（长卷积核 1280、步长 12）；Xilinx Zynq-7000 XC7Z020（双核 ARM Cortex-A9 作 MCU + FPGA 逻辑），加速器时钟 10 MHz、权重存储时钟 25 MHz，Vivado&#x2F;Vitis 2020.2</td>
+</tr>
+<tr>
+<td>阅读难度与前置知识</td>
+<td>中等偏高。需要：步长卷积的定义、线性卷积与循环卷积的关系、overlap-save 分块卷积、radix-2 FFT 的运算量、定点量化与 2 的幂缩放、LSTM 门结构</td>
+</tr>
+<tr>
+<td>复现条件</td>
+<td>Zynq-7000 开发板 + Vivado 2020.2；模型需自行训练（MASS-SS3 数据集，62 受试者，留两受试者交叉验证）；论文未公开 RTL 或训练脚本</td>
+</tr>
+</tbody></table>
+<p><strong>一句话总结</strong>：把步长为 $S$ 的长卷积核分解为 $S$ 个单位步长子卷积，并利用傅里叶变换的线性把子卷积的累加搬到频域完成，每个数据块只需要一次 IFFT，从而让 1280 点、步长 12 的瓶颈层运算量下降 20.5 倍，再配合分块卷积、深度优先执行与引擎复用，在一块低端 FPGA 上以 11 mW 完成睡眠分期推理。</p>
+<p><strong>问题、发现、方案、效果、限制</strong>【原文】：睡眠分期模型（如 DeepSleepNet、TinySleepNet 一类 CNN-RNN 结构）依靠长时间窗的卷积提取睡眠波形，第一层往往是上千点长、带步长的卷积核，这类层占模型一半以上的运算，而现有 CNN 加速器针对小卷积核设计，Winograd 或小点数 FFT 对长核非单位步长并不高效（§I、§II-B）。作者发现两点：（1）步长分解可以把非单位步长卷积写成 $S$ 个单位步长子卷积之和，而傅里叶变换是线性的，所以这 $S$ 个子卷积可以在频域相加，最后只做一次 IFFT，避免了”每个子卷积一次 IFFT”的 $O(SN\log N)$ 后处理（§II-B）；（2）这个频域累加在结构上像一个卷积，因此可以复用卷积引擎做复数乘加，让卷积引擎与 FFT 引擎并发工作（§III-B）。据此他们提出了频域累加的 FFT 快速卷积、overlap-save 分块卷积、深度优先执行、CNN&#x2F;BiLSTM 统一引擎、2 的幂（PoT）量化与 tanh&#x2F;sigmoid 共享查找表，并在 Zynq-7000 上实测：瓶颈层运算量降 20.5×，整网运算量降 2.27×，访存降 2.74×，BRAM 降 4.53×，推理 4.162 s，端到端相对常规实现理论下限加速 1.86×，动态功耗 11 mW，精度相对浮点仅降 0.11%。限制在于：FFT 只用在了第一层（用到 Detail 路径会使模型体积增大过多）、8 比特量化精度崩塌、Zynq-7000 只是验证平台而非最终可穿戴目标（§IV-A、§IV-B、§V）。</p>
+<p><strong>全文阅读地图</strong>：背景与模型（§II-A：CNN-BiLSTM 结构、Shape&#x2F;Detail 双路径）→ 核心算法（§II-B：步长分解 + 频域累加 + 预计算权重与共轭对称 + 成对 IFFT；§II-C：PoT 量化与 FFT 级间位宽策略）→ 硬件（§III-A 系统结构；§III-B 卷积引擎、FFT 引擎、分块卷积与并发调度；§III-C BiLSTM 引擎与 LUT）→ 实验（§IV-A 运算量与访存；§IV-B SQNR 与精度；§IV-C 资源、功耗、延迟与加速因子）→ 讨论（§V：与睡眠分期及通用加速器对比，提出 GOPS&#x2F;W&#x2F;DSP）→ 结论（§VI）。</p>
+<h2 id="3-背景知识与技术演进"><a href="#3-背景知识与技术演进" class="headerlink" title="3. 背景知识与技术演进"></a>3. 背景知识与技术演进</h2><h3 id="3-1-技术演进：从直接卷积到频域累加"><a href="#3-1-技术演进：从直接卷积到频域累加" class="headerlink" title="3.1 技术演进：从直接卷积到频域累加"></a>3.1 技术演进：从直接卷积到频域累加</h3><p><strong>最原始的方案：直接卷积</strong>。一维步长卷积 $y[n]&#x3D;\sum_{k}x[nS+k],w[k]$ 的直接实现每个输出做 $K$ 次乘加。EEG 采样率低（论文用 256 Hz），30 秒一个 epoch 只有 7680 个样本，在 DSP 或 MCU 上逐层算并不困难，所以早期可穿戴睡眠分期多用手工特征加决策树或阈值判决（Table IV 中 Imtiaz et al. 的 24 比特决策树、Kassiri et al. 的滤波加阈值）。当模型转向深度学习、卷积核长到上千点时，第一层的乘加数达到千万级（§4 会算出 8,750 万），直接卷积成了功耗大头。</p>
+<p><strong>第一代改进：Winograd 与小点数 FFT</strong>。面向图像 CNN 的加速器用 Winograd 变换减少乘法，或用 4 点、8 点 FFT 做快速卷积（§II-B、Table I）。这些方法针对 3×3、7×7 这样的小卷积核，在 AlexNet、VGG 上效果很好。它们处理步长的方式是”算出全部输出再丢掉多余的”（Table I 中标注为 “None (discards)”）。</p>
+<p><strong>规模变化带来的瓶颈</strong>。当卷积核长到 1280、步长为 12 时，两条路都不通：Winograd 要把长核切成小块再合并，控制与数据搬运开销随核长恶化；常规 FFT 流水线若按单位步长算出全部 6400 个输出再每 12 个取 1 个，就浪费了 11&#x2F;12 的频域乘法与 IFFT（§II-B）。已有的步长分解方法（论文引用的 [23]、[24]）把非单位步长卷积拆成 $S$ 个单位步长子卷积，但它们围绕 Winograd 设计、在时域累加；若直接把分解与 FFT 结合，就要对每个子卷积各做一次 IFFT，后处理复杂度变成 $O(SN\log N)$（Table I 第三行）。</p>
+<p><strong>本文的位置</strong>：保留步长分解，但把中间累加移到频域——每个数据块只做一次 IFFT，后处理回到 $O(N\log N)$（Table I 最后一行）；同时把频域累加”像卷积”的结构变成硬件优势，复用卷积引擎。作者称这是首次把大点数 FFT 卷积用于长核层并显式解决非单位步长的低效问题（§II-B）。</p>
+<h3 id="3-2-关键前置概念"><a href="#3-2-关键前置概念" class="headerlink" title="3.2 关键前置概念"></a>3.2 关键前置概念</h3><p><strong>步长卷积</strong>。直观例子：输入 $x&#x3D;[1,2,3,4,5,6]$，核 $w&#x3D;[1,1]$，步长 $S&#x3D;2$，则输出为 $[x_0+x_1,\ x_2+x_3,\ x_4+x_5]&#x3D;[3,7,11]$，每两个样本取一个窗口起点。输出长度 $\lfloor (L-K)&#x2F;S\rfloor+1$。</p>
+<p><strong>用 FFT 做线性卷积</strong>。时域卷积等于频域相乘：$\mathrm{DFT}(a\ast b)&#x3D;\mathrm{DFT}(a)\cdot\mathrm{DFT}(b)$。但 $N$ 点 DFT 对应的是长度为 $N$ 的<strong>循环</strong>卷积，要让循环卷积的结果等于线性卷积，需要 $N\ge L+K-1$；否则首尾会”绕回”互相污染。$N$ 点 radix-2 FFT 的运算量是 $\frac{N}{2}\log_2N$ 个蝶形运算，每个蝶形含一次复数乘法和两次复数加法。</p>
+<p><strong>overlap-save 分块卷积</strong>。当输入很长时，把输入切成相邻有重叠的块，每块做 $N$ 点循环卷积，只保留未被污染的后半段。重叠量等于核长减一，每块有效输出等于 $N$ 减去核长加一。本文的 “block convolution” 就是在降采样后的信号上做 overlap-save。</p>
+<p><strong>步长分解</strong>。把核 $w$ 按下标模 $S$ 分成 $S$ 组，输入也按同样的相位降采样，则步长卷积等于 $S$ 个单位步长子卷积之和（§6.2 给出推导）。这是一个纯代数恒等式，不改变运算量，改变的是每条子卷积的核长——从 $K$ 变成约 $K&#x2F;S$。</p>
+<p><strong>PoT 量化</strong>。把浮点缩放因子限制为 2 的幂，于是量化与反量化都变成移位，不需要乘法器（§II-C）。表示范围满足 $\text{range}\approx \text{scale}\times2^{\text{bitwidth}}$。</p>
+<p><strong>LSTM 的门结构</strong>。LSTM 每个时间步要算遗忘门、输入门、单元门、输出门四个仿射变换（都是矩阵乘），再经过 sigmoid 与 tanh 两个非线性；双向 LSTM 对正反两个方向各做一遍。权重在每个时间步复用，状态（隐状态、单元状态）必须保留（§III-C）。</p>
+<h3 id="3-3-方案对照表"><a href="#3-3-方案对照表" class="headerlink" title="3.3 方案对照表"></a>3.3 方案对照表</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心思想</th>
+<th>优势</th>
+<th>局限</th>
+<th>本文如何改进</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>直接卷积（MCU&#x2F;DSP&#x2F;FPGA MAC 阵列）</td>
+<td>每个输出 $K$ 次乘加</td>
+<td>结构简单、延迟稳定</td>
+<td>长核层运算量大，8,750 万次乘加</td>
+<td>只保留给短核层</td>
+</tr>
+<tr>
+<td>Winograd &#x2F; 常规小点数 FFT（Table I 前两行）</td>
+<td>小核变换域乘法；步长靠丢弃多余输出</td>
+<td>小核上乘法少</td>
+<td>长核需切块合并；非单位步长浪费 $1-1&#x2F;S$ 的输出</td>
+<td>大点数 FFT + 频域累加</td>
+</tr>
+<tr>
+<td>步长分解（Winograd 版）或分解 + FFT、时域累加</td>
+<td>拆成 $S$ 个单位步长子卷积</td>
+<td>解决步长浪费</td>
+<td>每个子卷积一次 IFFT，$O(SN\log N)$</td>
+<td>频域累加，每块一次 IFFT，$O(N\log N)$</td>
+</tr>
+<tr>
+<td>专用 LSTM 加速器（§III-C 引用的 [37]–[39]）</td>
+<td>独立的循环网络计算单元与 DRAM&#x2F;BRAM 调度</td>
+<td>LSTM 吞吐高</td>
+<td>资源与功耗对可穿戴场景过高</td>
+<td>复用卷积引擎做门运算，LUT 做激活</td>
+</tr>
+<tr>
+<td>本文</td>
+<td>频域累加 FFT 卷积 + 分块 + 深度优先 + 引擎复用 + PoT 量化</td>
+<td>4 个 DSP、11 mW、精度损失 0.11%</td>
+<td>FFT 只覆盖一层；Zynq-7000 非最终平台；无代码</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="4-问题定义与瓶颈分析"><a href="#4-问题定义与瓶颈分析" class="headerlink" title="4. 问题定义与瓶颈分析"></a>4. 问题定义与瓶颈分析</h2><p><strong>输入、输出与目标</strong>【原文】。输入是 30 秒、256 Hz 采样、0.5–44 Hz 带通滤波的单通道 F4-LER EEG 片段（7680 个样本）；输出是五分类睡眠分期（N1–N3、REM、清醒）。目标是可穿戴、闭环神经调控场景下的实时、低功耗推理，约束是极少的外部存储访问（权重在外部 flash 或片上 SRAM）和很小的硬件资源。</p>
+<p><strong>模型结构与计算热点</strong>【原文】。Shape 路径用 1280 点长核捕捉当前 epoch 的 Delta 波与 K 复合波等低频特征，输出 $128\times5$ 的 $a_{shape}$；Detail 路径用 128 点核处理连续三个 epoch，提取睡眠纺锤波等高频特征，输出 $128\times4$ 的 $a_{detail}$；BiLSTM 在 Detail 特征上建模 epoch 之间的依赖，最后与两路特征拼接后经全连接层分类（§II-A、Fig. 1）。第一层 1280 点、步长 12 的卷积占模型总运算量的一半以上（§I、§II-B）。</p>
+<p><strong>瓶颈的定量刻画</strong>【推演，按论文给出的参数计算】。第一层输入 7680 点、核长 1280、步长 12、输出通道 128：输出长度 $\lfloor(7680-1280)&#x2F;12\rfloor+1&#x3D;534$，乘加数 $534\times1280\times128&#x3D;87{,}490{,}560\approx8{,}750$ 万，与论文 Fig. 10 的”约 87M”一致。如果改用常规 FFT 流水线按单位步长计算，需要得到 $7680-1280+1&#x3D;6401$ 个输出，再每 12 个取 1 个，频域乘法与 IFFT 的工作量是所需值的 12 倍。</p>
+<p><strong>三个根因</strong>。</p>
+<ol>
+<li><strong>长核 × 非单位步长的算法复杂度</strong>：直接卷积的代价正比于 $K$，而步长只减少了输出数，没有减少每个输出的乘加数；常规 FFT 又无法利用步长。</li>
+<li><strong>循环网络的串行依赖与权重体积</strong>：BiLSTM 每个时间步都要用全部门权重，若权重放在片外就会反复搬运；非线性激活需要专门的函数单元（§III-C）。</li>
+<li><strong>片上存储容量</strong>：长核层的全部权重（$128\times1280\times2$ B 约 330 KB）无法一次放入 BRAM，中间结果也会撑大数据存储器（§III-B、Fig. 13）。</li>
+</ol>
+<p><strong>为什么现有方案不能直接解决</strong>。Table I 对此做了归纳：Winograd 不适合大核；常规 FFT 的复杂度 $O(N\log N)$ 是按”算出全部分辨率输出”计的，非单位步长下大部分输出被丢弃；步长分解加 FFT 的直接组合需要 $S$ 次 IFFT。本文要同时解决”少算”（频域累加）、”少存”（分块与深度优先）、”少搬”（引擎复用、权重就地）三个问题。</p>
+<h2 id="5-核心洞察与创新点"><a href="#5-核心洞察与创新点" class="headerlink" title="5. 核心洞察与创新点"></a>5. 核心洞察与创新点</h2><h3 id="5-1-创新一：频域累加，每块一次-IFFT"><a href="#5-1-创新一：频域累加，每块一次-IFFT" class="headerlink" title="5.1 创新一：频域累加，每块一次 IFFT"></a>5.1 创新一：频域累加，每块一次 IFFT</h3><ul>
+<li><strong>观察</strong>：步长分解后的子卷积之和是线性的，而 DFT 也是线性的（§II-B）。</li>
+<li><strong>为什么可利用</strong>：$\mathrm{IDFT}(\sum_i X_i\cdot W_i)&#x3D;\sum_i\mathrm{IDFT}(X_i\cdot W_i)$，所以不必对每个子卷积分别做 IFFT 再在时域相加，可以先把频域乘积全部加完，再做一次 IFFT。</li>
+<li><strong>改变了哪一步</strong>：把”分解 + FFT”方法中的时域累加改为频域累加，IFFT 次数从每块 $S$ 次降为每块 1 次。</li>
+<li><strong>收益机制</strong>：减少计算——后处理复杂度从 $O(SN\log N)$ 回到 $O(N\log N)$；§6.3 算出在瓶颈层上相当于把 IFFT 的实数乘法从约 275 万降到约 92 万（按本文的计数口径）。</li>
+<li><strong>代价</strong>：需要在片上保存每个输出通道的频域累加器（$C_{out}\times N$ 个复数）；权重以频域形式存储，体积增大（§5.4）。</li>
+<li><strong>去掉会怎样</strong>【推演】：每个子卷积一次 IFFT，IFFT 次数乘以 $S&#x3D;12$，频域法的优势会被抵消大半。</li>
+<li><strong>归类</strong>【推导】：步长分解是已有技术，频域累加是本文的新贡献，属于”利用线性性做代数重结合”的算法创新。</li>
+</ul>
+<h3 id="5-2-创新二：分块卷积与深度优先执行"><a href="#5-2-创新二：分块卷积与深度优先执行" class="headerlink" title="5.2 创新二：分块卷积与深度优先执行"></a>5.2 创新二：分块卷积与深度优先执行</h3><p><strong>分块卷积</strong>【原文】：硬件使用固定 $N$ 点 FFT，为适配不同层的大小，采用 overlap-save 策略把长输入切成块，块之间重叠 $(\lceil K&#x2F;S\rceil-1)$ 个降采样样本、前进 $H&#x3D;N-(\lceil K&#x2F;S\rceil-1)$，IFFT 后丢弃前 $\lceil K&#x2F;S\rceil-1$ 个样本，保留 $N-\lceil K&#x2F;S\rceil+1$ 个有效输出（§III-B）。作者选择 overlap-save 而非 overlap-add，是为了避免存储并累加重叠区域的额外开销。</p>
+<p><strong>深度优先执行的命名辨析</strong>。【原文】§III-B 说：”对标准卷积和非单位步长 FFT 卷积都采用深度优先执行策略……通过深度优先地执行分解算法，把额外的存储开销从 $O(NS)$ 降到 $O(N)$”；同节还说卷积引擎”使用深度优先执行的数据通路来减少片上存储”，并沿通道维划分卷积层，使”每个 PE 任一时刻只需在片上保存至多 1280 个权重”。**【推导】**综合这几处描述，本文的”depth-first”有两层含义，都不是跨层的层间融合：（1）<strong>在分解算法内部沿分解下标深度优先</strong>——按子卷积编号 $i&#x3D;0,1,\dots,S-1$ 逐个完成”FFT → 与所有输出通道的频域权重相乘 → 累加”的全部步骤，再处理下一个 $i$，这样任一时刻只需保存一份输入频谱 $X_i$（$O(N)$），而不是先把 $S$ 份频谱都算出来存着（$O(NS)$）；（2）<strong>在常规卷积中沿输出通道深度优先</strong>——一个 PE 把一个输出通道的权重流完、算完，再换下一个通道，输入激活在所有通道间共享，权重缓冲只需容纳一个通道的 1280 个权重。这与本系列其他论文中”先算完一个 tile 在所有层上的结果再换 tile”的 depth-first 层间融合是不同的概念，但它解决的是同一个问题：限制任一时刻必须驻留的工作集。</p>
+<ul>
+<li><strong>收益机制</strong>：减少片内峰值占用——数据存储器的 BRAM 用量降低 4.53 倍（Fig. 13(b)，与分块策略合计）。</li>
+<li><strong>代价</strong>【推演】：输出通道串行意味着输入激活要被读 $C_{out}$ 遍（从共享的激活存储器读），并行度受 PE 数限制；沿分解下标深度优先则要求 FFT 引擎与卷积引擎按步交替，调度更复杂。</li>
+<li><strong>归类</strong>【推导】：这是调度层面的工程贡献，核心思想（按生产者—消费者顺序逐项完成以压缩工作集）与层间融合的 depth-first 同源。</li>
+</ul>
+<h3 id="5-3-创新三：引擎复用与并发调度"><a href="#5-3-创新三：引擎复用与并发调度" class="headerlink" title="5.3 创新三：引擎复用与并发调度"></a>5.3 创新三：引擎复用与并发调度</h3><ul>
+<li><strong>观察</strong>：频域累加 $\sum_i X_i[k],W_{c,i}[k]$ 对固定的频点 $k$ 是沿 $i$ 的点积，把 $i$ 看作输入通道、$c$ 看作输出通道，它就是一个复数域的 $1\times1$ 卷积（§II-B 称其”本身像一个卷积”）；BiLSTM 的门运算是矩阵乘，也能由乘加阵列完成（§III-C）。</li>
+<li><strong>为什么可利用</strong>：卷积引擎的 PE 本来就是乘加单元，只要支持复数乘法，就能在 FFT 引擎做 IFFT 的同时完成频域累加。</li>
+<li><strong>改变了哪一步</strong>：传统设计为 FFT 后处理和 BiLSTM 各配专门单元；本文让一个卷积引擎同时承担常规卷积、全连接、复数逐点乘加和 BiLSTM 的门运算。</li>
+<li><strong>收益机制</strong>：减少硬件冗余（只用了 4 个 DSP、3065 个 LUT，Table V），并通过 Fig. 6 的调度让 IFFT、复数乘加与权重传输并行，缩短关键路径。</li>
+<li><strong>代价</strong>：控制逻辑更复杂；权重传输一度成为关键路径，作者把权重存储时钟设为加速器时钟的 2.5 倍（25 MHz 对 10 MHz）来缓解（§IV-C）。</li>
+<li><strong>去掉会怎样</strong>【推演】：需要额外的复数乘法器阵列与 LSTM 单元，DSP 与功耗都会上升，与 11 mW 的目标冲突。</li>
+</ul>
+<h3 id="5-4-创新四：PoT-量化与-FFT-级间位宽策略"><a href="#5-4-创新四：PoT-量化与-FFT-级间位宽策略" class="headerlink" title="5.4 创新四：PoT 量化与 FFT 级间位宽策略"></a>5.4 创新四：PoT 量化与 FFT 级间位宽策略</h3><p><strong>【原文】</strong>：对激活、权重、偏置使用统一位宽、各自独立的 2 的幂缩放因子；常规卷积输出在 16 比特推理时可增长到 42 比特、8 比特时 26 比特，部分和寄存器分别为 48 比特与 30 比特；FFT 流水线比较两种策略（Table II）——策略 1 保留各级全部比特（17→24 比特逐级增长），策略 2 每级截断回 16 比特，前者理论&#x2F;仿真 SQNR 为 97.8&#x2F;98.1 dB、RAM 1.5 KB，后者为 63.1&#x2F;63.6 dB、1.0 KB；作者选择策略 1，因为多出的 0.5 KB 相对权重存储可忽略，且其量化噪声集中在 FFT 前几级，正好匹配 DIT FFT 第一级无需旋转因子乘法的特点（§II-C）。</p>
+<ul>
+<li><strong>归类</strong>【推导】：PoT 量化与级间位宽分析来自前人工作（论文引用 [27]–[31]），本文的贡献是把它们组合到 FFT 卷积路径上并选定策略。</li>
+<li><strong>代价</strong>：16 比特是下限——8 比特 PoT 使精度下降约 12.2%，且无法在 FFT 路径上维持（§IV-B）。</li>
+</ul>
+<h3 id="5-5-创新五：tanh-sigmoid-共享查找表"><a href="#5-5-创新五：tanh-sigmoid-共享查找表" class="headerlink" title="5.5 创新五：tanh&#x2F;sigmoid 共享查找表"></a>5.5 创新五：tanh&#x2F;sigmoid 共享查找表</h3><p>**【原文】**Eq. (1)：$\sigma(x)&#x3D;\frac12\big(1+\tanh(x&#x2F;2)\big)$，所以算出 $\tanh(x&#x2F;2)$ 后再移位、加一即可得到 sigmoid，两个函数共用一张 38 项、12 比特的 LUT；LUT 在 $[0,1]$ 区间用 16 个非均匀分布的点以适应 tanh 在零附近较大的导数，并只存正半轴（§III-C、Fig. 8）。</p>
+<p><strong>新旧方案对照与数据流图</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>分解 + FFT、时域累加</th>
+<th>本文：频域累加</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>每块 IFFT 次数</td>
+<td>$S$</td>
+<td>1</td>
+</tr>
+<tr>
+<td>后处理复杂度</td>
+<td>$O(SN\log N)$</td>
+<td>$O(N\log N)$</td>
+</tr>
+<tr>
+<td>频域累加器</td>
+<td>不需要（时域累加）</td>
+<td>需要 $C_{out}\times N$ 个复数</td>
+</tr>
+<tr>
+<td>频域乘法可否复用卷积引擎</td>
+<td>各子卷积独立，复用价值低</td>
+<td>累加即 $1\times1$ 复数卷积，可与 IFFT 并发</td>
+</tr>
+<tr>
+<td>权重存储</td>
+<td>可存时域分解核</td>
+<td>存频域分解核，利用共轭对称只存 $N&#x2F;2+1$ 点</td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">输入块（降采样相位 i=0..S-1，每块 N 点，含 106 点重叠）<br>   │<br>   ├─► FFT 引擎：对相位 i 做 N 点 DIT FFT ──► X_i[k]（k = 0..N/2，共轭对称）<br>   │                                                │<br>   │                                                ▼<br>   │        卷积引擎（复数 MAC）：对每个输出通道 c：Y_c[k] += X_i[k]·W_&#123;c,i&#125;[k]<br>   │                                                │  ← 权重缓冲（频域核，W_&#123;c,i&#125;）<br>   │                                                ▼<br>   └─ 下一个相位 i+1（深度优先）              所有 i 完成后：两通道打包 Y_&#123;2c&#125;+jY_&#123;2c+1&#125;<br>                                                        │<br>                                                        ▼<br>                                                 FFT 引擎做 IFFT → 实部/虚部分离<br>                                                        │<br>                                                 丢弃前 106 点，保留 150 点有效输出<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文的"depth-first"指的是在分解算法内沿子卷积下标、在常规卷积内沿输出通道逐项算完再换下一项，以把工作集压到 $O(N)$ 或"一个通道的权重"；频域累加则是把 IFFT 推迟到所有子卷积求和之后。两者都不是跨层融合。</div>
+
+<h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
+<thead>
+<tr>
+<th>符号</th>
+<th>含义</th>
+<th>维度&#x2F;单位</th>
+<th>取值（瓶颈层）</th>
+<th>是否决策变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>$L$</td>
+<td>输入长度</td>
+<td>样本</td>
+<td>7680</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$K$</td>
+<td>卷积核长度</td>
+<td>抽头</td>
+<td>1280</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$S$</td>
+<td>步长</td>
+<td>样本</td>
+<td>12</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$C_{out}$</td>
+<td>输出通道数</td>
+<td>个</td>
+<td>128</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$L_{out}$</td>
+<td>输出长度</td>
+<td>样本</td>
+<td>534</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$i$</td>
+<td>分解下标（相位）</td>
+<td>0..$S-1$</td>
+<td>0..11</td>
+<td>遍历顺序是决策</td>
+</tr>
+<tr>
+<td>$K’$</td>
+<td>降采样后的子核长度 $\lceil K&#x2F;S\rceil$</td>
+<td>抽头</td>
+<td>107</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$L’$</td>
+<td>降采样后的输入长度 $\lceil L&#x2F;S\rceil$</td>
+<td>样本</td>
+<td>640</td>
+<td>否</td>
+</tr>
+<tr>
+<td>$N$</td>
+<td>FFT 点数</td>
+<td>点</td>
+<td>256</td>
+<td><strong>是</strong>（§IV-A 选择）</td>
+</tr>
+<tr>
+<td>$H$</td>
+<td>每块前进的样本数</td>
+<td>样本</td>
+<td>150</td>
+<td>由 $N,K’$ 决定</td>
+</tr>
+<tr>
+<td>$n_{blk}$</td>
+<td>数据块数</td>
+<td>块</td>
+<td>4</td>
+<td>由 $L’,H$ 决定</td>
+</tr>
+<tr>
+<td>$b$</td>
+<td>位宽</td>
+<td>比特</td>
+<td>16</td>
+<td><strong>是</strong>（§IV-B 选择）</td>
+</tr>
+<tr>
+<td>$scale$</td>
+<td>PoT 缩放因子</td>
+<td>2 的幂</td>
+<td>每层&#x2F;每张量独立</td>
+<td><strong>是</strong>（训练后标定）</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-步长分解的推导"><a href="#6-2-步长分解的推导" class="headerlink" title="6.2 步长分解的推导"></a>6.2 步长分解的推导</h3><p><strong>它解决什么问题</strong>：把一个步长为 $S$ 的卷积改写成 $S$ 个单位步长子卷积之和，使每个子核长度缩小约 $S$ 倍。</p>
+<p><strong>出发点</strong>：步长卷积（互相关形式）$y[n]&#x3D;\sum_{k&#x3D;0}^{K-1}x[nS+k],w[k]$，$n&#x3D;0,\dots,L_{out}-1$。</p>
+<p><strong>变换</strong>：把核下标写成 $k&#x3D;jS+i$，其中 $i\in[0,S)$ 是相位、$j\in[0,\lceil K&#x2F;S\rceil)$，则</p>
+<p>$$y[n]&#x3D;\sum_{i&#x3D;0}^{S-1}\sum_{j}x[nS+jS+i];w[jS+i]&#x3D;\sum_{i&#x3D;0}^{S-1}\sum_{j}\underbrace{x[(n+j)S+i]}<em>{x_i[n+j]};\underbrace{w[jS+i]}</em>{w_i[j]} .$$</p>
+<p><strong>每一项的含义</strong>：$x_i[m]&#x3D;x[mS+i]$ 是输入的第 $i$ 个降采样相位，$w_i$ 是核的第 $i$ 个相位。于是</p>
+<p>$$y&#x3D;\sum_{i&#x3D;0}^{S-1}x_i\star w_i,\qquad (x_i\star w_i)[n]&#x3D;\sum_{j}x_i[n+j],w_i[j],$$</p>
+<p>即 $S$ 个单位步长互相关之和（对应论文 Algorithm 1 <code>Decompose(A, s)</code> 把 $A[j\cdot s+i]$ 放到第 $i$ 行，Algorithm 2 <code>Decompose_convolution</code> 对每行做 <code>conv_1d</code> 后逐元素累加）。</p>
+<p><strong>成立条件</strong>：分解是恒等式，对任意 $K$、$S$、$L$ 成立。子核长度不等：$K&#x3D;1280&#x3D;12\times106+8$，所以 $i&lt;8$ 的子核长 107、$i\ge8$ 的长 106。<strong>【原文】<strong>较短的子核前面补一个零以便与较长子核的输出对齐（§II-B）。</strong>【推导】<strong>原因是硬件用的是”时间反转核 + FFT 线性卷积”形式：长度为 $K_i$ 的子核做线性卷积时，输出相对互相关结果偏移 $K_i-1$，把短核补到统一长度 $K’$ 后偏移一致，各子卷积才能逐点相加（§7.3 用小例子验证）。注意补零的位置：按本文推导，零应加在</strong>时间反转之后</strong>的子核前面（等价于原域子核的末尾），§8.3 的参考实现按此顺序编写并经直接卷积核对。</p>
+<p><strong>数值核对</strong>：降采样后 $L’&#x3D;640$，$K’&#x3D;107$，单位步长子卷积的输出长度 $640-107+1&#x3D;534$，与直接计算的 $L_{out}$ 一致。</p>
+<h3 id="6-3-运算量：直接卷积、时域累加与频域累加"><a href="#6-3-运算量：直接卷积、时域累加与频域累加" class="headerlink" title="6.3 运算量：直接卷积、时域累加与频域累加"></a>6.3 运算量：直接卷积、时域累加与频域累加</h3><p><strong>直接卷积</strong>：$C_{direct}&#x3D;L_{out}\cdot K\cdot C_{out}&#x3D;534\times1280\times128&#x3D;87{,}490{,}560$ 次乘加。</p>
+<p><strong>分解 + FFT、时域累加</strong>【推导】：每个数据块、每个相位 $i$：一次输入 FFT（输入与通道无关，所有输出通道共享）、每个输出通道一次频域乘法、每个输出通道一次 IFFT。IFFT 次数为 $S\times C_{out}$（或成对处理减半）。</p>
+<p><strong>频域累加</strong>【推导】：IFFT 推迟到所有相位累加之后，每块每通道只需一次 IFFT。</p>
+<p><strong>$N$ 点 radix-2 FFT 的实数乘法数</strong>【推导】：$\log_2N$ 级、每级 $N&#x2F;2$ 个蝶形，每个蝶形一次复数乘法（4 次实数乘法）；DIT 第一级旋转因子为 1，不需要乘法，所以实数乘法数为 $4\cdot\frac{N}{2}\cdot(\log_2N-1)$。$N&#x3D;256$ 时为 $4\times128\times7&#x3D;3584$。</p>
+<p><strong>手算（按实数乘法计数）</strong>【推演】。论文只给出”约 87M → 约 4M、20.5×”，未说明计数口径；下面按”只计实数乘法、输入 FFT 按相位各做一次、IFFT 利用实输出的成对处理减半”的口径复现：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>每块计算</th>
+<th>每块乘法数</th>
+<th>4 块合计</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>输入 FFT</td>
+<td>$S&#x3D;12$ 次 256 点 FFT</td>
+<td>$12\times3584&#x3D;43{,}008$</td>
+<td>172,032</td>
+</tr>
+<tr>
+<td>频域乘法</td>
+<td>$C_{out}\cdot S\cdot(N&#x2F;2+1)$ 个复数乘法，每个 4 次实数乘法</td>
+<td>$128\times12\times129\times4&#x3D;794{,}112$</td>
+<td>3,176,448</td>
+</tr>
+<tr>
+<td>IFFT</td>
+<td>$C_{out}&#x2F;2&#x3D;64$ 次（两实通道打包）</td>
+<td>$64\times3584&#x3D;229{,}376$</td>
+<td>917,504</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td><strong>1,066,496</strong></td>
+<td><strong>4,265,984 ≈ 4.27 M</strong></td>
+</tr>
+</tbody></table>
+<p>比值 $87{,}490{,}560&#x2F;4{,}265{,}984&#x3D;20.5$，与论文一致。数据块数见 §6.4。若按”乘法 + 加法”计数，FFT 蝶形还要加实数加法，比值会降到 10 以下——这说明 <strong>20.5× 是乘法计数口径下的算法量比值</strong>，与实测加速比 7.09×（Table III）不是同一个量。</p>
+<p><strong>对比时域累加</strong>【推演】：若每相位每通道各做一次 IFFT，IFFT 次数为 $12\times64&#x3D;768$ 次&#x2F;块，乘法数 $768\times3584&#x3D;2{,}752{,}512$&#x2F;块，4 块合计 11.0 M，加上前两项共约 14.4 M，比值只有 6.1×——频域累加把算法收益从 6× 提到了 20×。</p>
+<p><strong>整网收益</strong>【原文】：256 点 FFT 只用于第一层时整网运算量降 2.27×，若也用于 Detail 路径可再降 22% 但模型体积增至 4.5 MB，作者只采用前者（§IV-A）；访存减少约 1.65 亿次、2.74×（Fig. 11、§VI）。</p>
+<h3 id="6-4-分块参数：重叠-106、前进-150、有效-150"><a href="#6-4-分块参数：重叠-106、前进-150、有效-150" class="headerlink" title="6.4 分块参数：重叠 106、前进 150、有效 150"></a>6.4 分块参数：重叠 106、前进 150、有效 150</h3><p><strong>【原文】</strong>§III-B：重叠 $(\lceil K&#x2F;S\rceil-1)$、前进 $H&#x3D;N-(\lceil K&#x2F;S\rceil-1)$、有效输出 $N-\lceil K&#x2F;S\rceil+1$。**【推导】**其来源是 overlap-save：在降采样域做单位步长、核长 $K’&#x3D;107$ 的线性卷积，$N$ 点循环卷积中前 $K’-1$ 个输出被绕回污染，必须丢弃；剩下 $N-K’+1$ 个是有效的线性卷积输出；下一块要补上前一块末尾的 $K’-1$ 个样本作为重叠。代入：</p>
+<p>$$K’&#x3D;\lceil1280&#x2F;12\rceil&#x3D;107,\quad\text{重叠}&#x3D;107-1&#x3D;106,\quad H&#x3D;256-106&#x3D;150,\quad\text{有效}&#x3D;256-107+1&#x3D;150 .$$</p>
+<p><strong>块数</strong>【推演】：需要 534 个有效输出，第一块消耗 256 个降采样样本、之后每块新消耗 150 个。$534&#x3D;150\times3+84$，所以需要 3 个满块加 1 个只产出 84 个有效输出的尾块，共 4 块。第 $b$ 块的窗口是降采样域样本 $[bH,\ bH+N-1]$，相邻窗口重叠 $N-H&#x3D;106$ 个样本；第 0 块被丢弃的前 106 个输出对应不存在的历史样本。</p>
+<p><strong>权重存储</strong>【推演】：频域核按共轭对称只存 $N&#x2F;2+1&#x3D;129$ 个复数，16 比特下每个输出通道每个相位 $129\times2\times2&#x3D;516$ B，合计 $128\times12\times516&#x3D;792{,}576$ B≈0.77 MB，而时域核只有 $128\times1280\times2&#x3D;327{,}680$ B≈0.32 MB；增加约 0.45 MB，与论文”3 MB → 3.5 MB（16.7%）”一致（§IV-A）。</p>
+<h3 id="6-5-PoT-量化的位宽增长"><a href="#6-5-PoT-量化的位宽增长" class="headerlink" title="6.5 PoT 量化的位宽增长"></a>6.5 PoT 量化的位宽增长</h3><p><strong>【原文】</strong>$\text{range}\approx scale\times2^{b}$；卷积输出可增长到 42 比特（16 比特推理）或 26 比特（8 比特推理），部分和寄存器为 48&#x2F;30 比特（§II-C、§III-B）。**【推导】**42 的来源：16 比特激活 × 16 比特权重 &#x3D; 32 比特乘积，加上 $\log_2 1280\approx10.3$ 位的累加增长，共约 42.3 位，向上取整为 42（或 43）。8 比特时 $16+10.3&#x3D;26.3$ 对应 26。FFT 路径每级蝶形使实数幅度至多增长 $1+|W_N^k|\le2$，即每级多 1 位，8 级从 16 位增长到 24 位（Table II 的 17→24）。</p>
+<h3 id="6-6-sigmoid-与-tanh-的恒等式"><a href="#6-6-sigmoid-与-tanh-的恒等式" class="headerlink" title="6.6 sigmoid 与 tanh 的恒等式"></a>6.6 sigmoid 与 tanh 的恒等式</h3><p>**【原文】<strong>Eq. (1)：$\sigma(x)&#x3D;\frac{1}{1+e^{-x}}&#x3D;\frac{e^{x&#x2F;2}}{e^{x&#x2F;2}+e^{-x&#x2F;2}}&#x3D;\frac12\Big(1+\frac{e^{x&#x2F;2}-e^{-x&#x2F;2}}{e^{x&#x2F;2}+e^{-x&#x2F;2}}\Big)&#x3D;\frac12\big(1+\tanh(x&#x2F;2)\big)$。</strong>【推导】**第二步把分子分母同乘 $e^{x&#x2F;2}$，第三步把 $\frac{a}{a+b}$ 写成 $\frac12\big(1+\frac{a-b}{a+b}\big)$。硬件上先用 $x&#x2F;2$ 查 tanh 表，再右移一位、加上 0.5（定点下即加上偏移），省去一张独立的 sigmoid 表。</p>
+<h3 id="6-7-加速因子与能效口径"><a href="#6-7-加速因子与能效口径" class="headerlink" title="6.7 加速因子与能效口径"></a>6.7 加速因子与能效口径</h3><p>**【原文】<strong>加速因子 $\mathrm{AF}&#x3D;\dfrac{\text{常规实现的理想最短延迟}}{\text{实测延迟}}$，常规实现的理想最短延迟指”全部计算用常规卷积、假设没有访存开销”的延迟（§IV-C）；整网 AF 为 1.859。</strong>【推演】**用 Table III 的 BiLSTM 行反推常规峰值吞吐：BiLSTM 为 2.368 M 次运算（§V），$\mathrm{AF}&#x3D;0.328$、延迟 0.360 s，所以理想最短延迟 $&#x3D;0.328\times0.360&#x3D;0.118$ s，峰值 $&#x3D;2.368\text{ M}&#x2F;0.118\text{ s}\approx20$ MMAC&#x2F;s，即 10 MHz 下每周期 2 次乘加。用这个峰值核对其他行：第一层 $87.5\text{ M}&#x2F;20\text{ M}&#x3D;4.37$ s，$&#x2F;0.617$ s $&#x3D;7.09$ ✓；Other Shape $0.992\times0.535\times20\text{ M}&#x3D;10.6$ M；Detail 每组 $0.991\times0.823\times20\text{ M}&#x3D;16.3$ M。</p>
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>**【原文】+【推导】**一次推理按层顺序由 MCU 调度（§III-A）：</p>
+<ol>
+<li><strong>预处理（训练后离线）</strong>：把第一层的 1280 点核按 Algorithm 1 分解为 12 个相位，时间反转、短核前补零、补零到 256 点后做 FFT，只保留前 129 个频点作为模型参数（§II-B）。</li>
+<li><strong>分块</strong>：MCU 把降采样后的 640 个输入样本按 106&#x2F;150 的重叠&#x2F;前进切成 4 块。</li>
+<li><strong>每块</strong>：FFT 引擎依次对 12 个相位做 FFT（深度优先），卷积引擎对每个输出通道做复数逐点乘加并累加到该通道的频域累加器；全部相位完成后，两个实输出通道的频谱打包成一个复序列做 IFFT，实部虚部分别是两个通道的时域输出，丢弃前 106 点。</li>
+<li><strong>常规卷积层</strong>：卷积引擎按输出通道深度优先执行，偏置先装入部分和寄存器，乘加后经 ReLU、移位量化、MaxPool，再写回数据存储器（§III-B、Fig. 4）。</li>
+<li><strong>BiLSTM</strong>：BiLSTM 引擎拼接当前输入与隐状态，把四个门的矩阵乘交给卷积引擎，再用 LUT 做 sigmoid&#x2F;tanh 并更新单元状态与隐状态（§III-C）。</li>
+<li><strong>全连接与拼接</strong>：同样由卷积引擎完成。</li>
+</ol>
+<h3 id="7-2-频域累加的伪代码"><a href="#7-2-频域累加的伪代码" class="headerlink" title="7.2 频域累加的伪代码"></a>7.2 频域累加的伪代码</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><code class="hljs text">Input : x[0..L-1]（实数，L = 7680），W[c, k]（c &lt; Cout, k &lt; K = 1280），S = 12<br>Pre   : Wf[c, i, k&#x27;] = FFT_256(pad_lead(time_reverse(W[c, i, :]), K&#x27;))[k&#x27;]，k&#x27; = 0..N/2（共 129 点）<br>Const : N = 256, K&#x27; = ceil(K/S) = 107, ov = K&#x27; - 1 = 106, H = N - ov = 150<br>Output: y[c, n]（n &lt; Lout = 534）<br><br>for i in 0..S-1:  xi[m] = x[m*S + i]                # Algorithm 1：相位降采样，m &lt; L&#x27; = 640<br>for blk in 0..ceil(Lout / H) - 1:                   # 4 块<br>    base = blk*H                                    # 本块窗口 = 降采样域样本 [base, base+N-1]，与上一块重叠 ov 个样本<br>    for i in 0..S-1:                                # 深度优先：逐相位完成全部通道<br>        Xi = FFT_N( xi[base .. base+N-1] )          # 共轭对称，只需 k = 0..N/2<br>        for c in 0..Cout-1:                         # 卷积引擎复数 MAC<br>            Y[c, k&#x27;] += Xi[k&#x27;] * Wf[c, i, k&#x27;]       # k&#x27; = 0..N/2<br>    for c in 0..Cout/2-1:                           # 成对 IFFT<br>        z = IFFT_N( Y[2c, :] + j*Y[2c+1, :] )       # 实部 → 通道 2c，虚部 → 通道 2c+1<br>        y[2c,   blk*H .. +H-1] = real(z)[ov .. N-1] # 丢弃前 106 点，保留 150 点<br>        y[2c+1, blk*H .. +H-1] = imag(z)[ov .. N-1]<br>    Y[:, :] = 0<br></code></pre></td></tr></table></figure>
+
+<p><strong>中间状态与开销</strong>：一份输入频谱 $X_i$（$N$ 个复数）、$C_{out}\times(N&#x2F;2+1)$ 个频域累加器、一份权重流（每通道每相位 129 个复数）。每块计算量为 §6.3 的 1.07 M 次实数乘法；片外访问主要是权重流（每块 0.77 MB，4 块共 3.1 MB，与 §IV-A 的访存分析一致——权重传输因此成了关键路径）。</p>
+<h3 id="7-3-最小非平凡例子完整手推"><a href="#7-3-最小非平凡例子完整手推" class="headerlink" title="7.3 最小非平凡例子完整手推"></a>7.3 最小非平凡例子完整手推</h3><p>**【推演】**取 $x&#x3D;[1,2,3,4,5,6,7,8,9,10]$（$L&#x3D;10$），$w&#x3D;[1,3,2]$（$K&#x3D;3$），$S&#x3D;2$，FFT 点数缩小为 $N&#x3D;4$。直接计算：$L_{out}&#x3D;\lfloor(10-3)&#x2F;2\rfloor+1&#x3D;4$，$y[n]&#x3D;x[2n]+3x[2n+1]+2x[2n+2]$：</p>
+<p>$y[0]&#x3D;1+6+6&#x3D;13$，$y[1]&#x3D;3+12+10&#x3D;25$，$y[2]&#x3D;5+18+14&#x3D;37$，$y[3]&#x3D;7+24+18&#x3D;49$。</p>
+<p><strong>第一步：分解</strong>（Algorithm 1）。相位 0：$x_0&#x3D;[1,3,5,7,9]$，$w_0&#x3D;[w_0,w_2]&#x3D;[1,2]$；相位 1：$x_1&#x3D;[2,4,6,8,10]$，$w_1&#x3D;[w_1]&#x3D;[3]$。</p>
+<p><strong>第二步：时间反转与前补零</strong>。$w_0$ 反转为 $[2,1]$；$w_1$ 反转为 $[3]$，长度比 $K’&#x3D;\lceil3&#x2F;2\rceil&#x3D;2$ 短，前面补一个零得 $[0,3]$。</p>
+<p><strong>第三步：分块参数</strong>。$K’&#x3D;2$，重叠 $&#x3D;1$，前进 $H&#x3D;N-1&#x3D;3$，有效 $&#x3D;3$；需要 4 个输出，$4&#x3D;3+1$，所以 2 块。</p>
+<p><strong>第四步：第 0 块</strong>（窗口取降采样域样本 0..3；它被丢弃的 $m&#x3D;0$ 对应不存在的历史样本）。</p>
+<p>相位 0：循环卷积 $c^{(0)}&#x3D;x_0[0..3]\circledast[2,1,0,0]$，按 $c[m]&#x3D;\sum_j x[j],w[(m-j)\bmod4]$：</p>
+<table>
+<thead>
+<tr>
+<th>$m$</th>
+<th>计算</th>
+<th>结果</th>
+<th>判定</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>$1\cdot2+7\cdot1$</td>
+<td>9</td>
+<td>污染（$7$ 绕回）</td>
+</tr>
+<tr>
+<td>1</td>
+<td>$1\cdot1+3\cdot2$</td>
+<td>7</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>2</td>
+<td>$3\cdot1+5\cdot2$</td>
+<td>13</td>
+<td>有效</td>
+</tr>
+<tr>
+<td>3</td>
+<td>$5\cdot1+7\cdot2$</td>
+<td>19</td>
+<td>有效</td>
+</tr>
+</tbody></table>
+<p>相位 1：$c^{(1)}&#x3D;x_1[0..3]\circledast[0,3,0,0]$：$c[0]&#x3D;8\cdot3&#x3D;24$（污染），$c[1]&#x3D;2\cdot3&#x3D;6$，$c[2]&#x3D;4\cdot3&#x3D;12$，$c[3]&#x3D;6\cdot3&#x3D;18$。</p>
+<p><strong>第五步：累加与丢弃</strong>。逐点相加：$m&#x3D;0$：$9+24&#x3D;33$（丢弃）；$m&#x3D;1$：$7+6&#x3D;13&#x3D;y[0]$ ✓；$m&#x3D;2$：$13+12&#x3D;25&#x3D;y[1]$ ✓；$m&#x3D;3$：$19+18&#x3D;37&#x3D;y[2]$ ✓。</p>
+<p><strong>第六步：第 1 块</strong>（降采样域样本 3..6，其中第一个样本 3 是上一块的重叠）：$x_0[3..6]&#x3D;[7,9,0,0]$，$x_1[3..6]&#x3D;[8,10,0,0]$。相位 0：$c[1]&#x3D;7\cdot1+9\cdot2&#x3D;25$；相位 1：$c[1]&#x3D;8\cdot3&#x3D;24$；相加 $49&#x3D;y[3]$ ✓。$m&#x3D;2,3$ 的结果用到补零的样本，超出 $L_{out}$，不输出。</p>
+<p><strong>手推结论</strong>：（1）前补零使短核的线性卷积输出与长核对齐在同一个 $m$ 上；（2）被丢弃的永远是每块的前 $K’-1$ 个点；（3）相位之间在频域（这里为简洁直接在”循环卷积结果”域）累加与在时域累加等价。被淘汰的做法是”不分解、直接做 $N$ 点 FFT 再取步长”——在 $N&#x3D;4$ 下它只能得到 1 个不绕回的输出，而且要算出 4 个输出再丢 3 个。</p>
+<h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><h3 id="8-1-九维分析"><a href="#8-1-九维分析" class="headerlink" title="8.1 九维分析"></a>8.1 九维分析</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>本文做法</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>数据布局</td>
+<td>输入按相位交错分解为 $S$ 行（Algorithm 1）；FFT 存储器按比特反转顺序写入、每字 24 比特；频域权重只存前 $N&#x2F;2+1$ 点的实部与虚部</td>
+<td>§II-B、§III-B、Fig. 5</td>
+</tr>
+<tr>
+<td>循环结构</td>
+<td>块 → 相位 $i$（深度优先）→ 输出通道 $c$ → 频点 $k’$；常规卷积：输出通道 → 乘加 → ReLU&#x2F;移位&#x2F;池化</td>
+<td>§III-B、§7.2</td>
+</tr>
+<tr>
+<td>内存层次</td>
+<td>外部 flash &#x2F; 片上 SRAM 存权重 → 权重缓冲（仅卷积引擎可访问）→ 工作存储器存激活；BiLSTM 的全部门权重常驻片上</td>
+<td>§III-A、§III-C</td>
+</tr>
+<tr>
+<td>数据搬运</td>
+<td>权重存储时钟 25 MHz（加速器时钟的 2.5 倍），权重传输与计算重叠；MCU 负责配置寄存器与缓冲区之间的数据搬运</td>
+<td>§IV-C、§III-A</td>
+</tr>
+<tr>
+<td>数据复用</td>
+<td>输入 FFT 的结果被 128 个输出通道共享；BiLSTM 权重在所有时间步复用；FFT 与 IFFT 共用引擎</td>
+<td>§III-B、§III-C</td>
+</tr>
+<tr>
+<td>调度</td>
+<td>MCU 逐层调度；FFT 引擎与卷积引擎按 Fig. 6 并发：初始 FFT 后，IFFT、复数乘加与权重传输并行到倒数第二组核</td>
+<td>§III-A、Fig. 6</td>
+</tr>
+<tr>
+<td>并行</td>
+<td>卷积引擎多 PE 共享激活存储器，PE 数可配置；FFT 引擎单乘法器，每对蝶形 4 个周期</td>
+<td>§III-B</td>
+</tr>
+<tr>
+<td>编译实现</td>
+<td>自定义 RTL（Vivado 2020.2）+ 厂商 AXI&#x2F;存储控制器 IP；量化缩放因子按训练数据分布离线选取</td>
+<td>§III-A、§IV-B</td>
+</tr>
+<tr>
+<td>正确性</td>
+<td>与浮点模型比较：16 比特 PoT 平均精度降 0.11%；SQNR 评估；tanh&#x2F;sigmoid 近似误差曲线（Fig. 8）</td>
+<td>§IV-B</td>
+</tr>
+</tbody></table>
+<h3 id="8-2-三个引擎的要点"><a href="#8-2-三个引擎的要点" class="headerlink" title="8.2 三个引擎的要点"></a>8.2 三个引擎的要点</h3><p><strong>FFT 引擎</strong>【原文】：支持 $N$ 点 DIT 原位 FFT 与 IFFT，IFFT 多一个预处理级（把两个实序列打包并反转顺序后写入比特反转地址）；旋转因子实部虚部各一张 LUT；旋转因子乘法与蝶形融合为一步，每个蝶形 4 次读、4 次写，数据流是访存受限的；单个乘法器每 4 个周期处理一对元素；最后一级之后做移位量化，IFFT 的移位量比 FFT 多 $\log_2N$，以实现 $1&#x2F;N$ 的缩放（§III-B、Fig. 5）。</p>
+<p><strong>卷积引擎</strong>【原文】：控制器按 MCU 的配置寄存器分配 PE；做卷积时先把偏置装入部分和寄存器并按输入精度缩放，再乘加，之后依次经过 ReLU、移位量化、MaxPool，最后写入数据存储器——ReLU 与池化在写回之前就地完成，减少了访存和占用；同一组 PE 还要处理复数逐点乘法（频域累加）和全连接（§III-B、Fig. 4）。</p>
+<p><strong>BiLSTM 引擎</strong>【原文】：通过 EMIF 控制器配置并复用卷积引擎；内部地址生成器管理隐状态、单元状态与工作存储器的地址；门权重全部常驻片上以避免每个时间步重写；tanh 用 38 项 12 比特非均匀 LUT 做线性插值，插值复用其他 BiLSTM 运算的乘法器；sigmoid 由 Eq. (1) 从 tanh 表推出（§III-C、Fig. 7）。</p>
+<p>**【推导】**这三个引擎的分工可以用”谁产生数据、谁消费数据”概括：FFT 引擎是输入频谱的生产者和频域累加结果的消费者，卷积引擎是频谱的消费者和累加器的生产者，两者交替运行形成一条以相位为节拍的流水线；BiLSTM 引擎则把循环网络的门运算”借”给卷积引擎，自己只做非线性与状态更新。</p>
+<h3 id="8-3-源码与复现"><a href="#8-3-源码与复现" class="headerlink" title="8.3 源码与复现"></a>8.3 源码与复现</h3><p>本节不适用（源码部分）：论文没有给出官方代码仓库，也没有开源 RTL 或训练脚本，因此本文无法提供真实的目录、函数名或调用链。上面 §8.1–§8.2 的实现描述全部来自论文 §III 与图 4、5、7。复现需要自行完成：按 Algorithm 1–2 实现分解与频域累加的软件参考，用 PyTorch 训练 CNN-BiLSTM 并做 PoT 量化标定，再用 HLS 或 RTL 搭建三个引擎。</p>
+<p><strong>教学用参考实现：频域累加的软件等价形式</strong>（【推导】用于验证算法正确性，非硬件实现）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><code class="hljs python"><span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np<br><br><span class="hljs-keyword">def</span> <span class="hljs-title function_">strided_conv_fft</span>(<span class="hljs-params">x, w, S, N</span>):<br>    K, Cout = w.shape[<span class="hljs-number">1</span>], w.shape[<span class="hljs-number">0</span>]<br>    Kp = -(-K // S)                      <span class="hljs-comment"># K&#x27; = ceil(K/S)</span><br>    ov, H = Kp - <span class="hljs-number">1</span>, N - (Kp - <span class="hljs-number">1</span>)         <span class="hljs-comment"># 重叠、前进</span><br>    L = <span class="hljs-built_in">len</span>(x); Lout = (L - K) // S + <span class="hljs-number">1</span><br>    Lds = -(-L // S)                     <span class="hljs-comment"># 降采样后的长度 L&#x27;</span><br>    y = np.zeros((Cout, -(-Lout // H) * H))<br>    <span class="hljs-comment"># 预计算：分解、时间反转、短核前补零、补零到 N 点、FFT</span><br>    Wf = np.zeros((Cout, S, N), dtype=<span class="hljs-built_in">complex</span>)<br>    <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(Cout):<br>        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(S):<br>            wi = w[c, i::S]              <span class="hljs-comment"># Algorithm 1：w_i[j] = w[j*S + i]</span><br>            wi = np.concatenate([np.zeros(Kp - <span class="hljs-built_in">len</span>(wi)), wi[::-<span class="hljs-number">1</span>]])   <span class="hljs-comment"># 前补零 + 时间反转</span><br>            Wf[c, i] = np.fft.fft(wi, N)<br>    <span class="hljs-keyword">for</span> blk <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">0</span>, -(-Lout // H)):<br>        base = blk * H                <span class="hljs-comment"># 窗口 [base, base+N-1]，前 ov 个输出被丢弃</span><br>        Y = np.zeros((Cout, N), dtype=<span class="hljs-built_in">complex</span>)<br>        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(S):               <span class="hljs-comment"># 深度优先：逐相位</span><br>            xi = np.array([x[m * S + i] <span class="hljs-keyword">if</span> <span class="hljs-number">0</span> &lt;= m * S + i &lt; L <span class="hljs-keyword">else</span> <span class="hljs-number">0</span><br>                           <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(base, base + N)])<br>            Xi = np.fft.fft(xi, N)<br>            <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(Cout):<br>                Y[c] += Xi * Wf[c, i]    <span class="hljs-comment"># 频域累加</span><br>        <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(Cout):<br>            yc = np.fft.ifft(Y[c]).real<br>            y[c, blk * H:(blk + <span class="hljs-number">1</span>) * H] = yc[ov:]<br>    <span class="hljs-keyword">return</span> y[:, :Lout]<br><br>x = np.arange(<span class="hljs-number">1</span>, <span class="hljs-number">11</span>); w = np.array([[<span class="hljs-number">1</span>, <span class="hljs-number">3</span>, <span class="hljs-number">2</span>]])<br><span class="hljs-keyword">assert</span> np.allclose(strided_conv_fft(x, w, S=<span class="hljs-number">2</span>, N=<span class="hljs-number">4</span>), [[<span class="hljs-number">13</span>, <span class="hljs-number">25</span>, <span class="hljs-number">37</span>, <span class="hljs-number">49</span>]])<br></code></pre></td></tr></table></figure>
+
+<h2 id="9-性能模型与收益来源"><a href="#9-性能模型与收益来源" class="headerlink" title="9. 性能模型与收益来源"></a>9. 性能模型与收益来源</h2><h3 id="9-1-算力、访存与延迟的实测口径"><a href="#9-1-算力、访存与延迟的实测口径" class="headerlink" title="9.1 算力、访存与延迟的实测口径"></a>9.1 算力、访存与延迟的实测口径</h3><p>【原文】Table III（10 MHz 系统时钟、25 MHz 权重时钟）：</p>
+<table>
+<thead>
+<tr>
+<th>模块</th>
+<th>延迟 (s)</th>
+<th>AF</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>第一 Shape 卷积层（FFT）</td>
+<td>0.617</td>
+<td>7.090</td>
+</tr>
+<tr>
+<td>其他 Shape 卷积层（无 FFT）</td>
+<td>0.535</td>
+<td>0.992</td>
+</tr>
+<tr>
+<td>Detail 卷积层（无 FFT）</td>
+<td>0.823*（*模型中有三组，Fig. 1）</td>
+<td>0.991</td>
+</tr>
+<tr>
+<td>BiLSTM 层</td>
+<td>0.360</td>
+<td>0.328</td>
+</tr>
+<tr>
+<td>全连接层</td>
+<td>0.127</td>
+<td>0.135</td>
+</tr>
+<tr>
+<td>其他操作（读写、拼接）</td>
+<td>0.054</td>
+<td>N&#x2F;A</td>
+</tr>
+<tr>
+<td>整网</td>
+<td>4.162</td>
+<td>1.859</td>
+</tr>
+</tbody></table>
+<p>**【推导】**各行直接相加为 2.516 s，与总计 4.162 s 相差 1.646 s；若 Detail 行按脚注”三组”乘 3（$3\times0.823&#x3D;2.469$ s），总和恰为 4.162 s。因此本文按”Detail 卷积层共 2.469 s”理解，论文正文未明确写出乘 3。</p>
+<p><strong>常规峰值与理想延迟</strong>【推演，§6.7】：常规峰值 20 MMAC&#x2F;s；第一层理想延迟 4.37 s、实测 0.617 s。**【原文】**实测 7.09× 低于算法上的 20.5×，原因是权重传输占用了 FFT 卷积流水线的关键路径（Fig. 6）；作者没有继续提高权重时钟，因为第一层已不再是总延迟的主导（§IV-C）。</p>
+<h3 id="9-2-T-compute-T-memory-视角"><a href="#9-2-T-compute-T-memory-视角" class="headerlink" title="9.2 $T_{compute}&#x2F;T_{memory}$ 视角"></a>9.2 $T_{compute}&#x2F;T_{memory}$ 视角</h3><p>以第一层为例：$F_{exec}&#x3D;4.27$ M 次实数乘法（§6.3），FFT 引擎单乘法器、每对蝶形 4 周期，卷积引擎 2 MAC&#x2F;周期；$Q\approx3.1$ MB 权重 + 约 0.1 MB 输入输出。按指南模型 $T_{compute}&#x3D;F&#x2F;P_{effective}$、$T_{memory}&#x3D;Q&#x2F;BW_{effective}$：实测 0.617 s 对应 $P_{effective}\approx6.9$ MOPS（含 FFT 与 MAC 两类运算的混合口径），而权重侧 3.1 MB&#x2F;0.617 s≈5 MB&#x2F;s——若权重缓冲的写入带宽接近这个量级，则该层是<strong>搬运受限</strong>的，这与作者”权重传输在关键路径上”的解释一致（【假设】带宽数值需板上测量）。其他卷积层 AF 接近 1，说明常规卷积引擎接近其 20 MMAC&#x2F;s 的算力上限，属于<strong>算力受限</strong>；BiLSTM 的 AF 只有 0.328，作者归因于受存储传输速率限制（§IV-C），同样是搬运受限。</p>
+<h3 id="9-3-功耗、能量与能效"><a href="#9-3-功耗、能量与能效" class="headerlink" title="9.3 功耗、能量与能效"></a>9.3 功耗、能量与能效</h3><p><strong>【原文】</strong>：动态功耗 11 mW（实测，含 MCU 数据搬运与配置开销；仿真值 9 mW），由 Xilinx Power Analyzer 扫描频率后选择功耗效率最高的 10 MHz（Fig. 14）；GOPS&#x2F;W 为 3.64，DSP 功耗效率 0.91 GOPS&#x2F;W&#x2F;DSP（4 个 DSP，Table V）；BiLSTM 单独 360 ms 完成 2.368 M 次运算，对应 0.60 GOPS&#x2F;W。</p>
+<p><strong>【推演】口径核对</strong>：（1）$3.64\text{ GOPS&#x2F;W}\times11\text{ mW}&#x3D;40$ MOPS，而 $0.91&#x3D;3.64&#x2F;4$；若把 GOPS 中的”ops”按乘加计，40 MOPS 恰等于 4 DSP × 10 MHz，但按 §6.7 反推的常规峰值只有 20 MMAC&#x2F;s，且 AF 为 1.859——所以 40 MOPS 更可能是”常规等效运算量 &#x2F; 实测延迟”：$\mathrm{AF}\times$ 实测延迟 &#x3D; 7.74 s 常规理想延迟，对应约 1.55–1.66 亿次常规等效运算，$&#x2F;4.162$ s≈37–40 MOPS。换言之，这个能效指标把第一层”省掉的”约 8,300 万次运算也计入了分子。读者横向比较时应注意：本文的”每瓦运算数”是算法加速后的等效值，而非实际执行的运算数（实际执行约 0.67 亿次，对应约 1.5 GOPS&#x2F;W）。（2）每次推理能量 $11\text{ mW}\times4.162\text{ s}\approx45.8$ mJ；若连续处理 30 s 的 epoch，平均功耗约 1.5 mW。（3）10 MHz 的工作点是在”延迟不敏感”的前提下选的：更低的时钟降低了动态功耗，但每次推理的能量并不随时钟线性下降（静态与 MCU 开销摊在更长的时间上），所以 GOPS&#x2F;W&#x2F;DSP 在低频下天然偏高，与 166–300 MHz 的设计（Table V）直接比较并不对等——作者自己也指出绝对 GOPS&#x2F;W 受平台规模影响，但未讨论频率对分母的影响。</p>
+<h3 id="9-4-收益的因果链"><a href="#9-4-收益的因果链" class="headerlink" title="9.4 收益的因果链"></a>9.4 收益的因果链</h3><ul>
+<li><strong>算子级</strong>：频域累加把第一层算法量降 20.5×（乘法口径），实测 7.09×，差额来自权重传输。</li>
+<li><strong>整网</strong>：第一层省下的运算使整网运算量降 2.27×，但延迟只降了 $4.37-0.617&#x3D;3.75$ s 中的一部分——整网 AF 1.859 意味着相对常规理想延迟 7.74 s 节省 3.58 s，与第一层的节省量一致；其余层基本处于 AF≈1 或受传输限制。</li>
+<li><strong>存储</strong>：分块 + 深度优先使数据存储器 BRAM 降 4.53×，整系统 BRAM 占用 38%，仍为各类资源中最高（Fig. 13）。</li>
+<li><strong>功耗</strong>：FFT 引擎用 1 个乘法器、卷积引擎用少量 DSP，总 DSP 仅 4 个；低时钟 + 引擎复用 → 11 mW。</li>
+</ul>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：频域累加带来的是算法量收益（20.5×），实测只兑现到 7.09×，瓶颈从乘加转到了权重传输；0.91 GOPS/W/DSP 是"常规等效运算量"口径下的数字，比较时要看清分母与分子。</div>
+
+<h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>硬件与配置</th>
+<th>Baseline</th>
+<th>指标与结果</th>
+<th>支持的结论</th>
+<th>限制</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>FFT 点数扫描（Fig. 9）</td>
+<td>128&#x2F;256&#x2F;512 点 DIT FFT</td>
+<td>直接卷积</td>
+<td>256 或 512 点在第一层降约 20.5×</td>
+<td>长核小步长层适合大点数 FFT</td>
+<td>只对前三层做了分析；短核层因补零无收益</td>
+</tr>
+<tr>
+<td>整网运算量（Fig. 10）</td>
+<td>256 点 FFT</td>
+<td>直接卷积</td>
+<td>只用于第一层：2.27×；两层：最多 2.93×，短核层成为新瓶颈</td>
+<td>FFT 收益集中在长核层</td>
+<td>“2.93×”对应同时用于 Detail 路径，最终未采用</td>
+</tr>
+<tr>
+<td>模型体积</td>
+<td>16 比特量化</td>
+<td>3 MB</td>
+<td>3.5 MB（+16.7%）；加 Detail 为 4.5 MB</td>
+<td>频域权重存储有代价</td>
+<td>体积按 16 比特计</td>
+</tr>
+<tr>
+<td>访存（Fig. 11）</td>
+<td>片上权重与数据访问次数</td>
+<td>直接卷积</td>
+<td>减少约 1.65 亿次（2.74×）</td>
+<td>减少计算也减少了访存</td>
+<td>只统计片上访问，未区分 flash 与 BRAM</td>
+</tr>
+<tr>
+<td>SQNR（§IV-B）</td>
+<td>100 个训练样本</td>
+<td>浮点</td>
+<td>16 比特：首层 63.0&#x2F;63.7 dB，BiLSTM 59.6 dB；8 比特：18.2&#x2F;18.1、22.0 dB；FFT 路径 16 比特 40 dB</td>
+<td>位宽选择有信噪比依据</td>
+<td>SQNR 与任务精度并非线性关系</td>
+</tr>
+<tr>
+<td>分类精度（Fig. 12）</td>
+<td>MASS-SS3，62 受试者，留两受试者 31 折</td>
+<td>浮点 83.8%</td>
+<td>16 比特 PoT 平均降 0.11%；8 比特降约 12.2%</td>
+<td>16 比特 PoT 保持精度</td>
+<td>单数据集、单模型</td>
+</tr>
+<tr>
+<td>资源（Fig. 13）</td>
+<td>Zynq-7020，Vivado 2020.2</td>
+<td>—</td>
+<td>BRAM 38%（最高）；深度优先 + 分块使数据存储器 BRAM 降 4.53×</td>
+<td>存储优化有效</td>
+<td>LUT 3065、DSP 4（Table V）</td>
+</tr>
+<tr>
+<td>功耗（Fig. 14）</td>
+<td>Power Analyzer 扫频 + 万用表实测</td>
+<td>空闲配置</td>
+<td>10 MHz 动态功耗 11 mW（仿真 9 mW）</td>
+<td>低频工作点功耗效率最高</td>
+<td>开发板测量，非最终可穿戴平台</td>
+</tr>
+<tr>
+<td>延迟与 AF（Table III）</td>
+<td>10 MHz &#x2F; 25 MHz</td>
+<td>常规实现理想延迟</td>
+<td>整网 4.162 s，AF 1.859；第一层 AF 7.09</td>
+<td>FFT 层显著快于常规下限</td>
+<td>Detail 行需乘 3 才与总计相符</td>
+</tr>
+<tr>
+<td>对比（Table IV、V）</td>
+<td>文献</td>
+<td>4 个睡眠分期加速器、7 个 FPGA 加速器</td>
+<td>精度 83.7%；3.64 GOPS&#x2F;W；0.91 GOPS&#x2F;W&#x2F;DSP</td>
+<td>引入新指标便于资源受限场景比较</td>
+<td>平台、频率、口径差异大</td>
+</tr>
+</tbody></table>
+<p><strong>公平性</strong>：精度对比是同一模型浮点训练后再量化，交叉验证按受试者划分，没有数据泄漏；功耗对比说明了其他工作的功耗来源多为仿真且未扣除静态功耗（Table V 脚注），而本文是实测——这是本文的优势。但 GOPS&#x2F;W&#x2F;DSP 的对比存在 §9.3 指出的口径问题：低时钟、算法等效运算量、仅 4 个 DSP 的分母，三者共同抬高了该指标。</p>
+<p><strong>消融与证据链</strong>：论文分别给出了算法量（Fig. 9、10）、访存（Fig. 11）、存储（Fig. 13b）与精度（Fig. 12）的证据，但没有给出”频域累加 vs 时域累加”的硬件实测对比，也没有”深度优先 vs 非深度优先”的延迟对比（只有 BRAM 对比）。实测的 7.09× 低于 20.5× 这一事实，作者用 Fig. 6 的调度图解释，但没有给出权重传输时间的测量值。</p>
+<p><strong>【推导】一个值得注意的现象</strong>：按 Table III，Detail 卷积层（三组）合计约 2.47 s，占整网延迟的 59%，而经 FFT 加速的第一层只占 15%。作者不把 FFT 用于 Detail 路径的理由是模型体积（§IV-A），依据是运算量与体积的权衡，而不是延迟。对于以延迟或能量为目标 的读者，这意味着当前设计的延迟大头并没有被算法加速覆盖。</p>
+<h2 id="11-局限性与反例"><a href="#11-局限性与反例" class="headerlink" title="11. 局限性与反例"></a>11. 局限性与反例</h2><ol>
+<li><strong>FFT 只对”长核、小有效步长”有效</strong>【原文】：第二层 Shape 卷积有 128 个通道、核长 8、步长 1，展开成一维后等效核长 1024、等效步长 128，分解后只剩 8 点单位步长卷积，256 点 FFT 的输入几乎全是补零，毫无收益（§IV-A）。<strong>可验证的反例</strong>：按 §6.3 的公式把 $K’&#x3D;8$、$S&#x3D;128$ 代入，每块有效输出 $N-K’+1&#x3D;248$，但每个相位都要做一次 FFT，频域乘法数 $C_{out}\cdot S\cdot(N&#x2F;2+1)$ 随 $S$ 线性增长，必然超过直接卷积的 $L_{out}\cdot K\cdot C_{out}$。验证方法：对模型每一层计算等效 $(K_{eff}, S_{eff})$，用 §6.3 公式估算比值，只对比值大于阈值（例如 2）的层启用 FFT。</li>
+<li><strong>权重体积增大</strong>【原文】：频域权重比时域核多约 40%（§6.4），对外部 flash 容量敏感的可穿戴设备是实际成本。</li>
+<li><strong>延迟由未加速的层主导</strong>【推导】：见 §10 末段。</li>
+<li><strong>8 比特不可用</strong>【原文】：精度下降 12.2%，FFT 路径无法维持 8 比特（§IV-B），所以 16 比特是硬下限，权重与累加器宽度无法进一步压缩。</li>
+<li><strong>平台与功耗口径</strong>【原文】：Zynq-7000 是验证平台，作者建议用 IGLOO2&#x2F;SmartFusion2 等低功耗 FPGA 做最终部署（§V），但未给出这些平台上的实现结果。</li>
+<li><strong>LUT 近似的精度边界</strong>【原文】：tanh 表只有 38 项，Fig. 8 显示误差很小，但对输入范围外的饱和区或更大动态范围的需求，需要增加表项（§III-C）。</li>
+<li><strong>动态形状与多通道</strong>【原文】：模型固定为单通道、30 s 输入；扩展到多通道 EEG 需要重新分析等效核长与步长（§VI 列为未来工作）。</li>
+</ol>
+<h2 id="12-面向端侧-AI-编译器的工程迁移"><a href="#12-面向端侧-AI-编译器的工程迁移" class="headerlink" title="12. 面向端侧 AI 编译器的工程迁移"></a>12. 面向端侧 AI 编译器的工程迁移</h2><p><strong>适用性判断</strong>。这篇论文的目标硬件是只有 4 个 DSP 的 FPGA，核心收益来自 FFT 这种”非 GEMM”的运算。端侧 NPU 的优势恰恰在 GEMM（Cube 单元），没有蝶形运算单元，所以 <strong>FFT 快速卷积本身不宜直接照搬</strong>：把 DFT 写成矩阵乘来用 Cube 计算，一次 256 点复数 DFT 需要 4 个 $256\times256$ 的实数 GEMM，约 52 万次乘加，是蝶形实现的 50 倍以上，频域法的总乘加数反而会超过直接卷积的 8,750 万（【推演】仅 IFFT 部分 $4\times256^2\times64\times4\approx6700$ 万）。但论文中有四个思想与 NPU 编译器直接相关。</p>
+<table>
+<thead>
+<tr>
+<th>论文机制</th>
+<th>对应业务问题</th>
+<th>可复用思想</th>
+<th>硬件差异</th>
+<th>所需改造</th>
+<th>验证指标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>overlap-save 分块（重叠 106&#x2F;前进 150&#x2F;有效 150）</td>
+<td>行级 tile 中 Kernel &gt; Stride 时的重叠行处理</td>
+<td>重叠 $&#x3D;K’-1$、前进 $&#x3D;N-(K’-1)$、有效 $&#x3D;$ 前进；丢弃受污染的前缀</td>
+<td>NPU 上”重叠”对应上一 tile 末尾的若干行要重新参与计算</td>
+<td>把重叠行做成驻留（保留在 UB）、重读（从 DDR 再读）或重算三种策略的代价模型</td>
+<td>重读字节、UB 占用、延迟</td>
+</tr>
+<tr>
+<td>深度优先（沿分解下标 &#x2F; 沿输出通道）</td>
+<td>跨算子调度时中间结果的工作集控制</td>
+<td>逐项完成”生产—消费”再换下一项，把中间存储从 $O(NS)$ 压到 $O(N)$</td>
+<td>NPU 有硬件队列与事件依赖，可用多级流水的 tile 级 depth-first</td>
+<td>用事件依赖表达”第 $i$ 个子结果的消费完成后再释放其缓冲”</td>
+<td>UB 峰值、流水线断点</td>
+</tr>
+<tr>
+<td>频域累加（把逆变换推迟到全部求和之后）</td>
+<td>多分支汇合处的累加顺序</td>
+<td>累加可以在”更便宜的域”里先做完，只做一次昂贵的变换&#x2F;量化&#x2F;写回</td>
+<td>NPU 上对应”先在 FP32 累加器里加完再一次性量化写回”，而不是每个分支各量化一次</td>
+<td>汇合节点改为累加到同一片 FP32 缓冲，最后统一 requant</td>
+<td>写回次数、精度</td>
+</tr>
+<tr>
+<td>引擎复用（卷积引擎做 $1\times1$ 复数卷积与 BiLSTM 门）</td>
+<td>用同一 Cube 路径覆盖 Conv、MatMul、逐点乘</td>
+<td>把非 GEMM 运算改写成 $1\times1$ 卷积或小 GEMM 以复用 Cube</td>
+<td>NPU 的 Cube 本来就统一 Conv&#x2F;MatMul；逐点乘用 Vector 单元更合适</td>
+<td>在图优化中把逐点乘法与 MatMul 分派到不同引擎并并发</td>
+<td>Cube&#x2F;Vector 利用率、并发时间占比</td>
+</tr>
+<tr>
+<td>常规卷积中 ReLU、量化、池化在写回前就地完成</td>
+<td>算子融合</td>
+<td>后处理融合进卷积的写回路径</td>
+<td>NPU 上对应 Fixpipe&#x2F;Vector 的融合</td>
+<td>把激活与量化融合到 MatMul 出口</td>
+<td>写回字节、延迟</td>
+</tr>
+<tr>
+<td>PoT 量化与级间位宽增长分析</td>
+<td>长归约维累加的位宽规划</td>
+<td>累加位宽 $&#x3D;2b+\log_2K$；多级变换每级最多增 1 位</td>
+<td>NPU 的 FP32 累加器天然覆盖</td>
+<td>对 INT8 长核卷积核对 $\log_2K$ 是否超出累加精度</td>
+<td>精度、SQNR</td>
+</tr>
+</tbody></table>
+<p><strong>长核一维卷积在 NPU 上的实际做法</strong>【推演】。对 AIISP 的一维滤波（例如 15–63 点核）或音频的长核（数百到上千点），NPU 上应把一维卷积按 im2col 展开成 GEMM（$K_{eff}$ 为核长），由 Cube 直接计算；若核长超过 UB 可容纳的 $K$ 深度，就按 FlexViT（本系列第 10 篇）的单趟判据切分归约维并在 FP32 累加器中累加——这与本文”频域累加后再做一次 IFFT”在结构上同构：都是把昂贵的后处理（IFFT &#x2F; 量化写回）推迟到所有部分和累加完之后。步长可以通过”先按相位抽取输入再卷积”来利用：步长 $S$ 的卷积等价于对 $S$ 个降采样相位分别做单位步长卷积再求和，在 NPU 上这会把一个大 $K$ 的 GEMM 变成 $S$ 个 $K&#x2F;S$ 的 GEMM，总乘加数不变，但当 $K$ 超过 Cube 单次 $K$ 上限或 UB 深度时，这种拆分可以避免补零浪费。</p>
+<p><strong>融合断点与 Pareto</strong>【推演】。若把”Shape 路径 → 拼接 → 全连接”视为一条直线图，BiLSTM 分支与 Detail 卷积分支构成多分支汇合。按本文的深度优先思想，汇合点之前的各分支可以各自按 tile 推进，但汇合节点要求各分支相同位置的行块同时就绪；此时应选择最小的分支 tile 高度作为公共步长，或对较快分支的结果做驻留。延迟最优方案会让各分支流水线满载，DDR 字节最优方案会把分支输出留在 UB 直到汇合——两者在 UB 容量约束下可能冲突，需要维护 Pareto 前沿，并以”峰值电流”（见第 12 篇）和”UB 峰值”作为额外约束。</p>
+<h2 id="13-最小可行实验与落地路线"><a href="#13-最小可行实验与落地路线" class="headerlink" title="13. 最小可行实验与落地路线"></a>13. 最小可行实验与落地路线</h2><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>实验内容</th>
+<th>对照方案</th>
+<th>采集指标</th>
+<th>验收条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>E0</td>
+<td>在目标 NPU 上建立 Baseline：一维长核卷积（$L&#x3D;7680$、$K&#x3D;1280$、$S&#x3D;12$、$C_{out}&#x3D;128$）按 im2col → GEMM 执行</td>
+<td>编译器默认 tiling</td>
+<td>延迟、DDR 字节、Cube 利用率、精度</td>
+<td>可重复，与 NumPy 参考结果一致</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>最小算子：步长相位分解（$S$ 个 $K’&#x3D;107$ 的 GEMM）vs 原始 $K&#x3D;1280$ 的 GEMM；归约维单趟 vs 切分</td>
+<td>原始 GEMM</td>
+<td>延迟、UB 峰值、累加位宽</td>
+<td>两种实现结果逐点一致；UB 峰值与 §6.4 估算误差 &lt; 15%</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>多层&#x2F;分支子图：Shape 路径 + Detail 路径 + 汇合拼接，比较分支 tile 高度与驻留&#x2F;重读策略</td>
+<td>逐算子执行</td>
+<td>UB 峰值、DDR 字节、流水线断点</td>
+<td>UB 不溢出，汇合处无死锁，字节下降可解释</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>整网：把 CNN-BiLSTM 或等价长核模型编译到 NPU，与原始编译器方案比较</td>
+<td>原始方案</td>
+<td>端到端延迟、精度、功耗</td>
+<td>精度在基线容差内，收益达到业务阈值</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>输入与硬件</strong>：E1 用上述瓶颈层参数；E3 的 BiLSTM 部分需先展开为逐时间步的 MatMul 或改用等价的一维卷积结构。</li>
+<li><strong>变量</strong>：分解与否、归约维切分、重叠行策略（驻留&#x2F;重读&#x2F;重算）、分支 tile 高度。</li>
+<li><strong>采样方法</strong>：每配置预热 10 次、采样 100 次取中位数；精度用 100 段随机 EEG 对比浮点参考。</li>
+<li><strong>预期现象</strong>【假设】：相位分解不改变乘加数但降低 UB 峰值；重叠行驻留可减少约 $106&#x2F;150\approx70%$ 的输入重读；长核 GEMM 的 Cube 利用率随 $K$ 增大而提高，切分归约维会降低利用率。</li>
+<li><strong>失败判据与排查</strong>：若分解后延迟明显上升，检查是否因 $S$ 个小 GEMM 的启动开销占主导，应合并为一次 batched GEMM；若精度下降，核对累加位宽是否覆盖 $2b+\log_2K$。</li>
+<li><strong>建议模块</strong>【推演】：图优化中新增”步长相位分解”与”长核归约切分”两个 lowering 选项；内存规划中新增重叠行的生命周期跟踪；profiling 中增加 UB 峰值与分支等待时间。优先级：E1 一天内可验证；E2–E3 需要与内存规划联动，属长期改造。</li>
+</ul>
+<h2 id="14-论文总结与知识卡片"><a href="#14-论文总结与知识卡片" class="headerlink" title="14. 论文总结与知识卡片"></a>14. 论文总结与知识卡片</h2><p><strong>一句话思想</strong>：非单位步长的长核卷积可以先分解为 $S$ 个单位步长子卷积，再在频域把它们累加完，每个数据块只做一次 IFFT。</p>
+<p><strong>核心问题</strong>：可穿戴睡眠分期模型的 1280 点、步长 12 的卷积层占一半以上运算，现有加速器对它无效。</p>
+<p><strong>关键公式</strong>：$y&#x3D;\sum_{i&#x3D;0}^{S-1}x_i\star w_i$；$K’&#x3D;\lceil K&#x2F;S\rceil$，重叠 $K’-1$、前进 $N-K’+1$、有效 $N-K’+1$；每块运算 $\approx S\cdot c_{FFT}+C_{out}S(N&#x2F;2+1)\cdot 4+\frac{C_{out}}2 c_{FFT}$ 次实数乘法，$c_{FFT}&#x3D;2N(\log_2N-1)$；$\sigma(x)&#x3D;\frac12(1+\tanh(x&#x2F;2))$。</p>
+<p><strong>核心算法</strong>：Algorithm 1（相位分解）→ 预计算频域核 → 分块 → 逐相位 FFT 与复数乘加累加 → 成对 IFFT → 丢弃前缀。</p>
+<p><strong>收益机制</strong>：IFFT 次数从每块 $S$ 次降到 1 次（算法量 20.5×）；分块与深度优先压缩工作集（BRAM 4.53×）；引擎复用减少硬件（4 个 DSP、11 mW）。</p>
+<p><strong>局限</strong>：FFT 只覆盖一层；权重体积增大；延迟由未加速的 Detail 层主导；16 比特是下限；平台非最终形态；无代码。</p>
+<p><strong>工程迁移价值</strong>：分块重叠参数、深度优先的工作集思想、”累加后再做一次昂贵后处理”的代数重结合，可直接用于 NPU 的行级 tiling、多分支汇合与 FP32 累加规划；FFT 本身不适合 NPU。</p>
+<p><strong>下一步实验</strong>：在 NPU 上验证步长相位分解与归约维切分对 UB 峰值和延迟的影响（E1）。</p>
+<p><strong>可迁移的设计原则</strong>：</p>
+<ol>
+<li><strong>先分解再变换，累加放在便宜的域里</strong>——适用于任何”多个变换域乘积求和”的结构；不适用于子问题数 $S$ 很大而每个子问题很小、补零开销占主导的场合。</li>
+<li><strong>分块参数由核长决定，不由输入决定</strong>——重叠 $K’-1$、前进 $N-K’+1$ 对任何 overlap-save 都成立；在行级 tile 上对应”重叠行数 &#x3D; Kernel − 1”。</li>
+<li><strong>深度优先是工作集控制手段，不是融合本身</strong>——逐项完成生产—消费可以把中间存储压到常数；代价是并行度与调度复杂度。</li>
+<li><strong>把”像卷积”的运算交给已有的乘加阵列</strong>——频域累加是 $1\times1$ 复数卷积，BiLSTM 门是 GEMM；前提是阵列支持相应数据类型。</li>
+<li><strong>能效指标要看分子分母</strong>——GOPS&#x2F;W&#x2F;DSP 在低时钟、算法等效运算量下会偏高，横向比较前先统一口径。</li>
+</ol>
+<h2 id="15-学习效果测试"><a href="#15-学习效果测试" class="headerlink" title="15. 学习效果测试"></a>15. 学习效果测试</h2><ol>
+<li>【概念选择】本文的 “depth-first execution” 指的是：A. 先算完一个输入块在所有层上的输出；B. 在分解算法内逐个子卷积完成 FFT—乘加—累加，再处理下一个子卷积；C. 沿输出通道优先于输入通道；D. 先算深层网络再算浅层。</li>
+<li>【概念选择】频域累加相对”每个子卷积一次 IFFT”的主要收益是：A. 减少输入 FFT 次数；B. 减少频域乘法次数；C. 把每块 IFFT 次数从 $S$ 降到 1；D. 减少权重存储。</li>
+<li>【概念选择】常规 FFT 卷积在步长 12 的层上效率低的原因是：A. FFT 点数必须是 12 的倍数；B. 它算出全部单位步长输出，其中 11&#x2F;12 被丢弃；C. 频域乘法不支持步长；D. IFFT 不能做步长。</li>
+<li>【公式推导】某层 $K&#x3D;640$、$S&#x3D;8$、$N&#x3D;128$。求子核长度 $K’$、每块重叠、前进与有效输出数；若输出长度为 300，需要几块？</li>
+<li>【公式推导】按 §6.3 的口径，若不做 IFFT 成对处理，第一层每块的 IFFT 乘法数是多少？4 块合计的算法量比值变为多少？</li>
+<li>【算法手推】用 §7.3 的 $x$、$w$，改为 $S&#x3D;3$、$N&#x3D;8$，写出相位分解结果、时间反转与前补零后的子核，以及第一块每个相位循环卷积的有效输出。</li>
+<li>【算法手推】对 §7.3 的例子，若不进行前补零，相位 1 的循环卷积结果会与相位 0 错位几个样本？相加后得到的 $y[0]$ 会是多少？</li>
+<li>【工程设计】你要在 NPU 上实现一个 $K&#x3D;1024$、$S&#x3D;4$、$C_{out}&#x3D;64$ 的一维卷积，UB 为 128 KB、FP16。请用相位分解与归约维切分两种方案估算 UB 峰值，并说明各自代价。</li>
+<li>【工程设计】多分支汇合点前有两条分支，分支 A 的 tile 高度为 8 行、分支 B 为 16 行。按本文的深度优先思想设计汇合调度，并说明需要记录哪些状态才能正确释放缓冲。</li>
+<li>【反例分析】某层等效核长 32、等效步长 256。请论证为什么 FFT 快速卷积在该层不成立，并给出一个判断阈值。</li>
+</ol>
+<h2 id="16-后续阅读建议"><a href="#16-后续阅读建议" class="headerlink" title="16. 后续阅读建议"></a>16. 后续阅读建议</h2><p><strong>前置论文</strong>：</p>
+<ul>
+<li>Oppenheim &amp; Schafer, <em>Discrete-Time Signal Processing</em>——overlap-save、DFT 与循环卷积的关系，对应 §II-B、§III-B。</li>
+<li>先读本文引用的步长分解前作 [23]、[24]（论文 Table I 列为 Winograd 步长分解），理解时域累加的版本。</li>
+<li>DeepSleepNet（Supratak et al., 2017）与 TinySleepNet（Supratak et al., 2020）——本文模型所属的 CNN-RNN 睡眠分期家族，对应 §II-A。</li>
+</ul>
+<p><strong>直接相关论文</strong>：</p>
+<ul>
+<li>本文引用的 FFT 加速器 [14]（TCAD 2019）与 [25]（TCAD 2021）——常规 FFT&#x2F;Winograd 卷积加速器，关注它们如何处理步长（Table I 标注为丢弃）。</li>
+<li>FFT 量化策略的来源 [31]——Table II 的级间位宽数据出处。</li>
+<li>Table V 中的 CORDIC LSTM 加速器 [39]——无 DSP 的激活函数实现，与本文 LUT 方法对照。</li>
+</ul>
+<p><strong>后续改进方向</strong>【推演】：把 FFT 路径扩展到 Detail 路径并压缩频域权重（例如只存非零相位或降低频域权重位宽）；用更高带宽的权重接口解除关键路径；迁移到低功耗 FPGA 或 ASIC 并给出实测功耗。建议阅读顺序：先读 §II-B 与 Algorithm 1–2 并手推 §7.3，再读 §III-B 的调度图（Fig. 6），最后带着 §9.3 的口径问题回看 Table III 与 Table V。</p>
+<h2 id="17-参考资料"><a href="#17-参考资料" class="headerlink" title="17. 参考资料"></a>17. 参考资料</h2><ol>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.00669">FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution</a>，arXiv:2611.00669v1，2026-10-31。</li>
+<li>论文引用的快速卷积加速器：[14] TCAD 2019、[25] TCAD 2021（题名见原文参考文献，本文未单独核实）。</li>
+<li>论文引用的步长分解方法：[23]、[24]（题名见原文参考文献）。</li>
+<li>论文引用的 FFT 量化策略：[31]（题名见原文参考文献）。</li>
+<li>Supratak, Dong, Wu, Guo, Zhang. <em>DeepSleepNet: A Model for Automatic Sleep Stage Scoring Based on Raw Single-Channel EEG</em>. IEEE TNSRE 2017.</li>
+<li>Supratak, Guo, Zhang. <em>TinySleepNet: An Efficient Deep Learning Model for Sleep Stage Scoring Based on Raw Single-Channel EEG</em>. EMBC 2020.</li>
+<li>O’Reilly, Nielsen, Frandsen, Peppard, Mignot, Young. <em>MASS: An Open-Source Dataset for Sleep Staging</em>（论文引用为 [2]，MASS-SS3 子集）。</li>
+</ol>
+<!-- 事实核对记录
+1. 【原文核对】模型参数（256 Hz、30 s、1280 核、步长 12、a_shape 128×5、a_detail 128×4）、Table I、Table II（SQNR 97.8/63.1 dB、RAM 1.5/1.0 KB）、Table III（各层延迟与 AF）、Table IV（精度 83.7%、OJCAS）、Table V（LUT 3065、BRAM 38、DSP 4、10 MHz、11 mW、3.64 GOPS/W、0.91 GOPS/W/DSP）、Fig. 9–14 的数值均对照 arXiv HTML v1。
+2. 【原文核对】20.5×、2.27×、2.93×（Fig. 10 题注，对应同时用于 Detail 路径）、模型体积 3→3.5 MB（16.7%）/4.5 MB、访存减少约 165M 与 2.74×（§VI）、BRAM 降低 4.53×（Fig. 13b）、精度 83.8%→降 0.11%、8 比特降 12.2%、BiLSTM 2.368 M 运算/360 ms/0.60 GOPS/W。
+3. 【推演标注】输出通道数 128、输出长度 534、直接卷积 87,490,560 次乘加、FFT 路径 4,265,984 次实数乘法（20.5×）、块数 4、频域权重 0.77 MB、常规峰值 20 MMAC/s、能量 45.8 mJ、Detail 层乘 3 的解释均为本文按论文参数复算或反推，论文未直接给出。
+4. 【口径说明】论文未说明 20.5× 的计数口径，本文按"只计实数乘法、输入 FFT 每相位一次、IFFT 成对减半"复现到 20.5×；0.91 GOPS/W/DSP 的分子按"常规等效运算量"解释为本文反推（3.64×11 mW = 40 MOPS）。
+5. 【不确定】Table III 中 Detail 卷积层 0.823 s 带星号脚注"三组（Fig. 1）"，各行之和 2.516 s 与总计 4.162 s 不符，本文按 ×3 解释；Algorithm 1 在 HTML 版中 if/else 两分支内容相同，疑为渲染丢失，本文按"按下标模 S 分行"的语义描述。
+6. 【无论文代码】论文未给出代码链接，§8.3 源码部分标注不适用。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/ai-infra-papers/" class="print-no-link">#ai-infra-papers</a>
+      
+        <a href="/tags/AI-Infra/" class="print-no-link">#AI-Infra</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/CNN/" class="print-no-link">#CNN</a>
+      
+        <a href="/tags/FPGA/" class="print-no-link">#FPGA</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>AI Infra 论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行</div>
+      <div>https://jonusa4.github.io/2026/12/23/ai-infra-papers-11-fpga-cnn-bilstm-depth-first-execution/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-12-mobile-npu-fusion-power-bursts/" title="AI Infra 论文精读（12）：融合不是越多越好——移动 NPU 上编译器融合引发的功耗突发与 DVFS 余量">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">AI Infra 论文精读（12）：融合不是越多越好——移动 NPU 上编译器融合引发的功耗突发与 DVFS 余量</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/ai-infra-papers-10-flexvit-depth-first-tiling-fpga/" title="AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流">
+                        <span class="hidden-mobile">AI Infra 论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
