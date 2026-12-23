@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：LoopTree: Exploring the Fused-layer Dataflow Accelerator Design Space（Michael Gilbert、Yannan Nellie Wu、Joel S. Emer、Vivienne Sze &#x2F; MIT EECS，Emer 兼 NVIDIA，Wu 现于 Google、工作完成于 MIT；IEEE TCAS-AI 2">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T01:00:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:14:10.056Z">
+<meta property="article:modified_time" content="2026-12-23T09:43:24.294Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="Depth-First">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          33k 字
+          40k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          278 分钟
+          335 分钟
         
       </span>
     
@@ -590,6 +590,36 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：LoopTree 的核心贡献不是某个新加速器，而是把"分块 × 调度 × 逐张量保留"统一成一个解析可评估的空间，并把重计算降格为这个空间的导出量。</div>
 
+<pre><code class=" mermaid">graph LR
+  subgraph IN[&quot;映射空间输入（用户指定）&quot;]
+    EIN[&quot;Einsum 层描述&lt;br/&gt;融合集合共 L 层&quot;]
+    MAP[&quot;映射：只指定最后一层 tile 形状 T&lt;br/&gt;分区 rank π · 调度顺序 · 逐张量保留粒度 ρ&quot;]
+    ARCH[&quot;硬件架构&lt;br/&gt;缓冲层次 · 带宽 · 算力&quot;]
+  end
+  subgraph LT[&quot;LoopTree 解析模型（论文 Fig. 9 三步）&quot;]
+    S1[&quot;① tile 形状分析（Fig. 10 五步）&lt;br/&gt;最后一层 OpTile → 输入 DataTile&lt;br/&gt;减去保留部分 → 未保留部分 = 前层 OpTile（含重算）&quot;]
+    S2[&quot;② 逐 tile 硬件动作计数&lt;br/&gt;缓冲读/写 · NoC 跳数 · 计算延迟&lt;br/&gt;相同 tile 形状只分析一次&quot;]
+    S3[&quot;③ 汇总最终指标&lt;br/&gt;延迟 = max(T_compute, T_memory)&lt;br/&gt;能耗 · 缓冲占用峰值 · 片外传输&quot;]
+  end
+  subgraph OUT[&quot;输出：设计空间中的一个点&quot;]
+    DSE[&quot;（延迟, 能耗, 缓冲峰值, 片外字节）&lt;br/&gt;交给外部搜索算法比较&quot;]
+  end
+  EIN --&gt;|&quot;层与数据依赖&quot;| S1
+  MAP --&gt;|&quot;T · π · ρ&quot;| S1
+  S1 --&gt;|&quot;每层每 tile 的（运算 tile, 数据 tile, 新算部分）&quot;| S2
+  ARCH --&gt;|&quot;带宽 / 单位能耗&quot;| S2
+  S2 --&gt;|&quot;各类动作次数&quot;| S3
+  ARCH --&gt; S3
+  S3 --&gt; DSE
+  classDef f01in fill:#fff3e0,stroke:#ef6c00,color:#000;
+  classDef f01core fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef f01out fill:#e8f5e9,stroke:#2e7d32,color:#000;
+  class EIN,MAP,ARCH f01in;
+  class S1,S2,S3 f01core;
+  class DSE f01out;
+</code></pre>
+
+<p>图 A（§5）：LoopTree 的整体机制——用户只给最后一层 tile 形状与映射（π、ρ），模型反推各层 tile、扣掉保留部分得到”必须新算”的部分，再把每个 tile 的动作次数汇总为延迟 &#x2F; 能耗 &#x2F; 缓冲峰值 &#x2F; 片外字节。看这张图要抓住的一点：<strong>重算不是输入，而是”减去保留部分”这一步的导出量</strong>。</p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><p>本节先给论文自身的建模（Einsum、复用模式、模型输出），再按读者场景建立<strong>行级 tile 的符号表与公式</strong>（【推演】），最后用一组小 shape 完整手算。</p>
 <h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
@@ -770,6 +800,71 @@
 <td>8–20（13 行）</td>
 </tr>
 </tbody></table>
+<div class="f01b-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;margin:14px 0;color:#222;overflow-x:auto;">
+<style>
+.f01b-fig .f01b-title{font-size:15px;font-weight:bold;color:#222;margin:0 0 4px 0;}
+.f01b-fig .f01b-legend{font-size:12px;color:#222;line-height:2;margin:0 0 8px 0;}
+.f01b-fig .f01b-sw{display:inline-block;width:12px;height:12px;border:1px solid #90a4ae;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;}
+.f01b-fig .f01b-row{display:flex;align-items:flex-start;gap:10px;}
+.f01b-fig .f01b-panel{background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:6px 8px;}
+.f01b-fig .f01b-h{font-size:12px;font-weight:bold;color:#222;text-align:center;margin:0 0 5px 0;}
+.f01b-fig .f01b-body{display:flex;align-items:flex-start;gap:4px;}
+.f01b-fig .f01b-idx{display:grid;gap:3px;font-size:10px;color:#222;text-align:right;}
+.f01b-fig .f01b-idx span{line-height:14px;}
+.f01b-fig .f01b-idx34{display:grid;gap:3px;font-size:11px;color:#222;text-align:right;}
+.f01b-fig .f01b-idx34 span{line-height:34px;}
+.f01b-fig .f01b-g22{display:inline-grid;grid-template-columns:repeat(22,14px);gap:3px;border:1px solid #90a4ae;}
+.f01b-fig .f01b-r22{grid-column:1/-1;height:14px;background-image:repeating-linear-gradient(to right,rgba(144,164,174,.5) 0 1px,transparent 1px 14px);}
+.f01b-fig .f01b-g8{display:inline-grid;grid-template-columns:repeat(8,34px);gap:3px;}
+.f01b-fig .f01b-g6{display:inline-grid;grid-template-columns:repeat(6,34px);gap:3px;}
+.f01b-fig .f01b-c{height:34px;border:1px solid #90a4ae;border-radius:2px;}
+.f01b-fig .f01b-t0{background-color:#e3f2fd;}
+.f01b-fig .f01b-t1{background-color:#c8e6c9;}
+.f01b-fig .f01b-t2{background-color:#ffe0b2;}
+.f01b-fig .f01b-ov{background-color:#ffe082;}
+.f01b-fig .f01b-t3{background-color:#ef9a9a;}
+.f01b-fig .f01b-un{background-color:#eceff1;}
+.f01b-fig .f01b-arrow{align-self:center;font-size:12px;color:#222;text-align:center;min-width:86px;line-height:1.5;}
+.f01b-fig .f01b-table{border-collapse:collapse;font-size:12px;color:#222;margin-top:10px;}
+.f01b-fig .f01b-table th,.f01b-fig .f01b-table td{border:1px solid #e0e0e0;padding:2px 8px;background:#fff;}
+.f01b-fig .f01b-note{font-size:12px;color:#222;margin:8px 0 0 0;line-height:1.7;}
+</style>
+<p class="f01b-title">图 B（§6.5）：行级 tile 推进的物理样子——22×22 →(7×7, 步长 2)→ 8×8 →(3×3, 步长 1)→ 6×6，每个 tile 需要哪些行</p>
+<p class="f01b-legend">行色 = 哪些 tile 需要这一行（T=2，n_T=3，tile k 覆盖 Fmap3 行 [2k, 2k+1]）：<span class="f01b-sw" style="background:#e3f2fd"></span>仅 tile 0<span class="f01b-sw" style="background:#c8e6c9"></span>仅 tile 1<span class="f01b-sw" style="background:#ffe0b2"></span>仅 tile 2<span class="f01b-sw" style="background:#ffe082"></span>相邻两个 tile 重叠（halo 行）<span class="f01b-sw" style="background:#ef9a9a"></span>三个 tile 都需要<span class="f01b-sw" style="background:#eceff1"></span>从未用到</p>
+<div class="f01b-row">
+<div class="f01b-panel"><p class="f01b-h">Fmap1 22×22（输入，22 行）</p><div class="f01b-body"><div class="f01b-idx"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span></div><div class="f01b-g22">
+<i class="f01b-r22 f01b-t0"></i><i class="f01b-r22 f01b-t0"></i><i class="f01b-r22 f01b-t0"></i><i class="f01b-r22 f01b-t0"></i>
+<i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i>
+<i class="f01b-r22 f01b-t3"></i><i class="f01b-r22 f01b-t3"></i><i class="f01b-r22 f01b-t3"></i><i class="f01b-r22 f01b-t3"></i><i class="f01b-r22 f01b-t3"></i>
+<i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i><i class="f01b-r22 f01b-ov"></i>
+<i class="f01b-r22 f01b-t2"></i><i class="f01b-r22 f01b-t2"></i><i class="f01b-r22 f01b-t2"></i><i class="f01b-r22 f01b-t2"></i>
+<i class="f01b-r22 f01b-un"></i>
+</div></div></div>
+<div class="f01b-arrow">conv1<br/>7×7 · 步长 2<br/>需要 Fmap2 行 a..b<br/>就要 Fmap1 行 2a..2b+6</div>
+<div class="f01b-panel"><p class="f01b-h">Fmap2 8×8（中间 fmap，8 行）</p><div class="f01b-body"><div class="f01b-idx34"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span></div><div class="f01b-g8">
+<i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i>
+<i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i>
+<i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i>
+<i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i>
+<i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i>
+<i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i><i class="f01b-c f01b-ov"></i>
+<i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i>
+<i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i>
+</div></div></div>
+<div class="f01b-arrow">conv2<br/>3×3 · 步长 1<br/>需要 Fmap3 行 p<br/>就要 Fmap2 行 p..p+2</div>
+<div class="f01b-panel"><p class="f01b-h">Fmap3 6×6（输出，6 行）</p><div class="f01b-body"><div class="f01b-idx34"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div><div class="f01b-g6">
+<i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i>
+<i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i><i class="f01b-c f01b-t0"></i>
+<i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i>
+<i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i><i class="f01b-c f01b-t1"></i>
+<i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i>
+<i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i><i class="f01b-c f01b-t2"></i>
+</div></div></div>
+</div>
+<table class="f01b-table"><tr><th>tile k</th><th>Fmap3 行（输出 tile）</th><th>需要的 Fmap2 行</th><th>需要的 Fmap1 行</th></tr><tr><td>0</td><td>0–1</td><td>0–3（4 行）</td><td>0–12（13 行）</td></tr><tr><td>1</td><td>2–3</td><td>2–5（4 行）</td><td>4–16（13 行）</td></tr><tr><td>2</td><td>4–5</td><td>4–7（4 行）</td><td>8–20（13 行）</td></tr></table>
+<p class="f01b-note">看图要点：输出 tile 只有 2 行，却要读 Fmap2 的 4 行与 Fmap1 的 13 行；Fmap1 的 13 行里有 9 行与相邻 tile 重叠（步长 2 把重叠放大）。重叠行"保留"时，tile 1 只需新算 Fmap2 的行 4–5，零重算；"不保留"时每个 tile 都算 4 行，多算 4 行 = 50%。</p>
+</div>
+
 <p><strong>第三步：重叠与保留-重算。</strong> 相邻 tile 的 Fmap2 重叠为 $[2k,2k+1]$，即 $R_2-1&#x3D;2$ 行。</p>
 <ul>
 <li>保留重叠（$\rho_2&#x3D;$ “P2”）：tile 0 算 Fmap2 行 0–3，tile 1 只算行 4–5，tile 2 只算行 6–7；合计 8 行 &#x3D; $H_2$，<strong>零重算</strong>。它们需要的 Fmap1 行分别为 0–12（13 行）、8–16（9 行）、12–20（9 行）。</li>
@@ -967,6 +1062,37 @@
 <td>279</td>
 </tr>
 </tbody></table>
+<div class="f01c-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;margin:14px 0;color:#222;overflow-x:auto;">
+<style>
+.f01c-fig .f01c-title{font-size:15px;font-weight:bold;color:#222;margin:0 0 4px 0;}
+.f01c-fig .f01c-legend{font-size:12px;color:#222;line-height:1.9;margin:0 0 8px 0;}
+.f01c-fig .f01c-sw{display:inline-block;width:12px;height:12px;border:1px solid #90a4ae;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;}
+.f01c-fig .f01c-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;}
+.f01c-fig .f01c-card{border:1px solid #e0e0e0;border-left-width:5px;border-radius:6px;padding:8px;background:#fff;}
+.f01c-fig .f01c-card.f01c-ok{border-left-color:#2e7d32;background:#f1f8f1;}
+.f01c-fig .f01c-card.f01c-cond{border-left-color:#f9a825;background:#fffde7;}
+.f01c-fig .f01c-card.f01c-out{border-left-color:#c62828;background:#fff3f3;}
+.f01c-fig .f01c-step{font-size:13px;font-weight:bold;color:#222;}
+.f01c-fig .f01c-desc{font-size:12px;color:#222;line-height:1.6;margin:4px 0;}
+.f01c-fig .f01c-kv{display:flex;flex-wrap:wrap;gap:4px;}
+.f01c-fig .f01c-kv span{font-size:11px;background:#eceff1;border:1px solid #e0e0e0;border-radius:3px;padding:1px 6px;color:#222;}
+.f01c-fig .f01c-verdict{font-size:12px;font-weight:bold;margin-top:6px;color:#222;line-height:1.5;}
+.f01c-fig .f01c-sum{margin-top:8px;border:1px dashed #1565c0;border-radius:6px;padding:8px;background:#e3f2fd;font-size:12px;color:#222;line-height:1.7;}
+</style>
+<p class="f01c-title">图 C（§7.4）：枚举 M1–M7 的 Pareto 筛选过程——每步看候选、buffer 占用、重算量与去留</p>
+<p class="f01c-legend">卡片左边框 = 去留：<span class="f01c-sw" style="background:#c8e6c9"></span>非支配（进入前沿）<span class="f01c-sw" style="background:#ffe082"></span>条件性候选<span class="f01c-sw" style="background:#ef9a9a"></span>被支配，淘汰。三目标：片外 Q_off、峰值 B_max、conv1 MAC（均为正文表格数字）。</p>
+<div class="f01c-cards">
+<div class="f01c-card f01c-cond"><div class="f01c-step">① M1 基准</div><div class="f01c-desc">P2 / T=2 · ρ_Fmap2 = 保留重叠 · ρ_Fmap1 = 保留重叠 · 滤波器整份保留</div><div class="f01c-kv"><span>Q_off 556 B</span><span>B_max 388 B</span><span>conv1 3136 MAC</span><span>Fmap2 实算 8 行</span></div><div class="f01c-verdict">起点候选；后被 M5 支配（Q_off 与 MAC 相同，B_max 388 高于 330）</div></div>
+<div class="f01c-card f01c-out"><div class="f01c-step">② M2 重算 Fmap2</div><div class="f01c-desc">P2 / T=2 · ρ_Fmap2 = 重算 · ρ_Fmap1 = 保留重叠 · 滤波器保留</div><div class="f01c-kv"><span>Q_off 556 B</span><span>B_max 388 B</span><span>conv1 4704 MAC（+45%）</span><span>Fmap2 实算 12 行</span></div><div class="f01c-verdict">被 M1 支配：片外与峰值完全相同，却多 45% conv1 计算 → 淘汰</div></div>
+<div class="f01c-card f01c-cond"><div class="f01c-step">③ M3 Fmap1 重取</div><div class="f01c-desc">P2 / T=2 · ρ_Fmap2 = 保留重叠 · ρ_Fmap1 = 重取 · 滤波器保留</div><div class="f01c-kv"><span>Q_off 556 + 396 = 952 B</span><span>B_max 388 B</span><span>conv1 3136 MAC</span><span>Fmap2 实算 8 行</span></div><div class="f01c-verdict">多读 396 字节（+71%），缓冲不变 → 仅当 Fmap1 重叠区无法驻留时才考虑</div></div>
+<div class="f01c-card f01c-cond"><div class="f01c-step">④ M4 滤波器不驻留</div><div class="f01c-desc">P2 / T=2 · 保留重叠 · 保留重叠 · 滤波器不保留</div><div class="f01c-kv"><span>Q_off 556 + 2·(49+9) = 672 B</span><span>B_max 330 B</span><span>conv1 3136 MAC</span><span>Fmap2 实算 8 行</span></div><div class="f01c-verdict">省 58 字节缓冲，多读 116 字节；与 M5 组合得 M4′（672, 272, 3136）→ 非支配</div></div>
+<div class="f01c-card f01c-ok"><div class="f01c-step">⑤ M5 T=1</div><div class="f01c-desc">P2 / T=1 · 保留重叠 · 保留重叠 · 滤波器保留</div><div class="f01c-kv"><span>Q_off 556 B</span><span>B_max 242+24+58+6 = 330 B</span><span>conv1 3136 MAC</span><span>Fmap2 实算 3+5·1 = 8 行</span></div><div class="f01c-verdict">支配 M1：计算与片外不变，峰值 388 → 330 → 非支配</div></div>
+<div class="f01c-card f01c-out"><div class="f01c-step">⑥ M6 T=1 且重算</div><div class="f01c-desc">P2 / T=1 · ρ_Fmap2 = 重算 · ρ_Fmap1 = 保留重叠 · 滤波器保留</div><div class="f01c-kv"><span>Q_off 556 B</span><span>B_max 330 B</span><span>conv1 7056 MAC（+125%）</span><span>Fmap2 实算 6·3 = 18 行</span></div><div class="f01c-verdict">重算比例 (R2−1)/T = 200%；片外、缓冲与 M5 相同 → 淘汰</div></div>
+<div class="f01c-card f01c-ok"><div class="f01c-step">⑦ M7 二维块保留</div><div class="f01c-desc">P2,Q2 / 2×3 · 块保留 · 块保留 · 滤波器保留</div><div class="f01c-kv"><span>Q_off ≈441+58+36 ≈ 535 B</span><span>B_max 279 B</span><span>conv1 4312 MAC（+37.5%）</span><span>Fmap2 实算 88 激活</span></div><div class="f01c-verdict">非支配：Pareto 前沿的"低容量、高计算"端，取舍取决于算力富余还是容量紧缺</div></div>
+</div>
+<div class="f01c-sum">枚举结果——非支配集（Q_off, B_max, MAC）：M5（556, 330, 3136）· M7（≈535, 279, 4312）· M4′（672, 272, 3136）。看这张图要抓住的一点：M2 / M6 说明一维行分块下重算只增加计算、不省缓冲；M5 说明"越小越好"只是解析模型不计 DMA 启动、流水线填充与 tile 间同步的结果。</div>
+</div>
+
 <p><strong>逐项说明与淘汰过程</strong>：</p>
 <ul>
 <li><strong>M1 vs M2</strong>：片外与峰值完全相同，M2 多 45% conv1 计算 → <strong>M2 被支配，淘汰</strong>。这正是一维行分块下”重算不省缓冲”的直接体现。</li>
@@ -977,14 +1103,14 @@
 <li><strong>M7</strong>：二维块保留。峰值 279（比 M5 低 15%），代价是 conv1 +37.5%。在本玩具 shape 下它落在 Pareto 前沿的”低容量、高计算”端；是否被选取决于硬件是算力富余还是容量紧缺。</li>
 </ul>
 <p><strong>枚举后的结论</strong>：按（$Q_{\text{off}}$, $B_{\max}$, MAC）三目标，非支配集为 {M5（556, 330, 3136），M7（≈535, 279, 4312），M4’（若把 M4 的滤波器不保留与 M5 组合：672, 272, 3136）}。注意 M5 在解析模型中”越小越好”的原因是模型不计每次 DMA 的启动开销、流水线填充与 tile 间同步——这恰恰是端侧实现要补上的项（§12）。</p>
-<pre><code class=" mermaid">flowchart LR
-  A[最后一层 OpTile&lt;br/&gt;T, π] --&gt; B[Step2 输入 DataTile]
-  B --&gt; C[Step3 减去保留部分]
-  C --&gt; D[Step4 未保留部分→前层 OpTile]
+<pre><code class=" mermaid">graph LR
+  A[&quot;最后一层 OpTile&lt;br/&gt;T, π&quot;] --&gt; B[&quot;Step2 输入 DataTile&quot;]
+  B --&gt; C[&quot;Step3 减去保留部分&quot;]
+  C --&gt; D[&quot;Step4 未保留部分→前层 OpTile&quot;]
   D --&gt;|层号减一| B
-  D --&gt; E[Step5 到达第一层]
-  E --&gt; F[逐 tile 动作计数]
-  F --&gt; G[延迟/能耗/占用/片外]
+  D --&gt; E[&quot;Step5 到达第一层&quot;]
+  E --&gt; F[&quot;逐 tile 动作计数&quot;]
+  F --&gt; G[&quot;延迟/能耗/占用/片外&quot;]
 </code></pre>
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：枚举时先算"每个 tile 需要什么"，再算"其中多少已保留"，差集就是必须新算的；一维行分块下重算只会增加计算与输入行数，不会减少 fmap 自身的工作集。</div>
@@ -1109,6 +1235,44 @@
 <li><strong>不增加计算</strong>：保留策略下 MAC 与逐层相同；重算只在容量极度受限时作为最后手段。</li>
 <li><strong>付出代价</strong>：片上需同时容纳多个张量的 tile；调度与缓冲管理更复杂。</li>
 </ul>
+<div class="f01d-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;margin:14px 0;color:#222;overflow-x:auto;">
+<svg class="f01d" viewBox="0 0 680 372" style="width:100%;max-width:680px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<text x="12" y="20" font-size="14" font-weight="bold" fill="#222">图 D（§9.2）：逐层 vs 融合——片外读写字节、片上峰值缓冲与延迟（沿用 §6.5 的 22×22 例子）</text>
+<text x="12" y="46" font-size="12" font-weight="bold" fill="#222">片外读写字节 Q_off（B）—— 融合省掉 Fmap2 的一写一读</text>
+<text x="12" y="66" font-size="12" fill="#222">逐层（Fmap2 往返）</text>
+<rect x="150" y="52" width="400" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="556" y="66" font-size="12" fill="#222">684</text>
+<text x="12" y="92" font-size="12" fill="#222">融合 M1/M5（保留重叠）</text>
+<rect x="150" y="78" width="325" height="20" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="481" y="92" font-size="12" fill="#222">556</text>
+<text x="12" y="118" font-size="12" fill="#222">融合 M7（块保留）</text>
+<rect x="150" y="104" width="313" height="20" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="469" y="118" font-size="12" fill="#222">≈535</text>
+<text x="12" y="152" font-size="12" font-weight="bold" fill="#222">片上峰值缓冲 B_max（B）—— 重算不省缓冲，tile 高度与粒度才省</text>
+<text x="12" y="172" font-size="12" fill="#222">融合 M1 / M2 / M3（T=2）</text>
+<rect x="150" y="158" width="400" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="556" y="172" font-size="12" fill="#222">388</text>
+<text x="12" y="198" font-size="12" fill="#222">融合 M5（T=1）</text>
+<rect x="150" y="184" width="340" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="496" y="198" font-size="12" fill="#222">330</text>
+<text x="12" y="224" font-size="12" fill="#222">融合 M7（2×3 块）</text>
+<rect x="150" y="210" width="288" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="444" y="224" font-size="12" fill="#222">279</text>
+<text x="12" y="258" font-size="12" font-weight="bold" fill="#222">延迟 T = max(T_compute, T_memory)（cycle；P_eff = 64 MAC/cycle，BW_eff = 4 B/cycle，带宽受限）</text>
+<text x="12" y="278" font-size="12" fill="#222">逐层</text>
+<rect x="150" y="264" width="400" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="556" y="278" font-size="12" fill="#222">171.0</text>
+<text x="12" y="304" font-size="12" fill="#222">融合 M1 / M5</text>
+<rect x="150" y="290" width="325" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="481" y="304" font-size="12" fill="#222">139.0</text>
+<text x="12" y="330" font-size="12" fill="#222">融合 M7</text>
+<rect x="150" y="316" width="313" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="469" y="330" font-size="12" fill="#222">133.8</text>
+<text x="12" y="352" font-size="12" fill="#222">相对逐层：M1/M5 = 1.23×，M7 = 1.28×；若 BW_eff = 40 B/cycle（算力受限），逐层与融合 M1 同为 54.1 cycle——带宽不紧时融合零延迟收益。</text>
+<text x="12" y="368" font-size="11" fill="#222">看图要点：融合减少的是片外字节（684 → 556 B），延迟收益只在 T_memory 占主导时兑现；峰值缓冲 388 B 与策略无关，由 tile 高度 T 和分块粒度决定。</text>
+</svg>
+</div>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>

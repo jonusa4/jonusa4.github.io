@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators（Jun Yin, Linyan Mei, Marian Verhelst &#x2F; KU Leuven ESAT-MICAS；Andre Guntoro &#x2F; Robert Bosch GmbH；ICCD 2023，ar">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T02:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:14:57.332Z">
+<meta property="article:modified_time" content="2026-12-23T09:43:24.322Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="CNN">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          31k 字
+          37k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          262 分钟
+          311 分钟
         
       </span>
     
@@ -609,15 +609,39 @@
 <td>LAT、ENE、EDP【原文 表 IV】</td>
 </tr>
 </tbody></table>
-<pre><code class=" mermaid">flowchart LR
-  A[原始 ST-CNN&lt;br/&gt;滑窗算子] --&gt; B[ST-CNN 变换&lt;br/&gt;时间展平 + stride→dilation&lt;br/&gt;式 1 / 式 2]
-  B --&gt; C[层融合范围探索&lt;br/&gt;切成子栈]
-  C --&gt; D[时空 tile 探索&lt;br/&gt;反向推导各层所需输入]
-  D --&gt; E&#123;活跃数据峰值&lt;br/&gt;≤ 片上容量?&#125;
-  E -- 否 --&gt; F[早停丢弃]
-  E -- 是 --&gt; G[DeFiNES 子栈内 DSE&lt;br/&gt;空间/时间映射 + 内存分配]
-  G --&gt; H[子栈间传输&lt;br/&gt;可驻留 GB 则 DRAM Skipping]
-  H --&gt; I[端到端延迟 / 能量 / EDP&lt;br/&gt;取 Pareto 最优]
+<pre><code class=" mermaid">graph LR
+  A[&quot;原始 ST-CNN&lt;br/&gt;滑窗算子&quot;] --&gt; B[&quot;ST-CNN 变换&lt;br/&gt;时间展平 + stride→dilation&lt;br/&gt;式 1 / 式 2&quot;]
+  B --&gt; C[&quot;层融合范围探索&lt;br/&gt;切成子栈&quot;]
+  C --&gt; D[&quot;时空 tile 探索&lt;br/&gt;反向推导各层所需输入&quot;]
+  D --&gt; E&#123;&quot;活跃数据峰值&lt;br/&gt;≤ 片上容量?&quot;&#125;
+  E -- 否 --&gt; F[&quot;早停丢弃&quot;]
+  E -- 是 --&gt; G[&quot;DeFiNES 子栈内 DSE&lt;br/&gt;空间/时间映射 + 内存分配&quot;]
+  G --&gt; H[&quot;子栈间传输&lt;br/&gt;可驻留 GB 则 DRAM Skipping&quot;]
+  H --&gt; I[&quot;端到端延迟 / 能量 / EDP&lt;br/&gt;取 Pareto 最优&quot;]
+</code></pre>
+
+<p><strong>图 A（§5.4，补）：ACCO 各阶段之间的数据交接</strong>——上面一张图是控制流，这张时序图回答”每个阶段把什么交给谁”：变换后的因果 CNN、候选 (cut, $t_x$, $t_y$, cache)、各层所需行数、子栈代价，直到端到端 Pareto 最优。</p>
+<pre><code class=" mermaid">sequenceDiagram
+  participant M as 主脚本 DfStackCutAndXform
+  participant T as ST-CNN 变换
+  participant C as 切分与 tile 枚举
+  participant D as DepthFirstStage
+  participant F as DeFiNES 子栈内 DSE
+  participant R as 端到端聚合与选择
+  M-&gt;&gt;T: 原始 ST-CNN（滑窗算子）
+  T--&gt;&gt;M: 时间展平 + stride 转 dilation 的因果 CNN（式 1、式 2）
+  M-&gt;&gt;C: 变换后网络 + 切点候选 + tile 尺寸 + 缓存开关
+  C-&gt;&gt;D: 一个候选 (cut, t_x, t_y, cache) 及其子栈
+  D-&gt;&gt;D: backpropagate_tilesize 反推各层所需行数
+  alt 活跃数据峰值超过片上容量
+    D--&gt;&gt;C: 早停丢弃该候选
+  else 峰值可容纳
+    D-&gt;&gt;F: 子栈 + 各层行边界
+    F--&gt;&gt;D: 空间映射 + 时间映射 + 内存分配 → 延迟、能耗
+    D-&gt;&gt;R: 子栈代价 + 中间结果能否驻留 GB 的判定
+    R-&gt;&gt;R: 驻留 GB 则 DRAM Skipping，否则计入 DRAM 传输
+    R--&gt;&gt;M: 端到端 LAT、ENE、EDP 与 Pareto 最优
+  end
 </code></pre>
 
 <h3 id="5-5-真正的新思想与工程贡献"><a href="#5-5-真正的新思想与工程贡献" class="headerlink" title="5.5 真正的新思想与工程贡献"></a>5.5 真正的新思想与工程贡献</h3><p>【推导】真正的思想贡献是”把因果变换纳入 DF 可调度空间”以及”用式 (1) 解决 stride 失配”；时空 tile 与子栈切分是对已有 DF 设计空间的扩展；DRAM Skipping 与早停属于工程实现贡献；开源自证了可复现性。</p>
@@ -891,6 +915,68 @@
 </tr>
 </tbody></table>
 <p><strong>解读【推导】</strong>：(1) tile 太小（$t_y&#x3D;1$）时，权重被每个 tile 重读一次、重叠行被重算多次，两项开销压倒了”中间结果不落 DRAM”的收益——这正是论文 Fig. 5b 描述的”reduced intra-layer parallelism, poor weight data reuse”。(2) tile 太大（$t_y&#x3D;4$）时片上放不下。(3) 最优点在中间，并且依赖硬件比例：若 $BW$ 更宽、$P$ 更小，DF 的优势会被重算吃掉；若 DRAM 能耗占比更高，DF 的优势会放大。(4) 实时模式（只算 $O$ 的最后一行）需要的 $A$ 为第 1–3 行、$I$ 为第 1–5 行：MAC $&#x3D;3\cdot4\cdot2\cdot9+36&#x3D;252$，DRAM 68 B，GB 峰值 92 B，$T&#x3D;252&#x2F;8+68&#x3D;99.5$，$E&#x3D;252+1640+6800&#x3D;8692$——单步计算量降至 LBL 的 43.8%，这就是”因果复用”的直接收益。</p>
+<div class="f04-figb" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f04-figb .f04-cap{font-weight:bold;margin-bottom:4px;}
+.f04-figb .f04-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px;font-size:12px;}
+.f04-figb .f04-legend span{display:inline-flex;align-items:center;gap:5px;}
+.f04-figb .f04-sw{display:inline-block;width:14px;height:14px;border:1px solid #9e9e9e;border-radius:2px;font-style:normal;}
+.f04-figb .f04-scroll{overflow-x:auto;}
+.f04-figb .f04-panels{display:inline-flex;gap:12px;align-items:flex-start;padding-bottom:4px;}
+.f04-figb .f04-panel{text-align:center;}
+.f04-figb .f04-ptitle{font-size:12px;font-weight:bold;margin-bottom:6px;}
+.f04-figb .f04-grid{display:grid;gap:3px;}
+.f04-figb .f04-row{display:grid;gap:3px;grid-template-columns:26px repeat(6,34px);}
+.f04-figb .f04-row.f04-ga{grid-template-columns:26px repeat(4,34px);}
+.f04-figb .f04-row.f04-go{grid-template-columns:26px repeat(2,34px);}
+.f04-figb .f04-row i{display:block;height:34px;line-height:34px;font-size:12px;text-align:center;border:1px solid #9e9e9e;border-radius:2px;background:#eceff1;color:#222;font-style:normal;}
+.f04-figb .f04-row i.f04-rl{border:none;background:transparent;font-size:11px;color:#555;text-align:right;padding-right:3px;}
+.f04-figb .f04-row.f04-t0 i:not(.f04-rl){background:#e3f2fd;}
+.f04-figb .f04-row.f04-t1 i:not(.f04-rl){background:#ffe082;}
+.f04-figb .f04-row.f04-ov i:not(.f04-rl){background:#c8e6c9;}
+.f04-figb .f04-row.f04-rc i:not(.f04-rl){background:#ef9a9a;}
+.f04-figb .f04-arrow{align-self:center;text-align:center;font-size:18px;color:#555;padding:0 2px;}
+.f04-figb .f04-arrow small{display:block;font-size:11px;color:#222;line-height:1.3;}
+.f04-figb .f04-note{font-size:11px;color:#444;margin-top:5px;max-width:250px;}
+.f04-figb .f04-gb{margin-top:10px;font-size:12px;}
+.f04-figb .f04-bar{display:flex;width:100%;max-width:440px;height:22px;border:1px solid #9e9e9e;border-radius:3px;overflow:hidden;margin-top:4px;}
+.f04-figb .f04-bar i{display:block;height:100%;font-style:normal;font-size:11px;line-height:22px;text-align:center;color:#222;}
+.f04-figb .f04-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f04-cap">图 B（§6.4）：DF 全融合 t_y=2 —— 两个 tile 沿时间轴 Y 滑窗，重叠的 A 行被重算、重叠的 I 行留在 GB 复用（行号从 0 起，与正文一致）</div>
+<div class="f04-legend"><span><i class="f04-sw" style="background:#e3f2fd"></i>仅 tile 0 需要</span><span><i class="f04-sw" style="background:#ffe082"></i>仅 tile 1 需要</span><span><i class="f04-sw" style="background:#ef9a9a"></i>重叠 A 行：tile 1 重算（多 144 次 MAC）</span><span><i class="f04-sw" style="background:#c8e6c9"></i>重叠 I 行：已在 GB，tile 1 直接复用（24 B）</span></div>
+<div class="f04-scroll"><div class="f04-panels">
+<div class="f04-panel"><div class="f04-ptitle">输入 I：8 行 × 6 列（每行 6 B）</div><div class="f04-grid">
+<div class="f04-row f04-t0"><i class="f04-rl">行 0</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-t0"><i class="f04-rl">行 1</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ov"><i class="f04-rl">行 2</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ov"><i class="f04-rl">行 3</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ov"><i class="f04-rl">行 4</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ov"><i class="f04-rl">行 5</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-t1"><i class="f04-rl">行 6</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-t1"><i class="f04-rl">行 7</i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div><div class="f04-note">tile 0 读行 0–5（36 B）；tile 1 读行 2–7，其中行 2–5 共 24 B 已在 GB，开缓存时不重读</div></div>
+<div class="f04-arrow">→<small>L1 3×3<br/>W1 18 B<br/>每 tile 读一遍</small></div>
+<div class="f04-panel"><div class="f04-ptitle">L1 输出 A：6 行 × 4 列 × 2 通道（每行 8 B）</div><div class="f04-grid">
+<div class="f04-row f04-ga f04-t0"><i class="f04-rl">行 0</i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ga f04-t0"><i class="f04-rl">行 1</i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ga f04-rc"><i class="f04-rl">行 2</i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ga f04-rc"><i class="f04-rl">行 3</i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ga f04-t1"><i class="f04-rl">行 4</i><i></i><i></i><i></i><i></i></div>
+<div class="f04-row f04-ga f04-t1"><i class="f04-rl">行 5</i><i></i><i></i><i></i><i></i></div>
+</div><div class="f04-note">tile 0 产行 0–3，tile 1 产行 2–5；行 2–3 被重算（+144 MAC），但 A 全程留在片上、不写 DRAM</div></div>
+<div class="f04-arrow">→<small>L2 3×3<br/>W2 18 B<br/>每 tile 读一遍</small></div>
+<div class="f04-panel"><div class="f04-ptitle">L2 输出 O：4 行 × 2 列（每行 2 B）</div><div class="f04-grid">
+<div class="f04-row f04-go f04-t0"><i class="f04-rl">行 0</i><i></i><i></i></div>
+<div class="f04-row f04-go f04-t0"><i class="f04-rl">行 1</i><i></i><i></i></div>
+<div class="f04-row f04-go f04-t1"><i class="f04-rl">行 2</i><i></i><i></i></div>
+<div class="f04-row f04-go f04-t1"><i class="f04-rl">行 3</i><i></i><i></i></div>
+</div><div class="f04-note">tile 0 → 行 0–1，tile 1 → 行 2–3；输出写 DRAM 共 8 B</div></div>
+</div></div>
+<div class="f04-gb">单个 tile 的片上峰值（全融合，t_y=2）：I 36 B + W1 18 B + W2 18 B + A 32 B + O 4 B = 108 B（GB 容量 128 B）<div class="f04-bar"><i style="width:28.1%;background:#e3f2fd">I 36</i><i style="width:14.1%;background:#ffe082">18</i><i style="width:14.1%;background:#ffe082">18</i><i style="width:25%;background:#ef9a9a">A 32</i><i style="width:3.1%;background:#c8e6c9"></i><i style="width:15.6%;background:#eceff1">余量</i></div></div>
+<div class="f04-take">看这张图要抓住的一点：DF 的收益来自让 A 不落 DRAM（省掉 LBL 中 A 的 48 B 写 + 48 B 读）；代价是红色重叠行被重算、权重被每个 tile 重读一遍（多 36 B）——tile 越小（t_y=1），红色与重读的占比越大，直至全面劣于 LBL。</div>
+</div>
+
 <p><strong>边界条件与数值稳定性【推演】</strong>：$t_y$ 必须整除 $OY$（否则最后一个 tile 更小）；$k_y^{(i)}&#x3D;1$ 的层（如 1×1 卷积）不引入额外行；时间 stride 不为 1 时 $r_j$ 的推导要按式 (1) 的 dilation 改写，手算中未展开。该模型为确定性解析式，无数值稳定性问题。</p>
 <h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><p>【原文 §IV、Fig. 6】ACCO 在 DeFiNES 之上增加了四个阶段：a) tile 探索，b) 层融合探索，c) ST-CNN 变换，d) 子栈间数据传输优化；每个融合后的 DF 子栈调用 DeFiNES 做栈内 DSE；一个早停模块阻止探索”激活 tile 放不进片上存储”的调度；最后把所有子栈的评估结果汇聚为端到端代价。</p>
 <h3 id="7-2-模块拆解"><a href="#7-2-模块拆解" class="headerlink" title="7.2 模块拆解"></a>7.2 模块拆解</h3><ol>
@@ -911,6 +997,51 @@
 <p><strong>第 4 步：代价评估。</strong> 对通过早停的 6 个组合计算 §6.4 表中的 $(T,E)$。</p>
 <p><strong>第 5 步：选择。</strong> Best-LAT：$t_y&#x3D;2$ + 时间方向缓存，$T&#x3D;218$（LBL 为 260，$t_y&#x3D;1$ 为 398）。Best-ENE 同为该组合，$E&#x3D;16080$。本例中它同时支配其他所有点，Pareto 前沿只有一个点；【推导】在真实加速器上，空间映射利用率、GB 能耗与权重体量会使不同 tile 尺寸各有所长，前沿会呈现多个点（论文 Fig. 8、Fig. 9 即如此）。</p>
 <p><strong>被淘汰的方案及原因</strong>：$t_y&#x3D;4$（片上放不下）；$t_y&#x3D;1$（权重重读与重算占主导）；切一刀（中间结果必走 DRAM，等于 LBL）；无缓存 $t_y&#x3D;2$（多读 24 B 输入，延迟与能耗都略差）。</p>
+<div class="f04-figc" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f04-figc .f04-cap{font-weight:bold;margin-bottom:8px;}
+.f04-figc .f04-steps{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;}
+.f04-figc .f04-step{flex:0 0 215px;background:#fff;border:1px solid #e0e0e0;border-top:3px solid #1565c0;border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.5;}
+.f04-figc .f04-step b{display:block;font-size:12px;color:#1565c0;margin-bottom:3px;}
+.f04-figc .f04-step.f04-stop{border-top-color:#ef9a9a;}
+.f04-figc .f04-step.f04-stop b{color:#c62828;}
+.f04-figc .f04-step.f04-win{border-top-color:#43a047;background:#c8e6c9;}
+.f04-figc .f04-step.f04-win b{color:#2e7d32;}
+.f04-figc .f04-step.f04-eval{border-top-color:#f9a825;}
+.f04-figc .f04-step.f04-eval b{color:#f57f17;}
+.f04-figc .f04-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;border:1px solid #9e9e9e;background:#eceff1;margin-right:3px;}
+.f04-figc .f04-tw{overflow-x:auto;}
+.f04-figc table{border-collapse:collapse;margin-top:10px;font-size:12px;min-width:600px;}
+.f04-figc th,.f04-figc td{border:1px solid #e0e0e0;padding:4px 8px;text-align:center;white-space:nowrap;color:#222;}
+.f04-figc th{background:#eceff1;font-weight:bold;}
+.f04-figc .f04-drop{background:#eceff1;color:#78909c;}
+.f04-figc .f04-lose{background:#ffe082;}
+.f04-figc .f04-best{background:#c8e6c9;font-weight:bold;}
+.f04-figc .f04-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f04-cap">图 C（§7.4）：手推 ACCO 搜索流程——8 个候选 → 反向推导 → 早停 → 代价评估 → 选最优（数字与 §6.4 / §7.4 正文一致）</div>
+<div class="f04-steps">
+<div class="f04-step"><b>第 0 步 · 变换</b>所有层时间 stride 为 1，S₀ = 1，式 (2) 给出所有 (D_k)_new = 1 → 网络不变。</div>
+<div class="f04-step"><b>第 1 步 · 候选枚举</b>切分 {不切, L1 后切一刀} × tile t_y ∈ {1, 2, 4} × 时间缓存 {开, 关}<br/>= 1×3×2 + 1×1×2 = <b>8 个组合</b></div>
+<div class="f04-step"><b>第 2 步 · 反向推导</b>由末层 tile 反推各层所需行数（L2 / L1 / 输入）：<br/><span class="f04-tag">t_y=4</span>4 / 6 / 8 行<br/><span class="f04-tag">t_y=2</span>2 / 4 / 6 行<br/><span class="f04-tag">t_y=1</span>1 / 3 / 5 行</div>
+<div class="f04-step f04-stop"><b>第 3 步 · 早停</b><span class="f04-tag">t_y=4 全融合</span>峰值 140 B &gt; 128 B → 丢弃 2 个缓存设置<br/><span class="f04-tag">t_y=2</span>108 B ✓ 通过<br/><span class="f04-tag">t_y=1</span>92 B ✓ 通过</div>
+<div class="f04-step f04-eval"><b>第 4 步 · 代价评估</b>对通过早停的 6 个组合计算 §6.4 表中的 (T, E)（串行模型 T = F/P + B_DRAM/BW）。</div>
+<div class="f04-step f04-win"><b>第 5 步 · 选择</b>Best-LAT：t_y=2 + 时间方向缓存，T = 218（LBL 260，t_y=1 为 398）；Best-ENE 同一组合，E = 16080。本例它支配所有其他点，Pareto 前沿只有 1 个点。</div>
+</div>
+<div class="f04-tw"><table>
+<tr><th>#</th><th>切分</th><th>t_y</th><th>时间缓存</th><th>片上峰值</th><th>T（cycle）</th><th>E</th><th>结局与原因</th></tr>
+<tr class="f04-drop"><td>1</td><td>不切</td><td>4</td><td>关</td><td>140 B ✗</td><td>—</td><td>—</td><td>早停：片上放不下</td></tr>
+<tr class="f04-drop"><td>2</td><td>不切</td><td>4</td><td>开</td><td>140 B ✗</td><td>—</td><td>—</td><td>早停：片上放不下</td></tr>
+<tr class="f04-lose"><td>3</td><td>不切</td><td>2</td><td>关</td><td>108 B</td><td>242</td><td>18720</td><td>落选：多读 24 B 输入</td></tr>
+<tr class="f04-best"><td>4</td><td>不切</td><td>2</td><td>开</td><td>108 B</td><td>218</td><td>16080</td><td>★ Best-LAT / Best-ENE</td></tr>
+<tr class="f04-lose"><td>5</td><td>不切</td><td>1</td><td>关</td><td>92 B</td><td>398</td><td>32848</td><td>落选：权重重读与重算占主导</td></tr>
+<tr class="f04-lose"><td>6</td><td>不切</td><td>1</td><td>开</td><td>92 B</td><td>326</td><td>24928</td><td>落选：同上，仍全面劣于 LBL</td></tr>
+<tr class="f04-lose"><td>7</td><td>L1 后切一刀</td><td>—</td><td>关</td><td>—</td><td>260（= LBL）</td><td>21256</td><td>落选：中间结果必走 DRAM</td></tr>
+<tr class="f04-lose"><td>8</td><td>L1 后切一刀</td><td>—</td><td>开</td><td>—</td><td>260（= LBL）</td><td>21256</td><td>落选：同上</td></tr>
+</table></div>
+<div class="f04-take">看这张图要抓住的一点：8 个候选里 2 个被早停、6 个进入代价评估；最优解不在"tile 最大"也不在"tile 最小"，而在片上放得下且重算 / 重读最少的中间点——t_y=2 + 时间方向缓存。</div>
+</div>
+
 <h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p><strong>说明</strong>：以下目录与函数名来自 GitHub 仓库 <code>KULeuven-MICAS/ACCO</code> 的 main 分支文件树与本文实际阅读的片段（主脚本 <code>DfStackCutAndXform_mp_misc.py</code>、<code>classes/stages/DepthFirstStage.py</code> 的部分函数）；未逐行阅读全部源码，其余为【推演】的阅读建议。</p>
 <table>
 <thead>
@@ -969,6 +1100,38 @@
 <li>三者相互牵制，所以必须搜索。Fig. 7 显示 tile 从小到大时延迟与能耗先改善约 8× &#x2F; 6× 后饱和，$(64,64)$ 反而恶化 40%（LB 溢出）【原文 §V-B1】；切分子栈让 Peak I+O+Cache 平均下降 20.5%【原文 §V-B2】。</li>
 </ol>
 <p><strong>三类收益的量级对比【推导，据 §10 表】</strong>：在同一个时间展平工作负载上，ACCO 的空间 DSE 相对基本 DF 延迟再降 14.3%、能耗再降 24.2%（Fig. 9），相对 DeFiNES 的 Pareto 前沿推进 16%–22%（Fig. 10）——这是”少搬”这一层的边际收益。而因果变换让同一网络相对无因果感知的空间 DF 方案快 15–23×（Fig. 11）——这是”少算”这一层的收益。两者相差一个数量级，说明在端侧时空工作负载上，<strong>消除帧间冗余计算是主项，层融合与 tiling 是在剩余计算上做二次优化</strong>；ACCO 的价值在于证明二次优化与主项并不冲突，并且能自动找到两者的组合点。这也解释了为什么论文要单独报告两组数字（8.4× 与约 20%）而不是只报一个总和。</p>
+<svg class="f04-figd" viewBox="0 0 680 274" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:680px;height:auto;background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;margin:16px 0;">
+<text x="14" y="20" font-size="13" font-weight="bold" fill="#222">图 D（§6.4 / §9）：2 层 ST-CNN 手算——LBL vs DF 的计算量 / 片上峰值 / DRAM 字节 / 能耗（数字取自 §6.4 表）</text>
+<rect x="14" y="30" width="12" height="12" fill="#eceff1" stroke="#9e9e9e"/><text x="30" y="40" font-size="11" fill="#222">LBL 逐层（A 往返 DRAM）</text>
+<rect x="190" y="30" width="12" height="12" fill="#c8e6c9" stroke="#9e9e9e"/><text x="206" y="40" font-size="11" fill="#222">DF t_y=2 + 缓存输入（最优）</text>
+<rect x="390" y="30" width="12" height="12" fill="#ffe082" stroke="#9e9e9e"/><text x="406" y="40" font-size="11" fill="#222">DF t_y=1（tile 太小）</text>
+<text x="90" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">MAC 总数（次）</text>
+<text x="258" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">片上峰值（B）</text>
+<text x="426" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">DRAM 读写字节（B）</text>
+<text x="594" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">能耗 E（归一化）</text>
+<rect x="26" y="130.7" width="40" height="74.3" fill="#eceff1" stroke="#9e9e9e"/><text x="46" y="125" font-size="11" fill="#222" text-anchor="middle">576</text>
+<rect x="70" y="112.1" width="40" height="92.9" fill="#c8e6c9" stroke="#9e9e9e"/><text x="90" y="107" font-size="11" fill="#222" text-anchor="middle">720</text>
+<rect x="114" y="75" width="40" height="130" fill="#ffe082" stroke="#9e9e9e"/><text x="134" y="70" font-size="11" fill="#222" text-anchor="middle">1008</text>
+<line x1="186" y1="75" x2="344" y2="75" stroke="#ef9a9a" stroke-dasharray="4,3"/><text x="344" y="71" font-size="10" fill="#c62828" text-anchor="end">GB 容量 128 B</text>
+<rect x="194" y="89.2" width="40" height="115.8" fill="#eceff1" stroke="#9e9e9e"/><text x="214" y="84" font-size="11" fill="#222" text-anchor="middle">114</text>
+<rect x="238" y="95.3" width="40" height="109.7" fill="#c8e6c9" stroke="#9e9e9e"/><text x="258" y="90" font-size="11" fill="#222" text-anchor="middle">108</text>
+<rect x="282" y="111.6" width="40" height="93.4" fill="#ffe082" stroke="#9e9e9e"/><text x="302" y="106" font-size="11" fill="#222" text-anchor="middle">92</text>
+<rect x="362" y="115.1" width="40" height="89.9" fill="#eceff1" stroke="#9e9e9e"/><text x="382" y="110" font-size="11" fill="#222" text-anchor="middle">188</text>
+<rect x="406" y="143.8" width="40" height="61.2" fill="#c8e6c9" stroke="#9e9e9e"/><text x="426" y="139" font-size="11" fill="#222" text-anchor="middle">128</text>
+<rect x="450" y="75" width="40" height="130" fill="#ffe082" stroke="#9e9e9e"/><text x="470" y="70" font-size="11" fill="#222" text-anchor="middle">272</text>
+<rect x="530" y="120.9" width="40" height="84.1" fill="#eceff1" stroke="#9e9e9e"/><text x="550" y="116" font-size="11" fill="#222" text-anchor="middle">21256</text>
+<rect x="574" y="141.4" width="40" height="63.6" fill="#c8e6c9" stroke="#9e9e9e"/><text x="594" y="136" font-size="11" fill="#222" text-anchor="middle">16080</text>
+<rect x="618" y="75" width="40" height="130" fill="#ffe082" stroke="#9e9e9e"/><text x="638" y="70" font-size="11" fill="#222" text-anchor="middle">32848</text>
+<line x1="14" y1="205" x2="666" y2="205" stroke="#9e9e9e"/>
+<text x="46" y="221" font-size="11" fill="#222" text-anchor="middle">LBL</text><text x="90" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=2</text><text x="134" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=1</text>
+<text x="214" y="221" font-size="11" fill="#222" text-anchor="middle">LBL</text><text x="258" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=2</text><text x="302" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=1</text>
+<text x="382" y="221" font-size="11" fill="#222" text-anchor="middle">LBL</text><text x="426" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=2</text><text x="470" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=1</text>
+<text x="550" y="221" font-size="11" fill="#222" text-anchor="middle">LBL</text><text x="594" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=2</text><text x="638" y="221" font-size="11" fill="#222" text-anchor="middle">DF t_y=1</text>
+<text x="14" y="240" font-size="11" fill="#333">看这张图要抓住的一点：DF t_y=2 多算 144 次 MAC（重算重叠行），</text>
+<text x="14" y="255" font-size="11" fill="#333">换来 DRAM 字节 188→128 B、能耗 21256→16080、延迟 260→218 cycle；</text>
+<text x="14" y="270" font-size="11" fill="#333">t_y=1 重算与权重重读失控（DRAM 272 B），全面劣于 LBL；t_y=4 需片上 140 B，超过 128 B 被早停。</text>
+</svg>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>

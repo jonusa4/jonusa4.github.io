@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs（Zhengxiang Huang, Shengheng Chen, Chaoyue Niu 等，上海交通大学 &amp; 阿里巴巴集团，EuroSys ‘27）· arXiv:2609.34727 · 代码：论文未给出官方代">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T08:00:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:44:12.837Z">
+<meta property="article:modified_time" content="2026-12-23T09:37:45.448Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="KV-Cache">
@@ -335,7 +335,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          39k 字
+          48k 字
         
       </span>
     
@@ -346,7 +346,7 @@
         
         
         
-          324 分钟
+          403 分钟
         
       </span>
     
@@ -601,6 +601,42 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：五项创新分别对应五种动态性和一条带宽约束：图内机制吸收 ①②③④，DP 吸收 ⑤，分层存储与流水吸收"KV 大、带宽小"。它们互为条件——没有尺寸优化和合并，图利用率低；没有流水，重旋转和闪存加载会重新出现在关键路径上。</div>
 
+<p>图 A（§5）：KV 从闪存到 NPU 的四级存储与并行的三条硬件线——橙色的存储层次、蓝色的 CPU 侧准备、绿色的 NPU 静态图执行；边上标出搬运的是什么、多大。</p>
+<pre><code class=" mermaid">graph TD
+  subgraph ST[&quot;闪存 KV 库：SQLite 只存元数据，KV 张量是独立文件&quot;]
+    TR[&quot;前缀树 / 64 bit 哈希 / 语义索引 + LCS：回答有没有可复用的 chunk&quot;]
+    KV[&quot;KV chunk 文件（Qwen3-1.7B INT8 约 56 KB/token）&quot;]
+    TR --&gt; KV
+  end
+  subgraph CPUS[&quot;CPU 侧：与 NPU 执行并行准备后续 chunk 的 KV&quot;]
+    POOL[&quot;CPU 内存池（约 10² MB）：哈希表索引的 KV chunk，代价感知预取/驱逐&quot;]
+    RR[&quot;重旋转：RoPE + Hadamard 反变换 / 再量化（访存密集，放在 CPU）&quot;]
+    SB[&quot;CPU–NPU 共享缓冲（约 10¹ MB）&quot;]
+    POOL --&gt; RR
+    RR --&gt;|&quot;重旋转后的 KV 写入&quot;| SB
+  end
+  KV --&gt;|&quot;IO 线程异步加载，有效约 280 MB/s：1024 token ≈ 56 MB ≈ 200 ms&quot;| POOL
+  subgraph NPUS[&quot;移动 NPU：只运行预编译的静态图，按 shard 逐个执行&quot;]
+    DP[&quot;Host 侧 DP（算法 1）：为每个结尾 chunk 选 SR 图或 P 图，决定塞多少新 token&quot;]
+    SR[&quot;SR 图：一次吃 L_S = 512 个 token 槽，重算 K = ⌊r·L_S⌋ 个&quot;]
+    P[&quot;P 图（prefill）：一次吃 L_P = 128 个 token 槽&quot;]
+    DP --&gt; SR
+    DP --&gt; P
+    SR --&gt; DIRTY[&quot;新 KV 标脏，后台线程在 IO 总线空闲时批量落盘&quot;]
+    P --&gt; DIRTY
+  end
+  SB --&gt;|&quot;DMA 搬到 TCM（2–8 MB），chunk × shard 二维流水&quot;| SR
+  SB --&gt; P
+  DIRTY --&gt;|&quot;异步写回，藏到 decode 阶段&quot;| KV
+  classDef store fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef cpu fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef npu fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  class TR,KV,POOL,SB store;
+  class RR cpu;
+  class DP,SR,P,DIRTY npu;
+</code></pre>
+
+<p><em>看图要点：NPU 只认两张固定形状的图，一切”动态”都被推到两侧——左侧用前缀树&#x2F;哈希&#x2F;语义索引决定复用谁，右侧用 DP 决定每张图吃哪些 token；中间的三级存储与流水负责把 56 MB 量级的搬运从关键路径上抹掉（§9.3）。</em></p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
 <tr>
@@ -966,6 +1002,76 @@
 </tr>
 </tbody></table>
 <p>$L&#x3D;13$。$T[0..3]&#x3D;0$。</p>
+<div class="f15-figb">
+<style>
+.f15-figb{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f15-figb-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f15-figb-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f15-figb-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 8px;padding:0;border:1px solid #777;border-radius:2px}
+.f15-figb-sub{font-weight:bold;font-size:12px;margin:8px 0 4px;color:#222}
+.f15-figb-scroll{overflow-x:auto}
+.f15-figb-row{display:flex;align-items:center;gap:6px;margin:3px 0;min-width:520px}
+.f15-figb-lab{width:70px;text-align:right;font-size:11px;color:#222}
+.f15-figb-bar{height:16px;border:1px solid #90a4ae;background:#eceff1;border-radius:2px;min-width:14px}
+.f15-figb-bar.hl{background:#c8e6c9;border-color:#2e7d32}
+.f15-figb-bar.toy{background:#ffe082;border-color:#f9a825}
+.f15-figb-val{font-size:11px;color:#222;white-space:nowrap}
+.f15-figb-grid{display:grid;grid-template-columns:70px repeat(13,34px);gap:3px;min-width:560px;margin:4px 0}
+.f15-figc-hd,.f15-figb-hd{height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:bold;color:#222;background:#fff}
+.f15-figb-lbl{display:flex;align-items:center;justify-content:flex-end;padding-right:6px;font-size:11px;color:#222}
+.f15-figb-c{height:34px;display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid #90a4ae;background:#eceff1;color:#222}
+.f15-figb-pre{background:#c8e6c9;border-color:#2e7d32}
+.f15-figb-non{background:#e3f2fd;border-color:#1565c0}
+.f15-figb-new{background:#ffe082;border-color:#f9a825}
+.f15-figb-pad{background:#eceff1;border-color:#90a4ae;color:#777}
+.f15-figb-rc{border:2px solid #c62828}
+.f15-figb-call{display:flex;gap:3px;align-items:stretch}
+.f15-figb-box{border:2px solid #1565c0;border-radius:4px;padding:3px;background:#fff}
+.f15-figb-box.p{border-color:#2e7d32}
+.f15-figb-box.n{border-color:#90a4ae;background:#fafafa}
+.f15-figb-box .t{font-size:10px;text-align:center;color:#222;margin-bottom:2px}
+.f15-figb-in{display:flex;gap:2px}
+.f15-figb-in span{display:flex;align-items:center;justify-content:center;width:30px;height:26px;font-size:10px;border:1px solid #90a4ae;border-radius:2px;background:#eceff1;color:#222}
+.f15-figb-note{font-size:12px;color:#222;margin-top:8px}
+</style>
+<div class="f15-figb-title">图 B（§6.3 / §7.4）：两类静态图的候选尺寸，以及一次 13 token 请求的分段——KV 复用发生在哪些 token 上</div>
+<div class="f15-figb-lg">图例：<span class="f15-figb-sw f15-figb-pre" style="margin-left:0"></span>前缀复用段（KV 直接加载）<span class="f15-figb-sw f15-figb-non"></span>非前缀段（可复用，偏差大者重算）<span class="f15-figb-sw f15-figb-new"></span>新 token 段（必须计算）<span class="f15-figb-sw f15-figb-pad"></span>补齐槽位（pad）<span class="f15-figb-sw" style="background:#fff;border:2px solid #c62828"></span>被 top-K 选中重算的槽</div>
+<div class="f15-figb-sub">① 静态图的候选尺寸（§6.3 手算，线性模型 Latency(L) = 20 + 0.4·L ms【推演】；条长 ∝ L）</div>
+<div class="f15-figb-scroll">
+<div class="f15-figb-row"><div class="f15-figb-lab"><b>P 图</b></div><div class="f15-figb-val" style="width:150px"><b>候选 L_P ∈ {32, 64, 128, 256, 512}</b></div><div class="f15-figb-val" style="width:110px">单次调用延迟</div><div class="f15-figb-val">每 token 延迟 · 期望延迟（按假想分布）</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 32</div><div class="f15-figb-bar" style="width:14px"></div><div class="f15-figb-val" style="width:100px">32.8 ms</div><div class="f15-figb-val">1.025 ms/token · 期望 208.28 ms</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 64</div><div class="f15-figb-bar" style="width:22px"></div><div class="f15-figb-val" style="width:100px">45.6 ms</div><div class="f15-figb-val">0.713 ms/token · 期望 157.32 ms</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 128</div><div class="f15-figb-bar hl" style="width:45px"></div><div class="f15-figb-val" style="width:100px"><b>71.2 ms</b></div><div class="f15-figb-val"><b>0.556 ms/token · 期望 145.96 ms（手算最优，与论文实测 L_P = 128 一致）</b></div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 256</div><div class="f15-figb-bar" style="width:90px"></div><div class="f15-figb-val" style="width:100px">122.4 ms</div><div class="f15-figb-val">0.478 ms/token · 期望 165.24 ms</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 512</div><div class="f15-figb-bar" style="width:179px"></div><div class="f15-figb-val" style="width:100px">224.8 ms</div><div class="f15-figb-val">0.439 ms/token · 期望 224.80 ms</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab"><b>SR 图</b></div><div class="f15-figb-val" style="width:150px"><b>候选 L_S ∈ {128, 256, 512}</b></div><div class="f15-figb-val" style="width:110px">单次调用延迟</div><div class="f15-figb-val">期望延迟（假想分布 n ∈ {256, 512, 768}）</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 128</div><div class="f15-figb-bar" style="width:45px"></div><div class="f15-figb-val" style="width:100px">39.2 ms</div><div class="f15-figb-val">期望 156.80 ms</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 256</div><div class="f15-figb-bar toy" style="width:90px"></div><div class="f15-figb-val" style="width:100px">58.4 ms</div><div class="f15-figb-val">期望 116.80 ms（假想分布下的手算最优）</div></div>
+<div class="f15-figb-row"><div class="f15-figb-lab">L = 512</div><div class="f15-figb-bar hl" style="width:179px"></div><div class="f15-figb-val" style="width:100px"><b>96.8 ms</b></div><div class="f15-figb-val"><b>期望 125.84 ms · 论文实测最优 L_S = 512（真实硬件每 token 延迟在 512 附近才饱和）</b></div></div>
+</div>
+<div class="f15-figb-sub">② 请求分段（§7.4 手推参数：L_s = 8，L_p = 2，r = 0.5，t_s = 5 ms，t_p = 3 ms；L = 13，T[0..3] = 0）</div>
+<div class="f15-figb-scroll">
+<div class="f15-figb-grid">
+<div class="f15-figb-hd"></div><div class="f15-figb-hd">0</div><div class="f15-figb-hd">1</div><div class="f15-figb-hd">2</div><div class="f15-figb-hd">3</div><div class="f15-figb-hd">4</div><div class="f15-figb-hd">5</div><div class="f15-figb-hd">6</div><div class="f15-figb-hd">7</div><div class="f15-figb-hd">8</div><div class="f15-figb-hd">9</div><div class="f15-figb-hd">10</div><div class="f15-figb-hd">11</div><div class="f15-figb-hd">12</div>
+<div class="f15-figb-lbl">所在段</div><div class="f15-figb-c f15-figb-pre">P₀</div><div class="f15-figb-c f15-figb-pre">P₀</div><div class="f15-figb-c f15-figb-pre">P₀</div><div class="f15-figb-c f15-figb-pre">P₀</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-non">P₁</div><div class="f15-figb-c f15-figb-new">P₂</div><div class="f15-figb-c f15-figb-new">P₂</div><div class="f15-figb-c f15-figb-new">P₂</div>
+<div class="f15-figb-lbl">KV 来源</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">复用</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">复用</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">复用</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">复用</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">复用或<br>重算</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">计算</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">计算</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">计算</div>
+<div class="f15-figb-lbl">DP 调度 8 ms</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR [4,10]</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">SR 搭车</div><div class="f15-figb-c f15-figb-new" style="font-size:10px;border-color:#2e7d32">P [11,12]</div><div class="f15-figb-c f15-figb-new" style="font-size:10px;border-color:#2e7d32">P</div>
+<div class="f15-figb-lbl">朴素 11 ms</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-pre" style="font-size:10px">不调图</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR [4,9]</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-non" style="font-size:10px">SR</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">P [10,11]</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">P</div><div class="f15-figb-c f15-figb-new" style="font-size:10px">P [12]</div>
+</div>
+</div>
+<div class="f15-figb-sub">③ 两次图调用的槽位填充（DP 方案；槽位里的数字是 token 下标，pad 为补齐）</div>
+<div class="f15-figb-scroll">
+<div class="f15-figb-call" style="min-width:520px">
+<div class="f15-figb-box"><div class="t"><b>SR 图调用</b> · chunk [4,10] · L_s = 8 槽 · 5 ms</div><div class="f15-figb-in"><span class="f15-figb-non f15-figb-rc">4</span><span class="f15-figb-non f15-figb-rc">5</span><span class="f15-figb-non f15-figb-rc">6</span><span class="f15-figb-non f15-figb-rc">7</span><span class="f15-figb-non f15-figb-rc">8</span><span class="f15-figb-non f15-figb-rc">9</span><span class="f15-figb-new f15-figb-rc">10</span><span class="f15-figb-pad">pad</span></div><div class="t">K = ⌊0.5·8⌋ = 4 个重算槽：新 token 10 强制选中，另 3 槽给偏差最大的非前缀 token；其余 3 个非前缀 token 直接复用 KV（实际系统 L_S = 512、r = 0.25 → K = 128）</div></div>
+<div style="color:#555;font-size:12px;padding:0 4px">→</div>
+<div class="f15-figb-box p"><div class="t"><b>P 图调用</b> · chunk [11,12] · L_p = 2 槽 · 3 ms</div><div class="f15-figb-in"><span class="f15-figb-new">11 新</span><span class="f15-figb-new">12 新·末 token</span></div><div class="t">含末 token 12，产生 logits，decode 得以启动</div></div>
+<div style="color:#555;font-size:12px;padding:0 4px">→</div>
+<div class="f15-figb-box n"><div class="t"><b>朴素方案</b>（按类型调用）</div><div class="f15-figb-in"><span class="f15-figb-non">4</span><span class="f15-figb-non">5</span><span class="f15-figb-non">6</span><span class="f15-figb-non">7</span><span class="f15-figb-non">8</span><span class="f15-figb-non">9</span><span class="f15-figb-pad">pad</span><span class="f15-figb-pad">pad</span></div><div class="f15-figb-in" style="margin-top:2px"><span class="f15-figb-new">10</span><span class="f15-figb-new">11</span><span style="visibility:hidden">x</span><span class="f15-figb-new">12</span><span class="f15-figb-pad">pad</span></div><div class="t">SR [4,9] 5 ms + P [10,11] 3 ms + P [12] 3 ms = 11 ms，三次调用</div></div>
+</div>
+</div>
+<div class="f15-figb-note">看这张图要抓住的一点：前缀段的 KV 根本不经过 NPU，非前缀段只有 K/L_s 的槽位真正重算，新 token 既算 KV 又顺便把未填满的 SR 槽位用掉——三类 token 的"动态"被吸收进两张固定形状的图里，图本身的形状只按负载分布离线定一次。</div>
+</div>
+
 <p><strong>第一步：两种最长后缀。</strong></p>
 <table>
 <thead>
@@ -1167,6 +1273,58 @@
 </tbody></table>
 <p>总延迟 $5+3&#x3D;8$ ms。</p>
 <p><strong>与朴素方案对比</strong>：按类型调用是 SR $[4,9]$（6 个有效 token，浪费 2 槽）5 ms + P $[10,11]$ 3 ms + P $[12]$ 3 ms &#x3D; <strong>11 ms</strong>，三次调用。DP 方案少一次 prefill 调用，省 3 ms（27%），与论文 Figure 8 “prefill 调用 4→2、延迟降约 25%”的量级一致 <strong>【原文 §4.2】</strong>。</p>
+<div class="f15-figc">
+<style>
+.f15-figc{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f15-figc-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f15-figc-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f15-figc-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 8px;padding:0;border:1px solid #777;border-radius:2px}
+.f15-figc-scroll{overflow-x:auto}
+.f15-figc-grid{display:grid;grid-template-columns:130px repeat(13,44px);gap:3px;min-width:730px}
+.f15-figc-hd{height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;background:#fff;color:#222}
+.f15-figc-lb{height:30px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:11px;color:#222}
+.f15-figc-c{height:30px;display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid #90a4ae;background:#eceff1;color:#222}
+.f15-figc-pre{background:#c8e6c9;border-color:#2e7d32}
+.f15-figc-non{background:#e3f2fd;border-color:#1565c0}
+.f15-figc-new{background:#ffe082;border-color:#f9a825}
+.f15-figc-win{background:#c8e6c9;border-color:#2e7d32;font-weight:bold}
+.f15-figc-lose{background:#ffcdd2;border-color:#c62828;color:#777;text-decoration:line-through}
+.f15-figc-tie{background:#ffe082;border-color:#f9a825}
+.f15-figc-path{background:#a5d6a7;border:3px solid #2e7d32;font-weight:bold}
+.f15-figc-res{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;margin-top:8px}
+.f15-figc-box{border:2px solid #1565c0;border-radius:6px;padding:6px 8px;background:#fff;color:#222;font-size:12px;min-width:150px}
+.f15-figc-box b{font-size:12px}
+.f15-figc-box small{display:block;font-size:11px;color:#333}
+.f15-figc-box.dp{border-color:#2e7d32;background:#f1f8e9}
+.f15-figc-box.na{border-color:#90a4ae;background:#fafafa}
+.f15-figc-ar{display:flex;align-items:center;color:#555;font-size:14px}
+.f15-figc-note{font-size:12px;color:#222;margin-top:8px}
+</style>
+<div class="f15-figc-title">图 C（§7.4）：DP 状态表逐位置填充——两种候选、被淘汰者、T[i] 与决策，以及最后的回溯路径</div>
+<div class="f15-figc-lg">图例：<span class="f15-figc-sw f15-figc-win" style="margin-left:0"></span>胜出的候选（写入 T[i]）<span class="f15-figc-sw f15-figc-lose"></span>被淘汰的候选<span class="f15-figc-sw f15-figc-tie"></span>平局（算法 1 用严格小于，平局选 prefill）<span class="f15-figc-sw f15-figc-path"></span>回溯经过的位置<i>　单位：ms；"—"表示位于前缀复用区，T[i] = 0，不参与决策</i></div>
+<div class="f15-figc-scroll">
+<div class="f15-figc-grid">
+<div class="f15-figc-hd">位置 i →</div><div class="f15-figc-hd">0</div><div class="f15-figc-hd">1</div><div class="f15-figc-hd">2</div><div class="f15-figc-hd">3</div><div class="f15-figc-hd">4</div><div class="f15-figc-hd">5</div><div class="f15-figc-hd">6</div><div class="f15-figc-hd">7</div><div class="f15-figc-hd">8</div><div class="f15-figc-hd">9</div><div class="f15-figc-hd">10</div><div class="f15-figc-hd">11</div><div class="f15-figc-hd">12</div>
+<div class="f15-figc-lb">所在段</div><div class="f15-figc-c f15-figc-pre">P₀ 前缀</div><div class="f15-figc-c f15-figc-pre">P₀</div><div class="f15-figc-c f15-figc-pre">P₀</div><div class="f15-figc-c f15-figc-pre">P₀</div><div class="f15-figc-c f15-figc-non">P₁ 非前缀</div><div class="f15-figc-c f15-figc-non">P₁</div><div class="f15-figc-c f15-figc-non">P₁</div><div class="f15-figc-c f15-figc-non">P₁</div><div class="f15-figc-c f15-figc-non">P₁</div><div class="f15-figc-c f15-figc-non">P₁</div><div class="f15-figc-c f15-figc-new">P₂ 新</div><div class="f15-figc-c f15-figc-new">P₂</div><div class="f15-figc-c f15-figc-new">P₂</div>
+<div class="f15-figc-lb">l_s(i) 最长 SR 后缀</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">1</div><div class="f15-figc-c">2</div><div class="f15-figc-c">3</div><div class="f15-figc-c">4</div><div class="f15-figc-c">5</div><div class="f15-figc-c">6</div><div class="f15-figc-c">7</div><div class="f15-figc-c">6</div><div class="f15-figc-c">5</div>
+<div class="f15-figc-lb">l_p(i) 最长 P 后缀</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">1</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div><div class="f15-figc-c">2</div>
+<div class="f15-figc-lb">候选 SR：T[i−l_s]+5</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c f15-figc-lose">T[3]+5=5</div><div class="f15-figc-c f15-figc-lose">T[3]+5=5</div><div class="f15-figc-c f15-figc-win">T[3]+5=5</div><div class="f15-figc-c f15-figc-win">T[3]+5=5</div><div class="f15-figc-c f15-figc-win">T[3]+5=5</div><div class="f15-figc-c f15-figc-win">T[3]+5=5</div><div class="f15-figc-c f15-figc-win">T[3]+5=5</div><div class="f15-figc-c f15-figc-tie">T[5]+5=8</div><div class="f15-figc-c f15-figc-lose">T[7]+5=10</div>
+<div class="f15-figc-lb">候选 P：T[i−l_p]+3</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c f15-figc-win">T[3]+3=3</div><div class="f15-figc-c f15-figc-win">T[3]+3=3</div><div class="f15-figc-c f15-figc-lose">T[4]+3=6</div><div class="f15-figc-c f15-figc-lose">T[5]+3=6</div><div class="f15-figc-c f15-figc-lose">T[6]+3=8</div><div class="f15-figc-c f15-figc-lose">T[7]+3=8</div><div class="f15-figc-c f15-figc-lose">T[8]+3=8</div><div class="f15-figc-c f15-figc-tie">T[9]+3=8</div><div class="f15-figc-c f15-figc-win">T[10]+3=8</div>
+<div class="f15-figc-lb">被淘汰 / 说明</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c" style="font-size:10px">淘汰 SR<br>1–2 个 token 用小图更划算</div><div class="f15-figc-c" style="font-size:10px">淘汰 SR</div><div class="f15-figc-c" style="font-size:10px">淘汰 P<br>3 个起 SR 占优</div><div class="f15-figc-c" style="font-size:10px">淘汰 P</div><div class="f15-figc-c" style="font-size:10px">淘汰 P</div><div class="f15-figc-c" style="font-size:10px">淘汰 P</div><div class="f15-figc-c" style="font-size:10px">淘汰 P<br>新 token 10 免费搭车</div><div class="f15-figc-c f15-figc-tie" style="font-size:10px">平局 → 选 P</div><div class="f15-figc-c" style="font-size:10px">淘汰 SR</div>
+<div class="f15-figc-lb">T[i]（ms）</div><div class="f15-figc-c f15-figc-pre">0</div><div class="f15-figc-c f15-figc-pre">0</div><div class="f15-figc-c f15-figc-pre">0</div><div class="f15-figc-c f15-figc-pre">0</div><div class="f15-figc-c">3</div><div class="f15-figc-c">3</div><div class="f15-figc-c">5</div><div class="f15-figc-c">5</div><div class="f15-figc-c">5</div><div class="f15-figc-c">5</div><div class="f15-figc-c">5</div><div class="f15-figc-c">8</div><div class="f15-figc-c f15-figc-win">8</div>
+<div class="f15-figc-lb">dec[i] =（起点, 图）</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c">—</div><div class="f15-figc-c f15-figc-path">终点跳到 3</div><div class="f15-figc-c">(3, P)</div><div class="f15-figc-c">(3, P)</div><div class="f15-figc-c">(3, SR)</div><div class="f15-figc-c">(3, SR)</div><div class="f15-figc-c">(3, SR)</div><div class="f15-figc-c">(3, SR)</div><div class="f15-figc-c f15-figc-path">12 跳到 10<br>(3, SR)</div><div class="f15-figc-c">(9, P)</div><div class="f15-figc-c f15-figc-path">从 12 回溯<br>(10, P)</div>
+</div>
+</div>
+<div class="f15-figc-res">
+<div class="f15-figc-box dp"><b>回溯结果（DP 方案）</b><small>12 → dec[12] = (10, P)：chunk [11,12] 用 P 图，3 ms</small><small>10 → dec[10] = (3, SR)：chunk [4,10] 用 SR 图，5 ms（6 非前缀 + 1 新 + 1 pad）</small><small>3 ∈ 前缀区：chunk [0,3] 的 KV 直接加载，0 ms</small><small><b>总延迟 T[12] = 5 + 3 = 8 ms，两次图调用</b></small></div>
+<div class="f15-figc-ar">对比</div>
+<div class="f15-figc-box na"><b>朴素方案（按 token 类型调用）</b><small>SR [4,9]：6 个有效 token + 2 个浪费槽，5 ms</small><small>P [10,11]：3 ms</small><small>P [12]：3 ms</small><small><b>总延迟 5 + 3 + 3 = 11 ms，三次调用</b></small></div>
+<div class="f15-figc-ar">→</div>
+<div class="f15-figc-box" style="border-color:#2e7d32"><b>少一次 prefill 调用，省 3 ms（27%）</b><small>与论文 Figure 8 "prefill 调用 4 → 2、延迟降约 25%"同量级【原文 §4.2】</small><small>收益来源：静态图调用代价与填充率无关 + 新 token 在任何图里都被完整计算</small></div>
+</div>
+<div class="f15-figc-note">看这张图要抓住的一点：i = 4、5 处 DP 把少量非前缀 token 交给更便宜的 prefill 图；i = 10 处 SR 图一次吞下 6 个非前缀 + 1 个新 token（容量 6 + ⌈1/0.5⌉ = 8 刚好填满）；i = 11 的平局不影响终点——最优路径根本不经过 T[11]。</div>
+</div>
+
 <p><strong>若 $r$ 更小会怎样（【推演】）</strong>：$r&#x3D;0.25$ 时 SR 图一次最多吸收 $\lfloor8\times0.25\rfloor&#x3D;2$ 个新 token，且每个消耗 4 个容量单位；本例 $i&#x3D;10$ 仍可吸收 1 个新 token（消耗 4，再加 4 个非前缀），结果不变；但 $i&#x3D;12$ 的 SR 候选只能吸收 2 个新 token，搭车空间收窄。这说明 $r$ 同时约束精度（重算比例）和合并自由度。</p>
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：DP 的价值来自两个事实——静态图调用代价与填充无关，以及新 token 在任何图里都被完整计算。前者让"少量尾部 token 走小图"和"新 token 填满大图"都成为合法且可能更优的选择，后者让填满不改变语义。</div>
 
@@ -1306,6 +1464,60 @@
 <li><strong>能耗</strong>：功率基本不变（6.34 W vs 6.68 W），延迟降低直接转化为能耗降低——HotpotQA 24.76→11.89 J（−52.0%），LoCoMo 32.61→10.75 J（−67.0%），SkillsBench 18.02→4.13 J（−77.1%）<strong>【原文 Table 3】</strong>。</li>
 </ol>
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：复用的净收益 = 省下的计算 − 暴露在关键路径上的搬运。本文所有存储侧设计（内存池、预取、驱逐、二维流水、异步落盘）都在做同一件事：把第二项压到接近零，使实际延迟逼近 $\max(T_{\text{compute}},T_{\text{memory}})$ 而不是二者之和。</div>
+
+<div class="f15-figd">
+<style>
+.f15-figd{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45;overflow-x:auto}
+.f15-figd-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f15-figd-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f15-figd-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 10px;padding:0;border:1px solid #777;border-radius:2px}
+.f15-figd-note{font-size:12px;color:#222;margin-top:6px}
+</style>
+<div class="f15-figd-title">图 D（§9）：TTFT 的降幅（左，相对无复用 / 原始 ExecuTorch）与加速比（右，相对两种基线）——取 §10.1 Figure 13/14 的数字</div>
+<div class="f15-figd-lg">图例：<span class="f15-figd-sw" style="margin-left:0;background:#90caf9;border-color:#1565c0"></span>相对无复用的 TTFT 降幅区间（模型 × 设备的最小–最大）<span class="f15-figd-sw" style="background:#ffe082;border-color:#f9a825"></span>摘要概括区间 40%–60%（Figure 14 设置）<span class="f15-figd-sw" style="background:#a5d6a7;border-color:#2e7d32"></span>加速比区间（×）</div>
+<svg viewBox="0 0 680 320" style="width:100%;max-width:680px" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="680" height="320" fill="#ffffff" stroke="#e0e0e0"/>
+<text x="160" y="18" font-size="12" font-weight="bold" fill="#222">TTFT 相对无复用（原始 ExecuTorch）的降幅（%）</text>
+<text x="500" y="18" font-size="12" font-weight="bold" fill="#222">加速比（×）</text>
+<rect x="280" y="28" width="60" height="158" fill="#ffe082" fill-opacity="0.45"/>
+<text x="283" y="150" font-size="10" fill="#7a5a00">40%–60%</text>
+<line x1="220" y1="28" x2="220" y2="186" stroke="#e0e0e0"/><line x1="280" y1="28" x2="280" y2="186" stroke="#e0e0e0"/><line x1="340" y1="28" x2="340" y2="186" stroke="#e0e0e0"/><line x1="400" y1="28" x2="400" y2="186" stroke="#e0e0e0"/><line x1="460" y1="28" x2="460" y2="186" stroke="#e0e0e0"/>
+<line x1="160" y1="186" x2="465" y2="186" stroke="#555"/>
+<text x="160" y="202" font-size="10" fill="#222" text-anchor="middle">0</text><text x="220" y="202" font-size="10" fill="#222" text-anchor="middle">20</text><text x="280" y="202" font-size="10" fill="#222" text-anchor="middle">40</text><text x="340" y="202" font-size="10" fill="#222" text-anchor="middle">60</text><text x="400" y="202" font-size="10" fill="#222" text-anchor="middle">80</text><text x="460" y="202" font-size="10" fill="#222" text-anchor="middle">100%</text>
+<text x="156" y="53" font-size="11" fill="#222" text-anchor="end">HotpotQA（400 条）</text>
+<rect x="256" y="40" width="72" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="256" cy="49" r="3" fill="#1565c0"/><circle cx="328" cy="49" r="3" fill="#1565c0"/>
+<text x="334" y="53" font-size="11" font-weight="bold" fill="#222">32–56%</text>
+<text x="156" y="91" font-size="11" fill="#222" text-anchor="end">LoCoMo-MC10（74 问）</text>
+<rect x="286" y="78" width="69" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="286" cy="87" r="3" fill="#1565c0"/><circle cx="355" cy="87" r="3" fill="#1565c0"/>
+<text x="361" y="91" font-size="11" font-weight="bold" fill="#222">42–65%</text>
+<text x="156" y="129" font-size="11" fill="#222" text-anchor="end">SkillsBench（39 任务）</text>
+<rect x="364" y="116" width="39" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="364" cy="125" r="3" fill="#1565c0"/><circle cx="403" cy="125" r="3" fill="#1565c0"/>
+<text x="409" y="129" font-size="11" font-weight="bold" fill="#222">68–81%</text>
+<text x="156" y="168" font-size="10" fill="#444" text-anchor="end">Figure 14 设置（单机单模型）</text>
+<text x="160" y="168" font-size="10" fill="#7a5a00">本文降约 40%–60%，精度降 ≤ 4%</text>
+<line x1="534" y1="28" x2="534" y2="186" stroke="#e0e0e0"/><line x1="568" y1="28" x2="568" y2="186" stroke="#e0e0e0"/><line x1="602" y1="28" x2="602" y2="186" stroke="#e0e0e0"/><line x1="636" y1="28" x2="636" y2="186" stroke="#e0e0e0"/>
+<line x1="500" y1="186" x2="675" y2="186" stroke="#555"/>
+<text x="500" y="202" font-size="10" fill="#222" text-anchor="middle">1</text><text x="534" y="202" font-size="10" fill="#222" text-anchor="middle">2</text><text x="568" y="202" font-size="10" fill="#222" text-anchor="middle">3</text><text x="602" y="202" font-size="10" fill="#222" text-anchor="middle">4</text><text x="636" y="202" font-size="10" fill="#222" text-anchor="middle">5</text><text x="670" y="202" font-size="10" fill="#222" text-anchor="middle">6×</text>
+<text x="500" y="40" font-size="10" fill="#222">全部负载：本文 vs 无复用</text>
+<rect x="517" y="44" width="132.8" height="16" fill="#a5d6a7" stroke="#2e7d32"/><circle cx="517" cy="52" r="3" fill="#2e7d32"/><circle cx="649.8" cy="52" r="3" fill="#2e7d32"/>
+<text x="524" y="56" font-size="10" font-weight="bold" fill="#222">1.5×–5.4×</text>
+<text x="500" y="78" font-size="10" fill="#222">全部负载：本文 vs 仅前缀缓存</text>
+<rect x="510.2" y="82" width="40.8" height="16" fill="#a5d6a7" stroke="#2e7d32"/><circle cx="510.2" cy="90" r="3" fill="#2e7d32"/><circle cx="551" cy="90" r="3" fill="#2e7d32"/>
+<text x="557" y="94" font-size="10" font-weight="bold" fill="#222">1.3×–2.5×</text>
+<text x="500" y="116" font-size="10" fill="#222">HotpotQA/LoCoMo：仅前缀缓存 vs 无复用</text>
+<rect x="503.4" y="120" width="3.4" height="16" fill="#eceff1" stroke="#607d8b"/>
+<text x="512" y="132" font-size="10" font-weight="bold" fill="#222">1.1×–1.2×</text>
+<text x="500" y="154" font-size="10" fill="#222">HotpotQA/LoCoMo：本文 vs 无复用</text>
+<rect x="517" y="158" width="47.6" height="16" fill="#a5d6a7" stroke="#2e7d32"/><circle cx="517" cy="166" r="3" fill="#2e7d32"/><circle cx="564.6" cy="166" r="3" fill="#2e7d32"/>
+<text x="571" y="170" font-size="10" font-weight="bold" fill="#222">1.5×–2.9×</text>
+<text x="10" y="228" font-size="11" fill="#222">• Figure 13（3 负载 × 4 模型 × 3 手机；L_S = 512、L_P = 128、r = 0.25）：相对 no reuse 1.5×–5.4×，相对 prefix caching 1.3×–2.5×；左图为相对原始 ExecuTorch 的 TTFT 降幅。</text>
+<text x="10" y="246" font-size="11" fill="#222">• Figure 14（Xiaomi 15 Pro、Qwen3-1.7B/4B、HotpotQA + LoCoMo）：本文 TTFT 降约 40%–60%、精度降 ≤ 4%；full reuse 精度降约 30%，且仅比本文快 12%。</text>
+<text x="10" y="264" font-size="11" fill="#222">• 口径提醒：SkillsBench 是前缀主导负载，68–81% 中大部分来自预取与流水重叠（prefix caching 在其上也降低 50% 以上）；真正检验非前缀复用的是 HotpotQA / LoCoMo（§10.2）。</text>
+<text x="10" y="282" font-size="11" fill="#222">• §9.3 场景推演：1024 个非前缀 token，无复用 717 ms → 复用且 KV 在内存池、理想重叠约 290–300 ms（−58% 至 −60%）；若 KV 在闪存且串行则约 494 ms（−31%）——闪存加载必须被流水隐藏。</text>
+<text x="10" y="300" font-size="11" fill="#222">• 能耗随延迟同步下降：HotpotQA 24.76 → 11.89 J（−52.0%），LoCoMo 32.61 → 10.75 J（−67.0%），SkillsBench 18.02 → 4.13 J（−77.1%）（Table 3，功率 6.34 W vs 6.68 W）。</text>
+</svg>
+<div class="f15-figd-note">看这张图要抓住的一点：“TTFT 降 40%–60%”是在非前缀占相当比例的真实负载上、相对两种基线的概括区间；相对仅前缀缓存的优势（1.3×–2.5×）才是非前缀复用这项核心创新的净贡献，而它的大小取决于负载里有多少“内容相同但不连续前缀”的 chunk。</div>
+</div>
 
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><h3 id="10-1-实验总表"><a href="#10-1-实验总表" class="headerlink" title="10.1 实验总表"></a>10.1 实验总表</h3><table>
 <thead>
@@ -1703,11 +1915,11 @@
       
         <a href="/tags/LLM/" class="print-no-link">#LLM</a>
       
-        <a href="/tags/KV-Cache/" class="print-no-link">#KV-Cache</a>
-      
         <a href="/tags/Prefill/" class="print-no-link">#Prefill</a>
       
         <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+        <a href="/tags/KV-Cache/" class="print-no-link">#KV-Cache</a>
       
     </div>
   
@@ -1839,6 +2051,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 

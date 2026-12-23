@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：Is INT8 Portable? A Cross-Platform Measurement Study of Quantized Inference on Embedded and Automotive Accelerators（Yuyeong Shin，韩国汽车技术研究院 KATECH；arXiv 2026-09，cs.AR）· arXiv:2609.16085 · 代码与测量报告 ·">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T10:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:27:24.489Z">
+<meta property="article:modified_time" content="2026-12-23T09:41:29.405Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="INT8">
@@ -332,7 +332,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          29k 字
+          38k 字
         
       </span>
     
@@ -343,7 +343,7 @@
         
         
         
-          243 分钟
+          318 分钟
         
       </span>
     
@@ -403,7 +403,7 @@
 </tr>
 <tr>
 <td>作者与机构</td>
-<td>Yuyeong Shin，Korea Automotive Technology Institute（KATECH），通讯邮箱 <a href="mailto:&#121;&#x79;&#115;&#x68;&#x69;&#110;&#64;&#107;&#x61;&#x74;&#x65;&#99;&#x68;&#46;&#x72;&#x65;&#x2e;&#x6b;&#114;">yyshin@katech.re.kr</a>【原文，作者栏】</td>
+<td>Yuyeong Shin，Korea Automotive Technology Institute（KATECH），通讯邮箱 <a href="mailto:&#x79;&#x79;&#115;&#x68;&#105;&#110;&#64;&#107;&#97;&#x74;&#x65;&#99;&#104;&#x2e;&#114;&#101;&#46;&#107;&#114;">yyshin@katech.re.kr</a>【原文，作者栏】</td>
 </tr>
 <tr>
 <td>发表时间、会议或期刊</td>
@@ -583,6 +583,58 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：C2 的价值在于排除了三种替代解释——不是浮点归约顺序（FP32 对照逐位一致）、不是 ORT 版本（完全一致的一对与不一致的一对都跨版本）、不是尺度不同（GPU 引擎由同一文件构建）。剩下的变量只有整数 kernel。</div>
 
+<p><strong>图 A（§5）：受控比较的整体机制——同一个内嵌尺度的 ONNX 产物分别交给 CPU 组、加速器组与厂商 NPU 组，再汇总成两两一致性矩阵，并用 FP32 对照排除替代解释</strong></p>
+<pre><code class=" mermaid">graph LR
+  subgraph ART[&quot;固定产物与对照（本文方法的前提）&quot;]
+    ONNX[(&quot;resnet50_int8_qdq.onnx&lt;br/&gt;QDQ 节点内嵌尺度，零点为 0&lt;br/&gt;所有目标共用同一个文件&quot;)]
+    FP32[&quot;FP32 对照&lt;br/&gt;同一输入包、同一 harness&quot;]
+  end
+  subgraph CPU[&quot;CPU 组：ORT CPU EP（MLAS），固定线程数&quot;]
+    A76[&quot;Cortex-A76&lt;br/&gt;ORT 1.28.0&quot;]
+    A78[&quot;Cortex-A78AE&lt;br/&gt;ORT 1.23.2&quot;]
+    X86[&quot;Core i9&lt;br/&gt;ORT 1.23.2&quot;]
+    A53[&quot;Cortex-A53&lt;br/&gt;ORT 1.17.1&quot;]
+    C1[&quot;C1：加速比符号由点积 ISA 决定&lt;br/&gt;A76 1.83× 快、A78AE 2.11× 快&lt;br/&gt;i9 1.76× 慢、A53 1.65× 慢（表 2）&quot;]
+  end
+  subgraph ACC[&quot;加速器组&quot;]
+    TRT[&quot;TensorRT INT8 引擎&lt;br/&gt;由同一文件构建，尺度逐位相同&quot;]
+    IGD[&quot;Jetson iGPU&quot;]
+    TRT --&gt; IGD
+  end
+  subgraph NPU[&quot;厂商 NPU 组：尺度无法固定，单独归类&quot;]
+    QC[&quot;Qualcomm Hexagon HTP&lt;br/&gt;外部 QDQ 被静默忽略&quot;]
+    DPX[&quot;DEEPX DX-M1&lt;br/&gt;外部 QDQ 被拒编&quot;]
+  end
+  ONNX --&gt; A76
+  ONNX --&gt; A78
+  ONNX --&gt; X86
+  ONNX --&gt; A53
+  ONNX --&gt; TRT
+  ONNX --&gt; QC
+  ONNX --&gt; DPX
+  A76 --&gt; MAT[&quot;一致性矩阵&lt;br/&gt;每对目标 top-1 相同的输入数&lt;br/&gt;满分 1000&quot;]
+  A78 --&gt; MAT
+  X86 --&gt; MAT
+  A53 --&gt; MAT
+  IGD --&gt; MAT
+  QC --&gt; OBS[&quot;部署观察&lt;br/&gt;不计入 C2 的不变量&quot;]
+  DPX --&gt; OBS
+  MAT --&gt; C2[&quot;C2：共享同一整数 kernel 的一对 1000/1000&lt;br/&gt;其余各对 958–965/1000&quot;]
+  FP32 --&gt;|&quot;排除浮点归约顺序与 harness 因素&quot;| C2F[&quot;FP32：所有测量过的目标对 1000/1000&quot;]
+  C2F -. 对照 .-&gt; C2
+  classDef art fill:#fff3e0,stroke:#e65100,color:#000;
+  classDef cpu fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef acc fill:#e8f5e9,stroke:#2e7d32,color:#000;
+  classDef npu fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef res fill:#fafafa,stroke:#616161,color:#000;
+  class ONNX,FP32 art
+  class A76,A78,X86,A53,C1 cpu
+  class TRT,IGD acc
+  class QC,DPX npu
+  class MAT,OBS,C2,C2F res
+</code></pre>
+
+<p>看这张图要抓住的一点：最左侧的 ONNX 产物从头到尾只有一份、尺度逐位相同，所以蓝色 CPU 组与绿色加速器组之间的任何输出差异只能归因于整数 kernel；而橙色厂商 NPU 组的两家编译器要么忽略、要么拒绝这份尺度，它们只能作为”部署观察”，不能进入不变量比较。</p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
 <tr>
@@ -701,6 +753,61 @@
 <li>实现 B（gemmlowp 风格定点乘子，$M_0&#x3D;\lfloor M\cdot2^{31}\rfloor&#x3D;53{,}687{,}091$，$q_{\mathrm{out}}&#x3D;\lfloor(\mathrm{acc}\cdot M_0+2^{30})&#x2F;2^{31}\rfloor$）：对 $\mathrm{acc}&#x3D;60$，$60\cdot53{,}687{,}091&#x3D;3{,}221{,}225{,}460$，加 $2^{30}$ 得 $4{,}294{,}967{,}284$，比 $2\cdot2^{31}&#x3D;4{,}294{,}967{,}296$ 小 12，整除结果为 1；对 $\mathrm{acc}&#x3D;-220$ 得 $-5$；于是 $q_{\mathrm{out}}&#x3D;[2, 1; -2, -5]$，反量化 $[0.4, 0.2; -0.4, -1.0]$，误差 $[+0.0465, -0.108; +0.055, +0.100]$。</li>
 </ul>
 <p>两种实现在四个位置上有两个不同（$2$ 对 $1$，$-6$ 对 $-5$），反量化后的差为 0.2，等于一个输出量化步长；若把 $M_0$ 向上取整为 53,687,092，实现 B 的结果就与实现 A 相同。<strong>这就是 C2 的微观形态</strong>：尺度、输入、累加值完全相同，只是 kernel 对乘子的取整方向不同，输出就在部分元素上不同。在本例中尾声误差（约 0.1）远大于输入量化误差（约 0.008），因为 $s_{\mathrm{out}}&#x3D;0.2$ 取得较粗；真实网络的输出尺度更小，但机制相同。<strong>边界与数值稳定性</strong>：当 $M\cdot\mathrm{acc}$ 恰为半格时最易受舍入方式影响；$M$ 越小、定点乘子的相对误差越大。需要强调，本例是教学用的定点形式，论文没有读取 MLAS 或 TensorRT 的 kernel 源码，其机制归因依赖并发工作与输入&#x2F;输出测量（§10）。</p>
+<div class="f20-figC">
+<style>
+.f20-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f20-figC .f20-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f20-figC .f20-legend{font-size:12px;margin-bottom:8px;}
+.f20-figC .f20-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f20-figC .f20-legend .f20-chip:first-child{margin-left:0;}
+.f20-figC .f20-set{font-size:12.5px;margin-bottom:8px;}
+.f20-figC .f20-set span{display:inline-block;background:#fff;border:1px solid #e0e0e0;border-radius:3px;padding:1px 6px;margin:1px 4px 1px 0;}
+.f20-figC .f20-sub{font-weight:bold;font-size:13px;margin:8px 0 4px;}
+.f20-figC .f20-wrap{overflow-x:auto;}
+.f20-figC .f20-row{display:inline-flex;align-items:flex-start;gap:8px;padding-bottom:4px;}
+.f20-figC .f20-stage{display:inline-flex;flex-direction:column;align-items:center;}
+.f20-figC .f20-cap{font-size:11.5px;text-align:center;min-height:32px;width:124px;color:#222;}
+.f20-figC .f20-g{display:inline-grid;grid-template-columns:repeat(2,58px);gap:3px;}
+.f20-figC .f20-c{height:30px;line-height:30px;text-align:center;font-size:12px;border:1px solid #e0e0e0;border-radius:3px;background:#fff;}
+.f20-figC .f20-c.f20-half{background:#ffe082;}
+.f20-figC .f20-c.f20-diff{background:#ef9a9a;}
+.f20-figC .f20-c.f20-same{background:#c8e6c9;}
+.f20-figC .f20-c.f20-q{background:#e3f2fd;}
+.f20-figC .f20-arrow{align-self:center;color:#555;font-weight:bold;padding-top:24px;}
+.f20-figC .f20-detail{font-size:12px;background:#fff;border:1px dashed #bbb;border-radius:4px;padding:6px 8px;margin-top:6px;}
+.f20-figC .f20-note{font-size:13px;margin-top:8px;}
+</style>
+<div class="f20-title">图 C（§6.3）：手推 2×2 INT8 GEMM——INT32 累加值完全相同，只因尾声乘子的取整方向不同，acc = 60 与 acc = −220 两处的输出就不一样</div>
+<div class="f20-legend"><span class="f20-chip" style="background:#e3f2fd;"></span>量化后的整数输入　<span class="f20-chip" style="background:#ffe082;"></span>M·acc 恰为半格（最易受舍入影响）　<span class="f20-chip" style="background:#ef9a9a;"></span>两种实现输出不同的位置　<span class="f20-chip" style="background:#c8e6c9;"></span>两种实现输出相同</div>
+<div class="f20-set">设定（对称量化，零点为 0）：<span>s_a = 0.1</span><span>s_w = 0.05</span><span>s_out = 0.2</span><span>M = s_a·s_w / s_out = 0.025 = 1/40</span><span>激活 A = [0.98, 2.03; 2.96, −4.02]</span><span>权重 W = [0.05, −0.10; 0.15, 0.20]</span><span>输出步长 s_out = 0.2</span></div>
+<div class="f20-sub">第一步 → 第二步 → 第四步 → 第五步：分歧出现之前，两条实现路径完全一致</div>
+<div class="f20-wrap">
+<div class="f20-row">
+<div class="f20-stage"><div class="f20-cap">第一步：q_a = round(A / 0.1)</div><div class="f20-g"><div class="f20-c f20-q">10</div><div class="f20-c f20-q">20</div><div class="f20-c f20-q">30</div><div class="f20-c f20-q">−40</div></div></div>
+<div class="f20-arrow">→</div>
+<div class="f20-stage"><div class="f20-cap">第一步：q_w（恰在网格上）</div><div class="f20-g"><div class="f20-c f20-q">1</div><div class="f20-c f20-q">−2</div><div class="f20-c f20-q">3</div><div class="f20-c f20-q">4</div></div></div>
+<div class="f20-arrow">→</div>
+<div class="f20-stage"><div class="f20-cap">第二步：acc = q_a·q_w（INT32，精确、与顺序无关）</div><div class="f20-g"><div class="f20-c">70</div><div class="f20-c">60</div><div class="f20-c">−90</div><div class="f20-c">−220</div></div></div>
+<div class="f20-arrow">→</div>
+<div class="f20-stage"><div class="f20-cap">第四步：FP32 参考 r（实数输入直接相乘）</div><div class="f20-g"><div class="f20-c">0.3535</div><div class="f20-c">0.308</div><div class="f20-c">−0.455</div><div class="f20-c">−1.100</div></div></div>
+<div class="f20-arrow">→</div>
+<div class="f20-stage"><div class="f20-cap">第五步：M·acc = acc / 40（两个值恰为半格）</div><div class="f20-g"><div class="f20-c">1.75</div><div class="f20-c f20-half">1.5</div><div class="f20-c">−2.25</div><div class="f20-c f20-half">−5.5</div></div></div>
+</div>
+</div>
+<div class="f20-sub">第五步的两种"合法"实现：同一 acc、同一 M，只是乘子的近似与舍入不同</div>
+<div class="f20-wrap">
+<div class="f20-row">
+<div class="f20-stage"><div class="f20-cap"><b>实现 A</b>：FP32 计算 M·acc，再按半偶舍入 → q_out</div><div class="f20-g"><div class="f20-c f20-same">2</div><div class="f20-c f20-diff">2</div><div class="f20-c f20-same">−2</div><div class="f20-c f20-diff">−6</div></div><div class="f20-cap">反量化 0.2·q_out：[0.4, 0.4; −0.4, −1.2]</div></div>
+<div class="f20-arrow">对比</div>
+<div class="f20-stage"><div class="f20-cap"><b>实现 B</b>：gemmlowp 风格定点乘子 M₀ = ⌊M·2³¹⌋ = 53,687,091 → q_out</div><div class="f20-g"><div class="f20-c f20-same">2</div><div class="f20-c f20-diff">1</div><div class="f20-c f20-same">−2</div><div class="f20-c f20-diff">−5</div></div><div class="f20-cap">反量化 0.2·q_out：[0.4, 0.2; −0.4, −1.0]</div></div>
+<div class="f20-arrow">→</div>
+<div class="f20-stage"><div class="f20-cap"><b>差</b>：四个位置中两个不同</div><div class="f20-g"><div class="f20-c f20-same">0</div><div class="f20-c f20-diff">0.2</div><div class="f20-c f20-same">0</div><div class="f20-c f20-diff">0.2</div></div><div class="f20-cap">相差一个输出量化步长 0.2</div></div>
+</div>
+</div>
+<div class="f20-detail">实现 B 在 acc = 60 上的算术：60 × 53,687,091 = 3,221,225,460；加 2³⁰ 得 4,294,967,284，比 2·2³¹ = 4,294,967,296 小 12，整除结果为 1（实现 A 为 2）；对 acc = −220 得 −5（实现 A 为 −6）。若把 M₀ 向上取整为 53,687,092，实现 B 的结果就与实现 A 相同。本例中尾声误差约 0.1，远大于输入量化误差约 0.008，因为 s_out = 0.2 取得较粗；真实网络的输出尺度更小，但机制相同。</div>
+<div class="f20-note">看这张图要抓住的一点：第二步的 INT32 累加对两种实现完全相同（70、60、−90、−220），分歧全部发生在"累加之后"的尾声——乘子取整方向不同，就让两个半格位置（1.5 与 −5.5）落到不同一侧，输出元素相差一个量化步长。尺度相同、输入相同、累加值相同，输出仍然不同：这就是 C2 在单个元素上的微观形态。</div>
+</div>
+
 <p><strong>2 的幂尺度为何在这里无效。</strong> 【原文，§5】若所有尺度都是 2 的幂，$M&#x3D;2^{k_a+k_w-k_{\mathrm{out}}}$ 成为纯移位，理论上任何 kernel 都应得到相同结果。但实测把尺度强制为 2 的幂并重新量化权重后，一致性从 958 降到 869&#x2F;919；作者的探针报告显示跨 kernel 的 $|\Delta\mathrm{logit}|$ 增大 2.35–4.34 倍，而”更多 .5 平局被不同舍入规则拆分”的假设被否定（近平局数 41 → 36&#x2F;45）。【推导】一种解释是：这些 MLAS kernel 并没有把 $M&#x3D;2^k$ 识别为精确移位，于是取整方向不同的乘子仍然分歧，而 2 的幂尺度让量化网格更粗，输入量化误差也更大，两者叠加使一致性下降。</p>
 <h3 id="6-4-输出大小决定瓶颈区间的模型"><a href="#6-4-输出大小决定瓶颈区间的模型" class="headerlink" title="6.4 输出大小决定瓶颈区间的模型"></a>6.4 输出大小决定瓶颈区间的模型</h3><p><strong>它要解决什么问题？</strong> 解释为什么输出越大、多核加速越弱，并给出”加核何时无用”的闭式阈值。<strong>出发点</strong>：单次推理的时间近似为计算与 D2H 搬运的最大值</p>
 <p>$$T_{\text{single}}\approx\max\big(T_c,;T_{\mathrm{D2H}}(Q_{\mathrm{out}})\big),\qquad T_{\mathrm{D2H}}(Q)&#x3D;a+b,Q,$$</p>
@@ -780,6 +887,64 @@
 <h3 id="7-3-BYO-QDQ-在厂商-NPU-上的失败路径"><a href="#7-3-BYO-QDQ-在厂商-NPU-上的失败路径" class="headerlink" title="7.3 BYO-QDQ 在厂商 NPU 上的失败路径"></a>7.3 BYO-QDQ 在厂商 NPU 上的失败路径</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs text">输入：外部量化的 ResNet-50 ONNX-QDQ（同一份文件）<br>路径 A（Qualcomm Hexagon HTP，静默）：<br>  提交 AI Hub → 编译通过 → profile 通过 → 设备运行无报错 → 设备 top-1 = 0.005<br>  对照：同一 ONNX 在 x86 CPU 上 0.753；HTP 的 FP32/fp16 路径 0.745 → 失败仅限&quot;外部 INT8 尺度被丢弃&quot;<br>  正确路径：submit_quantize_job（HTP 原生 QDQ）→ top-1 0.735，748 µs（外部 QDQ 引擎 1052 µs）<br>路径 B（DEEPX DX-M1，显式）：<br>  提交同一类图 → GraphStructureError: 106 isolated node(s) → InternalError，无引擎产出<br>  正确路径：提供 FP32 模型，由 DEEPX 编译器执行自己的 PTQ → top-1 0.7660<br></code></pre></td></tr></table></figure>
 
 <p>【原文，§6】两条路径的症状相反，规则相同：加速器而不是你的工具链定义数值。Qualcomm 失败开放，坏模型可能被发布；DEEPX 失败关闭，坏东西不会被发布。</p>
+<div class="f20-figB">
+<style>
+.f20-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f20-figB .f20-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f20-figB .f20-legend{font-size:12px;margin-bottom:8px;}
+.f20-figB .f20-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f20-figB .f20-legend .f20-chip:first-child{margin-left:0;}
+.f20-figB .f20-sub{font-weight:bold;font-size:13px;margin:6px 0 4px;}
+.f20-figB .f20-wrap{overflow-x:auto;}
+.f20-figB .f20-row{display:inline-flex;align-items:stretch;gap:6px;}
+.f20-figB .f20-box{width:150px;background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:6px 8px;font-size:12px;}
+.f20-figB .f20-box b{display:block;font-size:12.5px;margin-bottom:2px;}
+.f20-figB .f20-box.f20-grey{background:#eceff1;}
+.f20-figB .f20-box.f20-blue{background:#e3f2fd;border-color:#1565c0;}
+.f20-figB .f20-box.f20-orange{background:#ffe0b2;border:2px solid #ef6c00;}
+.f20-figB .f20-arrow{align-self:center;color:#555;font-weight:bold;}
+.f20-figB .f20-cards{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;}
+.f20-figB .f20-card{flex:1 1 220px;min-width:220px;background:#fff;border:1px solid #e0e0e0;border-top:4px solid #9e9e9e;border-radius:4px;padding:6px 8px;font-size:12px;}
+.f20-figB .f20-card.f20-green{border-top-color:#2e7d32;}
+.f20-figB .f20-card.f20-red{border-top-color:#c62828;}
+.f20-figB .f20-card b{display:block;font-size:12.5px;margin-bottom:3px;}
+.f20-figB .f20-chain{display:flex;flex-wrap:wrap;align-items:center;gap:3px;}
+.f20-figB .f20-chain span{display:inline-block;padding:1px 6px;border-radius:3px;border:1px solid #e0e0e0;background:#eceff1;font-size:11.5px;}
+.f20-figB .f20-chain span.f20-bad{background:#ef9a9a;}
+.f20-figB .f20-chain span.f20-good{background:#c8e6c9;}
+.f20-figB .f20-chain i{font-style:normal;color:#555;font-weight:bold;}
+.f20-figB .f20-tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:3px;margin-left:4px;vertical-align:1px;}
+.f20-figB .f20-tag.f20-open{background:#ef9a9a;color:#222;}
+.f20-figB .f20-tag.f20-closed{background:#ffe0b2;color:#222;}
+.f20-figB .f20-note{font-size:13px;margin-top:8px;}
+</style>
+<div class="f20-title">图 B（§7.3）：INT8 量化管线中哪一步"精确"、哪一步有"实现自由度"，以及同一份外部 QDQ 图在厂商 NPU 上的两条失败路径</div>
+<div class="f20-legend"><span class="f20-chip" style="background:#eceff1;"></span>准备 / 输出　<span class="f20-chip" style="background:#e3f2fd;"></span>精确的整数步骤（谁算都一样）　<span class="f20-chip" style="background:#ffe0b2;"></span>实数乘子与舍入：实现自由度，分歧来源　<span class="f20-chip" style="background:#c8e6c9;"></span>尺度被采纳的正确路径　<span class="f20-chip" style="background:#ef9a9a;"></span>失败路径</div>
+<div class="f20-sub">上半：INT8 量化管线（Jacob 流程，零点为 0 时 M 是唯一分歧项）</div>
+<div class="f20-wrap">
+<div class="f20-row">
+<div class="f20-box f20-grey"><b>FP32 模型 + 校准集</b>训练框架导出的浮点模型</div>
+<div class="f20-arrow">→</div>
+<div class="f20-box f20-grey"><b>校准</b>收集激活范围；为每个张量或每个通道确定尺度 s_a、s_w、s_out</div>
+<div class="f20-arrow">→</div>
+<div class="f20-box f20-blue"><b>量化 Q</b>q = round(r / s)；写成 QDQ 图，尺度内嵌进 ONNX（本文 ResNet-50 零点全为 0）</div>
+<div class="f20-arrow">→</div>
+<div class="f20-box f20-blue"><b>INT8 GEMM</b>INT8 × INT8 → INT32 累加 acc；只要 |acc| &lt; 2³¹ 就精确且与求加顺序无关</div>
+<div class="f20-arrow">→</div>
+<div class="f20-box f20-orange"><b>requantize 尾声</b>q_out = clip(round(M·acc + z_out), −128, 127)，M = s_a·s_w / s_out；M 用定点乘子近似（如 M₀·2⁻³¹），舍入方式各异</div>
+<div class="f20-arrow">→</div>
+<div class="f20-box f20-grey"><b>输出</b>INT8 q_out（或反量化回实数）</div>
+</div>
+</div>
+<div class="f20-sub">下半：同一份外部量化的 ResNet-50 ONNX-QDQ 交给三类后端</div>
+<div class="f20-cards">
+<div class="f20-card f20-green"><b>CPU EP（MLAS）/ TensorRT 引擎</b><div class="f20-chain"><span>同一 ONNX 文件</span><i>→</i><span>尺度逐位相同</span><i>→</i><span class="f20-good">可做 kernel 比较</span></div>TensorRT 引擎由同一文件构建；GPU 行进入 C2 的不变量，而不是部署观察。</div>
+<div class="f20-card f20-red"><b>路径 A：Qualcomm Hexagon HTP（静默）<span class="f20-tag f20-open">失败开放</span></b><div class="f20-chain"><span>提交 AI Hub</span><i>→</i><span>编译通过</span><i>→</i><span>profile 通过</span><i>→</i><span>设备运行无报错</span><i>→</i><span class="f20-bad">设备 top-1 = 0.005</span></div>对照：同一 ONNX 在 x86 CPU 上 0.753；HTP 的 FP32 / fp16 路径 0.745 → 失败仅限"外部 INT8 尺度被丢弃"。<div class="f20-chain" style="margin-top:4px;"><span>正确路径：submit_quantize_job（HTP 原生 QDQ）</span><i>→</i><span class="f20-good">top-1 0.735，748 µs</span><i>｜</i><span>外部 QDQ 引擎 1052 µs</span></div></div>
+<div class="f20-card f20-red"><b>路径 B：DEEPX DX-M1（显式）<span class="f20-tag f20-closed">失败关闭</span></b><div class="f20-chain"><span>提交同一类图</span><i>→</i><span class="f20-bad">GraphStructureError: 106 isolated node(s)</span><i>→</i><span class="f20-bad">InternalError，无引擎产出</span></div>连编译都过不去，坏模型不会被发布。<div class="f20-chain" style="margin-top:4px;"><span>正确路径：提供 FP32 模型，由 DEEPX 编译器执行自己的 PTQ</span><i>→</i><span class="f20-good">top-1 0.7660</span></div></div>
+</div>
+<div class="f20-note">看这张图要抓住的一点：管线上只有橙色的 requantize 尾声一处实现自由度，CPU 与 GPU 之间的输出分歧都来自这里；而到了厂商 NPU，问题不再是"尾声怎么舍入"，而是你这份尺度根本没被采用——两家厂商分别用"静默跑出 0.005"和"直接拒编"两种相反症状表达同一条规则：加速器而不是你的工具链定义数值。</div>
+</div>
+
 <h3 id="7-4-C4-的单变量扫描流程"><a href="#7-4-C4-的单变量扫描流程" class="headerlink" title="7.4 C4 的单变量扫描流程"></a>7.4 C4 的单变量扫描流程</h3><p>【原文，§7】三个真实模型（表 4）同时在算力和输出上不同，无法描出边界，于是作者构造合成模型：固定的重型卷积主干保持 NPU 算力恒定（1 核推理 p50 &#x3D; 2.70 ms，12 个点上离散 4.9%），由一个 4 通道瓶颈接 $1\times1$ 扩展头只改变输出张量，输出从 3,920 B 扫到 3,999,968 B（1020×，12 个点）。观测：输出低于约 63 KB 时 3 核扩展停在 2.97–2.99× 的平台；随后单调下降到 1.00×；各核任务占比从 33&#x2F;33&#x2F;33 迁移到 98&#x2F;2&#x2F;0，与 YOLO26n 的 472&#x2F;28&#x2F;2 特征吻合。表 5 给出五个代表点：3,920 B → D2H 0.141 ms、2.98×；256,368 B → 0.776 ms、1.99×；511,952 B → 1.367 ms、1.59×；1,000,384 B → 2.429 ms、1.21×；1,999,984 B → 8.892 ms、1.00×。</p>
 <h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p>本节不适用（源码部分）：本文没有提出新的实现，也没有读取 MLAS、TensorRT 或厂商编译器的 kernel 源码（§10 明确说明机制归因”不是 kernel 内省”）。论文发布的仓库包含脚本与报告，附录 A 列出了与各结论对应的报告名（例如 §4 对应 stage4_arm_cpu_fallback_report.html、stage4_imx8mn_a53_report.html、stage4_jetson_agx_orin_a78ae_report.html；§5 的 2 的幂探针对应 stage5_pot_scales_report.html；§7 对应 stage4_deepx_dxm1_crossover_report.html 与 stage4_deepx_dxm1_transition_report.html；§6 对应 stage4_qualcomm_aihub_report.html 与 stage4_deepx_dxm1_accuracy_report.html）。本文作者未读取该仓库，以下九维表只整理论文正文中可确认的信息。</p>
 <table>
@@ -842,6 +1007,76 @@
 <p><strong>INT8 在 CPU 上的收益来源（定性）。</strong> 【原文，§4】有点积指令的核用一条指令完成多个 INT8 乘加，内积更快，INT8 更小的数据量也减少了搬运；没有点积指令的核需要加宽与再量化，开销超过收益。论文没有给出分解数据，无法进一步量化。</p>
 <p><strong>第三个区间。</strong> 【原文，§7】DETR 在 DX-M1 上端到端 1036.34 ms（harness 墙钟），分解为主机 CPU Transformer FP32 910.6 ms（占四阶段之和 1015.96 ms 的 87.9%）、D2H 57.28 ms、NPU INT8 41.11 ms（4.0%）、H2D 6.97 ms；runtime 自身的端到端 p50 为 1017.53 ms，与四阶段之和一致，差值约 20 ms 为 harness 开销。这是主机计算受限区间。同一 NPU 在计算受限区间（YOLO26n）相对主机 A76 CPU 有 91.51 fps 对 8.01 fps（11.42×）的吞吐和 29.29× 的主机侧能效优势，但这些优势在输出进入 D2H 受限区间的模型上消失。</p>
 <p><strong>区分实测与估算。</strong> 表 2–表 7 的数字为论文实测；§6.4 的截距 0.1 ms、无截距阈值 375 KB&#x2F;1.10 MB 与 2 MB 点的超线性判断是本文的估算。</p>
+<div class="f20-figD">
+<style>
+.f20-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f20-figD .f20-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f20-figD .f20-legend{font-size:12px;margin-bottom:6px;}
+.f20-figD .f20-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f20-figD .f20-legend .f20-chip:first-child{margin-left:0;}
+.f20-figD .f20-note{font-size:13px;margin-top:6px;}
+</style>
+<div class="f20-title">图 D（§9）：同一 INT8 模型换硬件后的两条"不可移植轴"——CPU 上的加速比符号，以及目标对之间的逐输入一致性</div>
+<div class="f20-legend"><span class="f20-chip" style="background:#a5d6a7;border-color:#2e7d32;"></span>INT8 更快 / 共享同一整数 kernel　<span class="f20-chip" style="background:#ef9a9a;border-color:#c62828;"></span>INT8 更慢　<span class="f20-chip" style="background:#b0bec5;border-color:#546e7a;"></span>不同整数 kernel　<span class="f20-chip" style="background:#90caf9;border-color:#1565c0;"></span>FP32 对照　<span class="f20-chip" style="background:#ffe0b2;border-color:#ef6c00;"></span>尺度未固定（部署观察）　<span style="color:#555;">数字取自表 2 与表 3</span></div>
+<svg viewBox="0 0 680 372" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#222">
+<text x="10" y="16" font-size="13" font-weight="bold">① INT8 相对 FP32 的延迟比（INT8 时间 ÷ FP32 时间；ResNet-50 QDQ，ORT CPU EP，batch 1）</text>
+<text x="10" y="40">Cortex-A78AE · ORT 1.23.2 · 有点积指令</text>
+<text x="10" y="53" font-size="10" fill="#555">FP32 38.47 ms → INT8 18.22 ms</text>
+<rect x="260" y="26" width="81" height="22" fill="#a5d6a7" stroke="#2e7d32"/>
+<text x="347" y="41">2.11× 快</text>
+<text x="10" y="68">Cortex-A76 · ORT 1.28.0 · 有点积指令</text>
+<text x="10" y="81" font-size="10" fill="#555">FP32 144.95 ms → INT8 79.08 ms</text>
+<rect x="260" y="54" width="93" height="22" fill="#a5d6a7" stroke="#2e7d32"/>
+<text x="359" y="69">1.83× 快</text>
+<text x="10" y="96">Core i9 · ORT 1.23.2 · 无点积指令</text>
+<text x="10" y="109" font-size="10" fill="#555">FP32 9.28 ms → INT8 16.34 ms</text>
+<rect x="260" y="82" width="299" height="22" fill="#ef9a9a" stroke="#c62828"/>
+<text x="565" y="97">1.76×（慢）</text>
+<text x="10" y="124">Cortex-A53 · ORT 1.17.1 · 无点积指令</text>
+<text x="10" y="137" font-size="10" fill="#555">FP32 680.20 ms → INT8 1123.02 ms</text>
+<rect x="260" y="110" width="330" height="22" fill="#ef9a9a" stroke="#c62828"/>
+<text x="596" y="125">1.65× 慢</text>
+<line x1="430" y1="22" x2="430" y2="140" stroke="#616161" stroke-dasharray="4,3"/>
+<text x="430" y="150" font-size="10" fill="#555" text-anchor="middle">1.0×（持平）</text>
+<line x1="260" y1="142" x2="600" y2="142" stroke="#9e9e9e"/>
+<text x="260" y="154" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="345" y="154" font-size="10" fill="#555" text-anchor="middle">0.5</text>
+<text x="515" y="154" font-size="10" fill="#555" text-anchor="middle">1.5</text>
+<text x="600" y="154" font-size="10" fill="#555" text-anchor="middle">2.0</text>
+<text x="10" y="178" font-size="13" font-weight="bold">② 目标对之间 top-1 预测相同的输入数（满分 1000；横轴从 900 起）</text>
+<rect x="457" y="184" width="24" height="160" fill="#ffe082" opacity="0.6"/>
+<text x="469" y="182" font-size="10" fill="#555" text-anchor="middle">958–965</text>
+<text x="10" y="194">FP32 对照（所有测量过的目标对）</text>
+<rect x="260" y="182" width="340" height="16" fill="#90caf9" stroke="#1565c0"/>
+<text x="606" y="194">1000/1000</text>
+<text x="10" y="218">A78AE ↔ A76（共享 MLAS SDOT kernel）</text>
+<rect x="260" y="206" width="340" height="16" fill="#a5d6a7" stroke="#2e7d32"/>
+<text x="606" y="218">1000/1000</text>
+<text x="10" y="242">A53 ↔ A76</text>
+<rect x="260" y="230" width="221" height="16" fill="#b0bec5" stroke="#546e7a"/>
+<text x="487" y="242">965/1000</text>
+<text x="10" y="266">A53 ↔ i9</text>
+<rect x="260" y="254" width="207" height="16" fill="#b0bec5" stroke="#546e7a"/>
+<text x="473" y="266">961/1000</text>
+<text x="10" y="290">iGPU（TensorRT）↔ A78AE</text>
+<rect x="260" y="278" width="207" height="16" fill="#b0bec5" stroke="#546e7a"/>
+<text x="473" y="290">961/1000</text>
+<text x="10" y="314">A76 ↔ i9</text>
+<rect x="260" y="302" width="197" height="16" fill="#b0bec5" stroke="#546e7a"/>
+<text x="463" y="314">958/1000</text>
+<text x="10" y="338">DX-M1 ↔ A76（尺度未固定，部署观察）</text>
+<rect x="260" y="326" width="133" height="16" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="399" y="338">939/1000</text>
+<line x1="260" y1="346" x2="600" y2="346" stroke="#9e9e9e"/>
+<text x="260" y="360" font-size="10" fill="#555" text-anchor="middle">900</text>
+<text x="345" y="360" font-size="10" fill="#555" text-anchor="middle">925</text>
+<text x="430" y="360" font-size="10" fill="#555" text-anchor="middle">950</text>
+<text x="515" y="360" font-size="10" fill="#555" text-anchor="middle">975</text>
+<text x="600" y="360" font-size="10" fill="#555" text-anchor="middle">1000</text>
+</svg>
+<div class="f20-note">看这张图要抓住的一点：上图里同一个模型、同一个 runtime，换一块 CPU 加速比的符号就反过来（A78AE 与 i9 同为 ORT 1.23.2 却一快一慢），符号由点积指令决定而非 ISA 家族；下图里一致性是二值的——只有共享同一整数 kernel 的一对是 1000/1000，其余各对都落在 958–965 的黄色带内，而 FP32 对照在所有目标对上都是 1000/1000。INT8 加速比只在 4 个 CPU 目标上测量（表 2）。</div>
+</div>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>
@@ -1308,6 +1543,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 

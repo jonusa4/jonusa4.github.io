@@ -27,7 +27,7 @@
 <meta property="og:description" content="本篇是”AI Infra 论文精读”系列（21 篇精读 + 本篇综述）的索引与使用说明。检索时间：2026-12-23；来源：arXiv API（按提交日期倒序）。每篇精读都基于 arXiv 全文整理，可从 §2 分类表直接跳转。  1. 本系列怎么读每篇精读都按同一份《AI Infra 技术论文精读指南》撰写，围绕「为什么 → 是什么 → 怎么做 → 为什么有效 → 如何验证 → 如何迁移」组">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T15:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:05:18.292Z">
+<meta property="article:modified_time" content="2026-12-23T09:21:04.745Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="Depth-First">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          6.9k 字
+          8.8k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          58 分钟
+          74 分钟
         
       </span>
     
@@ -513,7 +513,69 @@
 
 <h2 id="3-检索方法与取舍"><a href="#3-检索方法与取舍" class="headerlink" title="3. 检索方法与取舍"></a>3. 检索方法与取舍</h2><p>检索用了四组 arXiv 关键词：(a) <code>depth-first</code> ∩ <code>fusion</code> ∩ (<code>compiler</code> | <code>on-device</code>)；(b) <code>layer fusion</code> &#x2F; <code>fused-layer</code> ∩ (<code>accelerator</code> | <code>edge</code> | <code>NPU</code>)；(c) (<code>on-device</code> | <code>edge</code> | <code>mobile</code>) ∩ <code>compiler</code> ∩ (<code>NPU</code> | <code>language model</code>)；(d) <code>depth-first</code> ∩ (<code>CNN</code> | <code>convolution</code>) ∩ (<code>scheduling</code> | <code>accelerator</code>)。去重后剔除 CV &#x2F; NLP 里把 “fused layers” 当网络结构说的论文，剩下三类：直接讲 DF &#x2F; fused-layer 融合的 11 篇（主线）；端侧编译器里”融合策略”得失的 3 篇；2026 年最大热点 LLM on NPU 的 5 篇，加 2 篇量化 &#x2F; 实测研究。</p>
 <p><strong>局限</strong>：Semantic Scholar、DuckDuckGo、Bing 在检索当天均被限流，覆盖面只有 arXiv 摘要；Alwani 等 MICRO’16 原文未在线核验，相关描述来自后续论文的转述。</p>
-<h2 id="4-分类总表"><a href="#4-分类总表" class="headerlink" title="4. 分类总表"></a>4. 分类总表</h2><h3 id="4-1-Depth-First-融合（11-篇）"><a href="#4-1-Depth-First-融合（11-篇）" class="headerlink" title="4.1 Depth-First 融合（11 篇）"></a>4.1 Depth-First 融合（11 篇）</h3><table>
+<h2 id="4-分类总表"><a href="#4-分类总表" class="headerlink" title="4. 分类总表"></a>4. 分类总表</h2><p>先看一张谱系图，了解 21 篇论文之间”谁继承谁、谁在对照谁”。实线箭头表示直接的技术继承或对比关系（依据各篇精读的 §3 &#x2F; §16），虚线表示”思想迁移”。四条颜色带对应下面四个小节。</p>
+<pre><code class=" mermaid">graph LR
+  ALW[&quot;Alwani et al.&lt;br/&gt;Fused-Layer CNN&lt;br/&gt;MICRO 2016（奠基）&quot;]
+  subgraph DF [&quot;Depth-First 融合（01–11）&quot;]
+    LT[&quot;01 LoopTree&lt;br/&gt;设计空间建模&quot;]
+    SOMA[&quot;02 SoMa&lt;br/&gt;DRAM 时序调度&quot;]
+    GE[&quot;03 Graph Explanation&lt;br/&gt;融合组拆分&quot;]
+    ACCO[&quot;04 ACCO&lt;br/&gt;ST-CNN DF 调度&quot;]
+    FAD[&quot;05 FADiff&lt;br/&gt;可微联合搜索&quot;]
+    PIM[&quot;06 PIMfused&lt;br/&gt;近存 PIM&quot;]
+    HVT[&quot;07 Hybrid ViT&lt;br/&gt;层间融合&quot;]
+    ISSCC[&quot;08 ISSCC&#x27;25&lt;br/&gt;融合调度器芯片&quot;]
+    TT[&quot;09 Tiny Transformer&lt;br/&gt;MHSA DFT&quot;]
+    FV[&quot;10 FlexViT&lt;br/&gt;K 单趟累加&quot;]
+    BI[&quot;11 CNN-BiLSTM&lt;br/&gt;算法内 DF&quot;]
+  end
+  subgraph CMP [&quot;端侧编译器与融合策略（12–14）&quot;]
+    PB[&quot;12 功耗突发&lt;br/&gt;融合的反面证据&quot;]
+    FUGC[&quot;13 Forge-UGC&lt;br/&gt;图编译器&quot;]
+    DVM[&quot;14 DVM&lt;br/&gt;字节码 VM&quot;]
+  end
+  subgraph LLM [&quot;LLM on NPU（15–19）&quot;]
+    KV[&quot;15 KV Cache 复用&quot;]
+    DP[&quot;16 DroidPrefill&quot;]
+    ORI[&quot;17 Orion / ANE&quot;]
+    QD[&quot;18 QUAD / LoRA&quot;]
+    EA[&quot;19 EngineAgent&quot;]
+  end
+  subgraph MEAS [&quot;量化与实测（20–21）&quot;]
+    INT8[&quot;20 INT8 可移植性&quot;]
+    WENC[&quot;21 权重编码与放置&quot;]
+  end
+  ALW --&gt; LT
+  ALW --&gt; GE
+  LT --&gt; SOMA
+  LT --&gt; PIM
+  LT --&gt; FAD
+  GE -.-&gt; FAD
+  ALW --&gt; ACCO
+  ALW --&gt; HVT
+  HVT --&gt; ISSCC
+  LT -.-&gt; TT
+  SOMA -.-&gt; PB
+  DVM -.-&gt; KV
+  ORI -.-&gt; QD
+  ORI -.-&gt; WENC
+  INT8 -.-&gt; WENC
+  FUGC -.-&gt; EA
+  classDef root fill:#fff3e0,stroke:#e65100,color:#000
+  classDef df fill:#e3f2fd,stroke:#1565c0,color:#000
+  classDef cmp fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef llm fill:#e8f5e9,stroke:#2e7d32,color:#000
+  classDef meas fill:#f3e5f5,stroke:#6a1b9a,color:#000
+  class ALW root
+  class LT,SOMA,GE,ACCO,FAD,PIM,HVT,ISSCC,TT,FV,BI df
+  class PB,FUGC,DVM cmp
+  class KV,DP,ORI,QD,EA llm
+  class INT8,WENC meas
+</code></pre>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>怎么看这张图</b>：左上角 Alwani 2016 是所有蓝色节点的共同祖先；蓝色带内部，LoopTree 把"设计空间"打开后，SoMa（时序）、FADiff（可微搜索）、PIMfused（新硬件）各沿一个方向延伸。虚线跨带箭头是本系列最值得关注的"思想迁移"：SoMa 的时序思想被 12 篇用作融合代价的反证，DVM 的运行时编译启发 15 篇的静态图复用，Orion 的 LoRA-as-input 直接对照 18 篇，20 与 21 篇互相印证"厂商 NPU 拥有量化与放置"。</div>
+
+<h3 id="4-1-Depth-First-融合（11-篇）"><a href="#4-1-Depth-First-融合（11-篇）" class="headerlink" title="4.1 Depth-First 融合（11 篇）"></a>4.1 Depth-First 融合（11 篇）</h3><table>
 <thead>
 <tr>
 <th>#</th>
@@ -951,6 +1013,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 

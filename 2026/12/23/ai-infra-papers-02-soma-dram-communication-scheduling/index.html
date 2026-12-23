@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：SoMa: Identifying, Exploring, and Understanding the DRAM Communication Scheduling Space for DNN Accelerators（Jingwei Cai、Xuan Wang、Mingyu Gao、Sen Peng、Zijian Zhu、Yuchen Wei、Zuotong Wu、Kaisheng Ma">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T01:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:32:50.729Z">
+<meta property="article:modified_time" content="2026-12-23T09:43:24.306Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="Depth-First">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          32k 字
+          40k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          268 分钟
+          331 分钟
         
       </span>
     
@@ -594,6 +594,54 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：SoMa 的核心不是新的融合算法，而是把"何时搬"提升为与"融合谁、切多大"同级的搜索维度，并证明二者必须在一个空间里联合探索。</div>
 
+<pre><code class=" mermaid">graph LR
+  subgraph IN[&quot;输入&quot;]
+    HW[&quot;硬件配置&lt;br/&gt;算力 · DRAM 带宽 · GBUF 容量&quot;]
+    MD[&quot;模型描述&lt;br/&gt;层序列 · 张量形状&quot;]
+  end
+  subgraph BA[&quot;Buffer Allocator（外层迭代）&quot;]
+    BL[&quot;每轮把第一阶段的缓冲上限下调 10%&lt;br/&gt;相邻两轮无改进即停&quot;]
+  end
+  subgraph S1[&quot;阶段一 SA：搜索 LFA（决定有哪些 DRAM 张量）&quot;]
+    LFA[&quot;计算顺序 L · FLC 集合 F&lt;br/&gt;DRAM Cut D ⊆ F · Tiling Number τ&quot;]
+    DB[&quot;DLSA = 传统双缓冲&lt;br/&gt;按首次需要排序&quot;]
+  end
+  subgraph S2[&quot;阶段二 SA：LFA 固定，搜索 DLSA（决定何时搬）&quot;]
+    DLSA[&quot;DRAM Tensor Order π&lt;br/&gt;Living Duration (s_t, e_t)&quot;]
+  end
+  subgraph EV[&quot;评估器（带 Living Duration 语义）&quot;]
+    TL[&quot;三个 max 约束排 DRAM 时间轴&lt;br/&gt;计算 tile 的启动条件&quot;]
+    ED[&quot;Energy × Delay&quot;]
+  end
+  subgraph OUT[&quot;输出&quot;]
+    IR[&quot;IR Generator → Instruction Generator&quot;]
+    INSN[&quot;指令 + 报告 + 方案&quot;]
+  end
+  HW --&gt; BL
+  MD --&gt; BL
+  BL --&gt;|&quot;缓冲上限&quot;| LFA
+  LFA --&gt; DB
+  DB --&gt;|&quot;LFA 固定 · DRAM 张量集合（种类 / 数量 / 字节）&quot;| DLSA
+  DLSA --&gt; TL
+  TL --&gt; ED
+  ED --&gt;|&quot;Cost_temp 与 Cost_best 比较&quot;| BL
+  BL --&gt;|&quot;停止：输出最优编码&quot;| IR
+  IR --&gt; INSN
+  classDef f02in fill:#fff3e0,stroke:#ef6c00,color:#000;
+  classDef f02ba fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef f02s1 fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef f02s2 fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef f02ev fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  classDef f02out fill:#eceff1,stroke:#607d8b,color:#000;
+  class HW,MD f02in;
+  class BL f02ba;
+  class LFA,DB f02s1;
+  class DLSA f02s2;
+  class TL,ED f02ev;
+  class IR,INSN f02out;
+</code></pre>
+
+<p>图 A（§5）：SoMa 的整体机制——前四个属性（LFA）决定”有哪些 DRAM 张量”，后两个属性（DLSA：Tensor Order 与 Living Duration）决定”它们何时搬”；两阶段搜索由外层 Buffer Allocator 每轮让出 10% 缓冲来耦合。看这张图要抓住的一点：<strong>第二阶段只改时间轴、不改字节数</strong>，所以它的收益全在延迟（Energy × Delay 中的 Delay），而不在 DRAM 能耗。</p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
 <tr>
@@ -843,6 +891,61 @@
 <td>最后写出</td>
 </tr>
 </tbody></table>
+<div class="f02b-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;margin:14px 0;color:#222;overflow-x:auto;">
+<style>
+.f02b-fig .f02b-title{font-size:15px;font-weight:bold;color:#222;margin:0 0 4px 0;}
+.f02b-fig .f02b-legend{font-size:12px;color:#222;line-height:1.9;margin:0 0 8px 0;}
+.f02b-fig .f02b-sw{display:inline-block;width:12px;height:12px;border:1px solid #90a4ae;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;}
+.f02b-fig .f02b-panels{display:flex;gap:16px;align-items:flex-start;}
+.f02b-fig .f02b-panel{background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:6px 8px;}
+.f02b-fig .f02b-h{font-size:13px;font-weight:bold;color:#222;text-align:center;margin:0 0 4px 0;}
+.f02b-fig .f02b-row{display:flex;align-items:center;height:22px;}
+.f02b-fig .f02b-name{width:40px;font-size:12px;font-weight:bold;color:#222;}
+.f02b-fig .f02b-meta{width:150px;font-size:11px;color:#222;}
+.f02b-fig .f02b-track{position:relative;width:276px;height:20px;background:#eceff1;border:1px solid #cfd8dc;}
+.f02b-fig .f02b-head{display:flex;align-items:center;height:20px;}
+.f02b-fig .f02b-head .f02b-track{background:#e3f2fd;border-color:#90caf9;}
+.f02b-fig .f02b-tick{position:absolute;top:0;width:66px;text-align:center;font-size:11px;line-height:20px;color:#222;border-right:1px dashed #90caf9;}
+.f02b-fig .f02b-inf{position:absolute;top:0;left:264px;width:12px;font-size:11px;line-height:20px;color:#222;text-align:center;}
+.f02b-fig .f02b-col{position:absolute;top:0;bottom:0;width:66px;border-right:1px dashed #cfd8dc;}
+.f02b-fig .f02b-bar{position:absolute;top:2px;height:16px;background:#90caf9;border:1px solid #1565c0;border-radius:2px;font-size:10px;line-height:16px;color:#222;text-align:center;overflow:hidden;white-space:nowrap;}
+.f02b-fig .f02b-bar.f02b-w{background:#b0bec5;border-color:#546e7a;}
+.f02b-fig .f02b-bar.f02b-hot{background:#ffe082;border-color:#f9a825;font-weight:bold;}
+.f02b-fig .f02b-note{font-size:12px;color:#222;margin:8px 0 0 0;line-height:1.7;}
+</style>
+<p class="f02b-title">图 B（§6.2）：两层网络 10 个 DRAM 张量的 Living Duration 甘特条——横轴是 tile 编号（A1=0，A2=1，B1=2，B2=3），条 = 张量占用缓冲的区间 [s_t, e_t)</p>
+<p class="f02b-legend"><span class="f02b-sw" style="background:#b0bec5"></span>权重加载<span class="f02b-sw" style="background:#90caf9"></span>ifmap 加载 / ofmap 写回<span class="f02b-sw" style="background:#ffe082"></span>SoMa 第二阶段调整的张量；虚线 = tile 边界；表头括号内为该 tile 的计算时间（A 层 45 µs，B 层 30 µs）。字节与传输时间取自 §6.2 表（16 GB/s）。</p>
+<div class="f02b-panels">
+<div class="f02b-panel"><p class="f02b-h">传统双缓冲（π_c）</p>
+<div class="f02b-head"><div class="f02b-name"></div><div class="f02b-meta"></div><div class="f02b-track"><div class="f02b-tick" style="left:0">A1（45 µs）</div><div class="f02b-tick" style="left:66px">A2（45 µs）</div><div class="f02b-tick" style="left:132px">B1（30 µs）</div><div class="f02b-tick" style="left:198px;border-right:none">B2（30 µs）</div><div class="f02b-inf">∞</div></div></div>
+<div class="f02b-row"><div class="f02b-name">W_A</div><div class="f02b-meta">权重 160 KB · 10 µs · (0, 1)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar f02b-w" style="left:0;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_A1</div><div class="f02b-meta">ifmap 144 KB · 9 µs · (0, 1)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_A2</div><div class="f02b-meta">ifmap 144 KB · 9 µs · (0, 2)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_A1</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (0, 2)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">W_B</div><div class="f02b-meta">权重 960 KB · 60 µs · (1, 4)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar f02b-w" style="left:66px;width:198px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_B1</div><div class="f02b-meta">ifmap 96 KB · 6 µs · (1, 2)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:66px;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_A2</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (1, 3)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:66px;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_B2</div><div class="f02b-meta">ifmap 96 KB · 6 µs · (2, 3)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:132px;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_B1</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (2, 4)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:132px;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_B2</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (3, ∞)</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:198px;width:78px">→ ∞</div></div></div>
+</div>
+<div class="f02b-panel"><p class="f02b-h">SoMa 调整后（π_s）</p>
+<div class="f02b-head"><div class="f02b-name"></div><div class="f02b-meta"></div><div class="f02b-track"><div class="f02b-tick" style="left:0">A1（45 µs）</div><div class="f02b-tick" style="left:66px">A2（45 µs）</div><div class="f02b-tick" style="left:132px">B1（30 µs）</div><div class="f02b-tick" style="left:198px;border-right:none">B2（30 µs）</div><div class="f02b-inf">∞</div></div></div>
+<div class="f02b-row"><div class="f02b-name">W_A</div><div class="f02b-meta">权重 160 KB · 10 µs · (0, 1) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar f02b-w" style="left:0;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_A1</div><div class="f02b-meta">ifmap 144 KB · 9 µs · (0, 1) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_A2</div><div class="f02b-meta">ifmap 144 KB · 9 µs · (0, 2) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_A1</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (0, 2) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:0;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">W_B</div><div class="f02b-meta">权重 960 KB · 60 µs · <b>(0, 4)：Start 从 A2 提前到 A1</b></div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar f02b-hot" style="left:0;width:264px">可在 A1 期间开始加载</div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_B1</div><div class="f02b-meta">ifmap 96 KB · 6 µs · (1, 2) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:66px;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_A2</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (1, 3) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:66px;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">I_B2</div><div class="f02b-meta">ifmap 96 KB · 6 µs · (2, 3) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:132px;width:66px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_B1</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (2, 4) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:132px;width:132px"></div></div></div>
+<div class="f02b-row"><div class="f02b-name">O_B2</div><div class="f02b-meta">ofmap 96 KB · 6 µs · (3, ∞) 同</div><div class="f02b-track"><div class="f02b-col" style="left:66px"></div><div class="f02b-col" style="left:132px"></div><div class="f02b-col" style="left:198px"></div><div class="f02b-bar" style="left:198px;width:78px">→ ∞</div></div></div>
+</div>
+</div>
+<p class="f02b-note">看图要点：10 个 DRAM 张量里，SoMa 只改了 W_B 一行——Start 从 A2（tile 1）提前到 A1（tile 0），End 不变；其余 9 个张量的 Living Duration 与传统双缓冲完全相同。"可以开始"不等于"实际开始"：W_B 真正何时搬运还取决于它在 π 中排在前序张量 I_A2 之后。</p>
+</div>
+
 <p><strong>注意”可以开始”不等于”实际开始”</strong>【原文，§IV-A2】：实际开始时刻还取决于前序张量是否完成、依赖是否就绪。例如论文 Fig. 4 中 $I_{C2}$ 的 $Start$ 是 $C_1$，但前面的 $W_D$ 传输很长，实际到 $E_1$ 中段才开始；$W_B$ 的 $Start$ 是 $B$，前序张量虽早已完成，却仍要等到 $A_2$ 算完才能开始。</p>
 <h3 id="6-3-DRAM-时间轴的三个公式"><a href="#6-3-DRAM-时间轴的三个公式" class="headerlink" title="6.3 DRAM 时间轴的三个公式"></a>6.3 DRAM 时间轴的三个公式</h3><p><strong>【原文，§V-D】</strong> 对 DRAM 张量 $t$（按 $\pi$ 串行）：</p>
 <p>$$<br>t^{start}<em>t&#x3D;\max\Bigl(t^{end}</em>{prev(t)},\ \ T^{begin}<em>{tile(s_t)}\ \text{或}\ T^{end}</em>{prod(t)},\ \ t^{end}_{dep(t)}\Bigr),\qquad t^{end}_t&#x3D;t^{start}_t+\frac{V_t}{BW}<br>$$</p>
@@ -863,14 +966,14 @@
 </ul>
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：六属性中前四个决定"有哪些 DRAM 张量"，后两个决定"它们何时搬"；时间轴由三个 max 约束唯一确定，利用率的理想上界只取决于 $\sum T^c$ 与 $\sum T^d$ 的较小者。</div>
 
-<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><pre><code class=" mermaid">flowchart LR
-  H[硬件配置] --&gt; B[Buffer Allocator&lt;br/&gt;外层迭代]
-  M[模型描述] --&gt; B
-  B --&gt; S1[阶段一 SA&lt;br/&gt;搜索 LFA&lt;br/&gt;DLSA = 传统双缓冲]
-  S1 --&gt; S2[阶段二 SA&lt;br/&gt;LFA 固定&lt;br/&gt;搜索 DLSA]
-  S2 --&gt; E[评估器&lt;br/&gt;Energy × Delay]
+<h2 id="7-算法执行流程"><a href="#7-算法执行流程" class="headerlink" title="7. 算法执行流程"></a>7. 算法执行流程</h2><h3 id="7-1-整体流程"><a href="#7-1-整体流程" class="headerlink" title="7.1 整体流程"></a>7.1 整体流程</h3><pre><code class=" mermaid">graph LR
+  H[&quot;硬件配置&quot;] --&gt; B[&quot;Buffer Allocator&lt;br/&gt;外层迭代&quot;]
+  M[&quot;模型描述&quot;] --&gt; B
+  B --&gt; S1[&quot;阶段一 SA&lt;br/&gt;搜索 LFA&lt;br/&gt;DLSA = 传统双缓冲&quot;]
+  S1 --&gt; S2[&quot;阶段二 SA&lt;br/&gt;LFA 固定&lt;br/&gt;搜索 DLSA&quot;]
+  S2 --&gt; E[&quot;评估器&lt;br/&gt;Energy × Delay&quot;]
   E --&gt;|Cost_temp| B
-  B --&gt;|两轮无改进| O[方案 / 报告 / IR → 指令]
+  B --&gt;|两轮无改进| O[&quot;方案 / 报告 / IR → 指令&quot;]
 </code></pre>
 
 <p><strong>【原文，§V-A、§V-B】</strong></p>
@@ -1084,6 +1187,96 @@
 </tr>
 </tbody></table>
 <p>总时长 <strong>175 µs</strong>（1.154×），计算忙 85.7%，DRAM 忙 70.9%。与 §6.4 的下界 150 µs 相差 25 µs &#x3D; 开头 19 µs 不可重叠加载 + 结尾 6 µs 写回，已无任何计算停顿。这与论文报告的第二阶段平均 1.16× 同一量级。【推演】</p>
+<div class="f02c-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;margin:14px 0;color:#222;overflow-x:auto;">
+<style>
+.f02c-fig .f02c-title{font-size:15px;font-weight:bold;color:#222;margin:0 0 4px 0;}
+.f02c-fig .f02c-legend{font-size:12px;color:#222;line-height:1.9;margin:0 0 8px 0;}
+.f02c-fig .f02c-cards{display:grid;grid-template-columns:repeat(2,minmax(230px,1fr));gap:8px;}
+.f02c-fig .f02c-card{border:1px solid #e0e0e0;border-left-width:5px;border-radius:6px;padding:8px;background:#fff;}
+.f02c-fig .f02c-card.f02c-wide{grid-column:1/-1;}
+.f02c-fig .f02c-card.f02c-base{border-left-color:#607d8b;}
+.f02c-fig .f02c-card.f02c-look{border-left-color:#f9a825;background:#fffde7;}
+.f02c-fig .f02c-card.f02c-op{border-left-color:#1565c0;background:#f3f8fd;}
+.f02c-fig .f02c-card.f02c-res{border-left-color:#2e7d32;background:#f1f8f1;}
+.f02c-fig .f02c-card.f02c-bad{border-left-color:#c62828;background:#fff3f3;}
+.f02c-fig .f02c-step{font-size:13px;font-weight:bold;color:#222;}
+.f02c-fig .f02c-desc{font-size:12px;color:#222;line-height:1.65;margin:4px 0;}
+.f02c-fig .f02c-chip{display:inline-block;font-size:11px;background:#eceff1;border:1px solid #e0e0e0;border-radius:3px;padding:1px 6px;color:#222;margin:2px 4px 2px 0;}
+.f02c-fig .f02c-chip.f02c-hot{background:#ffe082;border-color:#f9a825;font-weight:bold;}
+.f02c-fig .f02c-chip.f02c-red{background:#ef9a9a;border-color:#c62828;}
+.f02c-fig .f02c-chip.f02c-green{background:#c8e6c9;border-color:#2e7d32;}
+.f02c-fig .f02c-tl{display:block;margin:4px auto 0 auto;}
+.f02c-fig .f02c-note{font-size:12px;color:#222;margin:8px 0 0 0;line-height:1.7;}
+</style>
+<p class="f02c-title">图 C（§7.3）：DRAM 时序状态机——传统双缓冲 202 µs → 调整 Tensor Order + Living Duration 后 175 µs</p>
+<p class="f02c-legend">横轴 0–240 µs（2 px = 1 µs），上轨 DRAM、下轨计算阵列；<span class="f02c-chip f02c-hot" style="margin-left:10px">黄</span>SoMa 调整的 W_B<span class="f02c-chip f02c-red">红</span>计算停等<span class="f02c-chip f02c-green">绿</span>计算 tile。时间轴里每个区间的起止与正文 §7.3 两张事件表逐行一致。</p>
+<div class="f02c-cards">
+<div class="f02c-card f02c-wide f02c-base"><div class="f02c-step">① 方案一：传统双缓冲（π_c，W_B 的 s_t = A2）—— 谁先可开始就先推进谁</div><div class="f02c-desc">W_A 0→10、I_A1 10→19、I_A2 19→28；A1 19→64 期间 DRAM 空闲 28→64（36 µs）。W_B 必须等 A2 开始（64）才能启动，70→130；I_B1 130→136。B1 需要 W_B（130）与 I_B1（136），于是 109→136 停等 27 µs。总 202 µs，计算忙 150 µs（74.3%），DRAM 忙 124 µs（61.4%）。</div>
+<svg class="f02c-tl" viewBox="0 0 540 82" style="width:100%;max-width:540px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<text x="4" y="17" font-size="10" fill="#222">DRAM</text>
+<text x="4" y="47" font-size="10" fill="#222">计算</text>
+<rect x="50" y="4" width="480" height="18" fill="#eceff1" stroke="#cfd8dc"/>
+<rect x="50" y="34" width="480" height="18" fill="#eceff1" stroke="#cfd8dc"/>
+<rect x="50" y="5" width="20" height="16" fill="#b0bec5" stroke="#546e7a"/><text x="60" y="16" font-size="7" fill="#222" text-anchor="middle">W_A</text>
+<rect x="70" y="5" width="18" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="88" y="5" width="18" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="178" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="190" y="5" width="120" height="16" fill="#b0bec5" stroke="#546e7a"/><text x="250" y="16" font-size="9" fill="#222" text-anchor="middle">W_B 70→130</text>
+<rect x="310" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="322" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="334" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="382" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="442" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="88" y="35" width="90" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="133" y="46" font-size="9" fill="#222" text-anchor="middle">A1</text>
+<rect x="178" y="35" width="90" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="223" y="46" font-size="9" fill="#222" text-anchor="middle">A2</text>
+<rect x="268" y="35" width="54" height="16" fill="#ef9a9a" stroke="#c62828"/><text x="295" y="46" font-size="9" fill="#222" text-anchor="middle">停等 27</text>
+<rect x="322" y="35" width="60" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="352" y="46" font-size="9" fill="#222" text-anchor="middle">B1</text>
+<rect x="382" y="35" width="60" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="412" y="46" font-size="9" fill="#222" text-anchor="middle">B2</text>
+<rect x="106" y="5" width="72" height="16" fill="none" stroke="#f9a825" stroke-width="1.5" stroke-dasharray="3,2"/>
+<text x="142" y="31" font-size="9" fill="#222" text-anchor="middle">空闲 36 µs</text>
+<line x1="350" y1="2" x2="350" y2="58" stroke="#2e7d32" stroke-dasharray="3,3"/>
+<text x="346" y="68" font-size="9" fill="#2e7d32" text-anchor="end">下界 150</text>
+<line x1="454" y1="2" x2="454" y2="58" stroke="#c62828" stroke-width="1.5"/>
+<text x="458" y="68" font-size="9" fill="#c62828">总 202 µs</text>
+<line x1="50" y1="54" x2="50" y2="58" stroke="#222"/><line x1="150" y1="54" x2="150" y2="58" stroke="#222"/><line x1="250" y1="54" x2="250" y2="58" stroke="#222"/><line x1="350" y1="54" x2="350" y2="58" stroke="#222"/><line x1="450" y1="54" x2="450" y2="58" stroke="#222"/>
+<text x="50" y="79" font-size="9" fill="#222" text-anchor="middle">0</text><text x="150" y="79" font-size="9" fill="#222" text-anchor="middle">50</text><text x="250" y="79" font-size="9" fill="#222" text-anchor="middle">100</text><text x="450" y="79" font-size="9" fill="#222" text-anchor="middle">200 µs</text>
+</svg></div>
+<div class="f02c-card f02c-look"><div class="f02c-step">② 观察：哪里有窗口、哪个张量依赖最少</div><div class="f02c-desc">A1 计算期间 DRAM 空闲 <span class="f02c-chip f02c-hot">36 µs</span>；W_B 是依赖最少的大张量——只需 <span class="f02c-chip">s_t ≤ B1</span> 即可开始，但传输需要 <span class="f02c-chip f02c-hot">60 µs</span>。把它挪进 A1 的空闲窗口，就能削峰填谷而不增加带宽。</div></div>
+<div class="f02c-card f02c-op"><div class="f02c-step">③ 算子 1：改 DRAM Tensor Order</div><div class="f02c-desc">把 W_B 移到 O_A1 之前——这决定 W_B <b>实际排在哪个前序张量之后</b>。<br/><span class="f02c-chip">π_c：W_A, I_A1, I_A2, O_A1, W_B, I_B1, …</span><br/><span class="f02c-chip f02c-hot">π_s：W_A, I_A1, I_A2, W_B, O_A1, I_B1, O_A2, I_B2, O_B1, O_B2</span></div></div>
+<div class="f02c-card f02c-op"><div class="f02c-step">④ 算子 2：改 Living Duration</div><div class="f02c-desc">W_B 的 <span class="f02c-chip f02c-hot">(s_t, e_t)：(1, 4) → (0, 4)</span>，Start 由 A2 提前到 A1——这决定它<b>最早可以何时搬</b>。按三个 max 约束，最早可开始 = max(前序 I_A2 完成 28，A1 开始 19) = <span class="f02c-chip f02c-hot">28 µs</span>。</div></div>
+<div class="f02c-card f02c-wide f02c-res"><div class="f02c-step">⑤ 重新推进 → 175 µs（1.154×）</div><div class="f02c-desc">W_B 28→88 填满 A1 窗口；O_A1 88→94、I_B1 94→100；B1 在 109 开始时 W_B（88）与 I_B1（100）均已就绪 → 无停等。总 175 µs，计算忙 85.7%，DRAM 忙 70.9%；距下界 150 µs 还差 25 µs = 开头 19 µs 不可重叠加载 + 结尾 6 µs 写回。</div>
+<svg class="f02c-tl" viewBox="0 0 540 82" style="width:100%;max-width:540px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<text x="4" y="17" font-size="10" fill="#222">DRAM</text>
+<text x="4" y="47" font-size="10" fill="#222">计算</text>
+<rect x="50" y="4" width="480" height="18" fill="#eceff1" stroke="#cfd8dc"/>
+<rect x="50" y="34" width="480" height="18" fill="#eceff1" stroke="#cfd8dc"/>
+<rect x="50" y="5" width="20" height="16" fill="#b0bec5" stroke="#546e7a"/><text x="60" y="16" font-size="7" fill="#222" text-anchor="middle">W_A</text>
+<rect x="70" y="5" width="18" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="88" y="5" width="18" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="106" y="5" width="120" height="16" fill="#ffe082" stroke="#f9a825" stroke-width="1.5"/><text x="166" y="16" font-size="9" fill="#222" text-anchor="middle">W_B 28→88</text>
+<rect x="226" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="238" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="268" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="280" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="328" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="388" y="5" width="12" height="16" fill="#90caf9" stroke="#1565c0"/>
+<rect x="88" y="35" width="90" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="133" y="46" font-size="9" fill="#222" text-anchor="middle">A1</text>
+<rect x="178" y="35" width="90" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="223" y="46" font-size="9" fill="#222" text-anchor="middle">A2</text>
+<rect x="268" y="35" width="60" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="298" y="46" font-size="8" fill="#222" text-anchor="middle">B1 无停等</text>
+<rect x="328" y="35" width="60" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="358" y="46" font-size="9" fill="#222" text-anchor="middle">B2</text>
+<text x="228" y="31" font-size="9" fill="#222" text-anchor="middle">W_B 填满 A1 期间的 DRAM 空闲窗口</text>
+<line x1="350" y1="2" x2="350" y2="58" stroke="#2e7d32" stroke-dasharray="3,3"/>
+<text x="346" y="68" font-size="9" fill="#2e7d32" text-anchor="end">下界 150</text>
+<line x1="400" y1="2" x2="400" y2="58" stroke="#c62828" stroke-width="1.5"/>
+<text x="404" y="68" font-size="9" fill="#c62828">总 175 µs</text>
+<line x1="50" y1="54" x2="50" y2="58" stroke="#222"/><line x1="150" y1="54" x2="150" y2="58" stroke="#222"/><line x1="250" y1="54" x2="250" y2="58" stroke="#222"/><line x1="350" y1="54" x2="350" y2="58" stroke="#222"/><line x1="450" y1="54" x2="450" y2="58" stroke="#222"/>
+<text x="50" y="79" font-size="9" fill="#222" text-anchor="middle">0</text><text x="150" y="79" font-size="9" fill="#222" text-anchor="middle">50</text><text x="250" y="79" font-size="9" fill="#222" text-anchor="middle">100</text><text x="450" y="79" font-size="9" fill="#222" text-anchor="middle">200 µs</text>
+</svg></div>
+<div class="f02c-card f02c-bad"><div class="f02c-step">⑥ 被淘汰的候选</div><div class="f02c-desc"><span class="f02c-chip f02c-red">W_B 提到最前（s_t = 0，排在 W_A 之前）</span> → A1 推迟 60 µs 开始 → 总 <b>235 µs</b>，劣于方案一。<br/><span class="f02c-chip f02c-red">只改 Living Duration、不改顺序</span>（W_B 仍在 O_A1 之后）→ DRAM 队列串行，无任何变化，仍 <b>202 µs</b>。<br/>两个 DLSA 算子必须配合：Living Duration 决定"可以何时搬"，Tensor Order 决定"实际排在谁后面"。</div></div>
+</div>
+<p class="f02c-note">看图要点：对比 ① 与 ⑤ 的两条时间轴——计算轨上的红色停等消失了，DRAM 轨上 W_B 从 A2 期间整体左移到 A1 的空闲窗口；两条轴的 DRAM 字节数完全相同（1984 KB），SoMa 第二阶段改的只是时间。</p>
+</div>
+
 <p><strong>方案三：第一阶段改变 LFA 的对照</strong>。若把 DRAM Cut 去掉（$\mathcal{F}&#x3D;\mathcal{D}&#x3D;{}$，A、B 融合，$\tau&#x3D;2$）：tile 顺序变为 $A1,B1,A2,B2$，$W_B$ 必须在 B1 前就绪，而 B1 紧随 A1 之后，A1 只有 45 µs，装不下 60 µs 的 $W_B$ → B1 停等 15 µs，总时长 190 µs【推演，手算】；$\tau&#x3D;1$ 时同样 190 µs。但它<strong>少搬 384 KB</strong>（无 $O_A$ 写回与 $I_B$ 回读）：融合方案 1600 KB，DRAM Cut 方案 1984 KB。</p>
 <p><strong>三方案的 Pareto 分析</strong>：</p>
 <table>
@@ -1217,6 +1410,56 @@
 <li><strong>不增加带宽</strong>：所有收益都在既定带宽下取得。</li>
 </ul>
 <h3 id="9-5-能耗口径的分解"><a href="#9-5-能耗口径的分解" class="headerlink" title="9.5 能耗口径的分解"></a>9.5 能耗口径的分解</h3><p><strong>【推演】</strong> 设 DRAM 每字节能耗 $e_d$、计算每 MAC 能耗 $e_c$，总能耗近似 $E&#x3D;e_d\cdot Q_{\text{off}}+e_c\cdot Ops$（忽略 GBUF &#x2F; L0 访问）。第二阶段只改时序，$Q_{\text{off}}$ 与 $Ops$ 都不变，故 $\Delta E_{\text{stage2}}&#x3D;0$；第一阶段把 LG 数从 13.0 降到 2.5，主要减少 fmap 往返（DRAM 能耗 −44.3%），同时 tile 变大减少了核内重复读取与 halo 重算（Core Array 能耗 −34.8%），合成 −37.3%（§VI-B1）。若目标硬件的 $e_d&#x2F;e_c$ 比论文平台更高（端侧 DDR 相对片上计算更贵），第一阶段的能耗收益会更显著，而第二阶段对能耗仍然没有贡献——这与论文两处报告的 37.3% 完全一致。</p>
+<div class="f02d-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;margin:14px 0;color:#222;overflow-x:auto;">
+<svg class="f02d" viewBox="0 0 680 448" style="width:100%;max-width:680px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<text x="12" y="20" font-size="14" font-weight="bold" fill="#222">图 D（§9.2）：两阶段收益分解——性能 1.82× → 2.11×，能耗 −37.3%（六个负载的算术平均）</text>
+<text x="12" y="46" font-size="12" font-weight="bold" fill="#222">性能（相对基线，×）—— 第二阶段在第一阶段之上再乘 1.16×（1.82 × 1.16 = 2.11）</text>
+<text x="12" y="66" font-size="12" fill="#222">基线（传统双缓冲）</text>
+<rect x="150" y="52" width="190" height="20" fill="#eceff1" stroke="#607d8b"/>
+<text x="346" y="66" font-size="12" fill="#222">1.00×</text>
+<text x="12" y="92" font-size="12" fill="#222">第一阶段（LFA：融合与 tile 划分）</text>
+<rect x="150" y="78" width="345" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="501" y="92" font-size="12" fill="#222">1.82×</text>
+<text x="12" y="118" font-size="12" fill="#222">第一 + 第二阶段（DLSA：时序）</text>
+<rect x="150" y="104" width="400" height="20" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="556" y="118" font-size="12" fill="#222">2.11×</text>
+<text x="12" y="152" font-size="12" font-weight="bold" fill="#222">能耗变化（相对基线，负值为节省）—— 第二阶段只改时序、不改字节，能耗 ≈ 0</text>
+<text x="12" y="172" font-size="12" fill="#222">Core Array（tile 更大、halo 重算更少）</text>
+<rect x="150" y="158" width="314" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="470" y="172" font-size="12" fill="#222">−34.8%</text>
+<text x="12" y="198" font-size="12" fill="#222">DRAM（LG 数 13.0 → 2.5，fmap 往返更少）</text>
+<rect x="150" y="184" width="400" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="556" y="198" font-size="12" fill="#222">−44.3%</text>
+<text x="12" y="224" font-size="12" fill="#222">合计（第一阶段 = 总体）</text>
+<rect x="150" y="210" width="337" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="493" y="224" font-size="12" fill="#222">−37.3%</text>
+<text x="12" y="250" font-size="12" fill="#222">第二阶段（DLSA）</text>
+<rect x="150" y="236" width="3" height="20" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="159" y="250" font-size="12" fill="#222">≈0</text>
+<text x="12" y="282" font-size="12" font-weight="bold" fill="#222">各负载加速比（×，按正文 §9.2 口径核对的顺序；算术平均 12.64 / 6 = 2.107）</text>
+<text x="12" y="301" font-size="11" fill="#222">负载 1</text>
+<rect x="150" y="290" width="329" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="485" y="301" font-size="11" fill="#222">2.15</text>
+<text x="12" y="321" font-size="11" fill="#222">负载 2</text>
+<rect x="150" y="310" width="334" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="490" y="321" font-size="11" fill="#222">2.18</text>
+<text x="12" y="341" font-size="11" fill="#222">负载 3</text>
+<rect x="150" y="330" width="308" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="464" y="341" font-size="11" fill="#222">2.01</text>
+<text x="12" y="361" font-size="11" fill="#222">负载 4</text>
+<rect x="150" y="350" width="400" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="556" y="361" font-size="11" fill="#222">2.61</text>
+<text x="12" y="381" font-size="11" fill="#222">负载 5</text>
+<rect x="150" y="370" width="391" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="547" y="381" font-size="11" fill="#222">2.55</text>
+<text x="12" y="401" font-size="11" fill="#222">负载 6</text>
+<rect x="150" y="390" width="175" height="14" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="331" y="401" font-size="11" fill="#222">1.14</text>
+<text x="12" y="424" font-size="12" fill="#222">对照 §7.3 手推例子：传统双缓冲 202 µs → SoMa 175 µs（1.154×），与第二阶段平均 1.16× 同一量级；距离理论上界 3.1%。</text>
+<text x="12" y="440" font-size="11" fill="#222">看图要点：能耗节省全部来自第一阶段（更少 DRAM 字节）；第二阶段的贡献只体现在延迟——把 DMA 与计算的重叠推近理论上界。</text>
+</svg>
+</div>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>

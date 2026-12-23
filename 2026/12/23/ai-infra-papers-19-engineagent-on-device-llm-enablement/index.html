@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities（Zhengxiang Huang、Yujie Sun、Shengheng Chen、Zhaode Wang、Chaoyue Niu（通讯作者）、Zeyu">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T10:00:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:13:13.292Z">
+<meta property="article:modified_time" content="2026-12-23T09:41:29.405Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="Compiler">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          30k 字
+          39k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          248 分钟
+          322 分钟
         
       </span>
     
@@ -544,6 +544,43 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：两项预先构建的产物解决的是两个不同的问题——索引解决"改哪里才完整"，技能解决"怎么验证才可信"；消融表明二者互补，缺任何一个成功率都会从 9/12 下降（§5.6）。</div>
 
+<p><strong>图 A（§5）：EngineAgent 两阶段整体机制——阶段 A 用引擎快照和已支持模型预先构建”索引 + 技能”，阶段 B 对每个新模型做差异分析、逐层实现、逐层审查与真机验证</strong></p>
+<pre><code class=" mermaid">graph TD
+  subgraph PA[&quot;阶段 A：预构建（模型无关，每个引擎快照执行一次）&quot;]
+    CG[&quot;引擎快照&lt;br/&gt;CodeGraph&quot;] --&gt; IX[&quot;索引构建 Agent&lt;br/&gt;切分导出 / 执行两个子图&lt;br/&gt;种子 → 沿 CodeGraph 扩展 → 自审&quot;]
+    IX --&gt; RA[&quot;只读索引 auditor&lt;br/&gt;验证子图完整性与依据&quot;]
+    RA --&gt; IDX[&quot;九层层级索引&lt;br/&gt;导出 L1–L8 / 执行 L1–L9&lt;br/&gt;按 CPU、Vulkan、OpenCL、QNN 实例化&quot;]
+    SM[&quot;已支持模型 + 真机&quot;] --&gt; SK[&quot;技能构建 Agent&quot;]
+    SK --&gt; BS[&quot;构建技能&lt;br/&gt;导出工作流、构建与部署工作流&quot;]
+    SK --&gt; UT[&quot;逐层单元测试&lt;br/&gt;导出 L1–L8 / 执行 L1–L9&quot;]
+    SK --&gt; DS[&quot;few-shot 调试技能&lt;br/&gt;症状 → 恢复动作，按层与后端&quot;]
+  end
+  subgraph PB[&quot;阶段 B：主循环（每个新模型执行一次）&quot;]
+    NM[&quot;新模型&quot;] --&gt; DA[&quot;差异分析&lt;br/&gt;对照最相近的已支持模型&quot;]
+    DA --&gt; PL[&quot;逐层修改计划&lt;br/&gt;差异映射到层与实例化&quot;]
+    PL --&gt; B[&quot;builder&lt;br/&gt;按层顺序实现 + 自验证&quot;]
+    B --&gt; AU[&quot;auditor&lt;br/&gt;每层执行预构建单元测试&quot;]
+    AU --&gt;|&quot;某层失败：最早失败层 + 设备侧证据&quot;| DG[&quot;debugger&lt;br/&gt;检索调试技能，给出诊断证据&quot;]
+    DG --&gt;|&quot;恢复建议&quot;| B
+    AU --&gt;|&quot;全部层通过&quot;| E2E[&quot;真机端到端验证&lt;br/&gt;导出 → 部署 → 执行&quot;]
+    E2E --&gt;|&quot;失败&quot;| DG
+    E2E --&gt;|&quot;通过&quot;| RV[&quot;规则验证器（非 Agent）&lt;br/&gt;设备 logit 与 PyTorch 参考比较&quot;]
+    RV --&gt;|&quot;偏差超过容差：拒绝&quot;| DG
+    RV --&gt;|&quot;偏差在容差内：接受&quot;| OK[&quot;适配完成&quot;]
+  end
+  IDX -. 索引 .-&gt; DA
+  BS -. 构建技能 .-&gt; B
+  UT -. 单元测试 .-&gt; AU
+  DS -. 调试技能 .-&gt; DG
+  classDef pre fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef loop fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef check fill:#e8f5e9,stroke:#2e7d32,color:#000;
+  class CG,IX,RA,IDX,SM,SK,BS,UT,DS pre
+  class NM,DA,PL,B,DG loop
+  class AU,E2E,RV,OK check
+</code></pre>
+
+<p>看这张图要抓住的一点：蓝色阶段 A 的三件产物（索引、单元测试、调试技能）都是模型无关、可以提前用已支持模型验证好的；橙色阶段 B 对每个新模型只做”差异 → 逐层实现 → 审查”，审查发生在每一层而不是只在最后，最终由绿色的非 Agent 规则验证器按数值容差拍板。</p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><p>【原文】论文没有给出任何显式公式，系统也不是优化问题。为了把表 3、表 4 的数字读透，本节建立一个”成功率 × 时间 × 成本”的评价模型，并把 75% 与 33.3% 在 12 个任务上的差异算成可比较的量。以下内容全部属于【推演】，不是论文结论。</p>
 <h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
@@ -748,6 +785,108 @@
 <p>伪代码（【推导】依据 §4.4 的文字整理）：</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><code class="hljs text"># 阶段 A：预构建<br>index = build_index(CodeGraph(engine_snapshot), layers = L1..L9)   # 切分阶段 → 逐层种子 → 扩展<br>index = self_review(index); require read_only_auditor(index).pass<br>build_skills = validate_workflows(export, build_and_deploy, using = supported_model, on = device)<br>unit_tests   = build_tests(index)        # 导出 L1–L8，执行 L1–L9，按实例化分别构建<br>debug_skills = summarize(symmetric_failures, recovery_actions, per layer &amp; backend)<br><br># 阶段 B：主循环<br>diff = difference_analysis(new_model, supported_models)<br>plan = map_to_layers(diff, index)        # &#123;Lk: [修改项], instantiation: text/mm, CPU/Vulkan/...&#125;<br>done = []<br>for Lk in plan.order:                    # 通常自顶向下<br>    builder.implement(Lk, index[Lk], build_skills, debug_skills)<br>    builder.self_validate(Lk, unit_tests[Lk])<br>    repeat:<br>        res = auditor.check(Lk, unit_tests[Lk])          # 返回最早失败层 + 设备侧证据<br>        if res.pass: break<br>        advice = debugger.diagnose(Lk = res.earliest_fail, backend, logs, debug_skills)<br>        builder.fix(advice)<br>    done.append(Lk)<br>repeat:<br>    res = auditor.end_to_end(export, deploy, exec)       # 真机<br>    if res.pass: break<br>    advice = debugger.diagnose(res, debug_skills); builder.fix(advice)<br>return rule_verifier.logit_compare(device_logits, torch_reference, tolerance)<br></code></pre></td></tr></table></figure>
 
+<div class="f19-figB">
+<style>
+.f19-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f19-figB .f19-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f19-figB .f19-legend{font-size:12px;margin-bottom:8px;}
+.f19-figB .f19-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f19-figB .f19-legend .f19-chip:first-child{margin-left:0;}
+.f19-figB .f19-wrap{overflow-x:auto;margin-bottom:10px;}
+.f19-figB .f19-grid{display:inline-grid;grid-template-columns:44px 168px 60px 70px 70px 320px;gap:3px;}
+.f19-figB .f19-cell{height:34px;line-height:34px;padding:0 6px;font-size:12px;background:#eceff1;border:1px solid #e0e0e0;border-radius:3px;white-space:nowrap;}
+.f19-figB .f19-h{background:#fff;font-weight:bold;}
+.f19-figB .f19-lv{font-weight:bold;background:#fff;}
+.f19-figB .f19-exp{background:#e3f2fd;text-align:center;}
+.f19-figB .f19-exe{background:#c8e6c9;text-align:center;}
+.f19-figB .f19-inst{background:#ffe0b2;}
+.f19-figB .f19-none{color:#9e9e9e;text-align:center;}
+.f19-figB .f19-flow{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;}
+.f19-figB .f19-card{flex:1 1 160px;min-width:160px;background:#fff;border:1px solid #e0e0e0;border-top:4px solid #1565c0;border-radius:4px;padding:6px 8px;font-size:12px;}
+.f19-figB .f19-card.f19-b{border-top-color:#ef6c00;}
+.f19-figB .f19-card.f19-d{border-top-color:#2e7d32;}
+.f19-figB .f19-card b{display:block;font-size:13px;margin-bottom:2px;}
+.f19-figB .f19-arrow{align-self:center;color:#555;font-weight:bold;padding:0 2px;}
+.f19-figB .f19-note{font-size:13px;margin-top:8px;}
+</style>
+<div class="f19-title">图 B（§7.1）：九层层级索引的"物理样子"——导出 / 执行两个阶段 × 输入级 / 图级 / 算子级 × 模型 / 后端实例化，以及消费这张索引的四个组件</div>
+<div class="f19-legend"><span class="f19-chip" style="background:#e3f2fd;"></span>导出阶段包含该层　<span class="f19-chip" style="background:#c8e6c9;"></span>执行阶段包含该层　<span class="f19-chip" style="background:#ffe0b2;"></span>按实例化分别构建子图　<span class="f19-chip" style="background:#eceff1;"></span>不包含 / 不区分实例化</div>
+<div class="f19-wrap">
+<div class="f19-grid">
+<div class="f19-cell f19-h">层</div>
+<div class="f19-cell f19-h">名称</div>
+<div class="f19-cell f19-h">层级</div>
+<div class="f19-cell f19-h">导出阶段</div>
+<div class="f19-cell f19-h">执行阶段</div>
+<div class="f19-cell f19-h">实例化维度</div>
+<div class="f19-cell f19-h">L1</div>
+<div class="f19-cell">chat 模板与分词</div>
+<div class="f19-cell f19-lv">输入级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-none">—</div>
+<div class="f19-cell f19-h">L2</div>
+<div class="f19-cell">多模态预处理</div>
+<div class="f19-cell f19-lv">输入级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-none">—</div>
+<div class="f19-cell f19-h">L3</div>
+<div class="f19-cell">模型配置</div>
+<div class="f19-cell f19-lv">图级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-inst">模型相关层：区分文本骨干 / 多模态实例化</div>
+<div class="f19-cell f19-h">L4</div>
+<div class="f19-cell">I/O 张量契约</div>
+<div class="f19-cell f19-lv">图级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-inst">模型相关层：区分文本骨干 / 多模态实例化</div>
+<div class="f19-cell f19-h">L5</div>
+<div class="f19-cell">模块映射</div>
+<div class="f19-cell f19-lv">图级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-none">—</div>
+<div class="f19-cell f19-h">L6</div>
+<div class="f19-cell">权重共享与 KV 共享</div>
+<div class="f19-cell f19-lv">图级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-none">—</div>
+<div class="f19-cell f19-h">L7</div>
+<div class="f19-cell">注意力与 KV cache</div>
+<div class="f19-cell f19-lv">算子级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-inst">CPU / Vulkan / OpenCL / QNN（后端相关层）</div>
+<div class="f19-cell f19-h">L8</div>
+<div class="f19-cell">算子包装</div>
+<div class="f19-cell f19-lv">算子级</div>
+<div class="f19-cell f19-exp">包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-inst">CPU / Vulkan / OpenCL / QNN（后端相关层）</div>
+<div class="f19-cell f19-h">L9</div>
+<div class="f19-cell">算子 kernel（硬件特定）</div>
+<div class="f19-cell f19-lv">算子级</div>
+<div class="f19-cell f19-none">不包含</div>
+<div class="f19-cell f19-exe">包含</div>
+<div class="f19-cell f19-inst">CPU / Vulkan / OpenCL / QNN（仅运行时，硬件特定 kernel）</div>
+</div>
+</div>
+<div class="f19-flow">
+<div class="f19-card"><b>① 索引构建 Agent → 只读索引 auditor（阶段 A）</b>输入引擎 CodeGraph 与九层定义；先切成导出 / 执行两个子图，逐层选种子、沿 CodeGraph 关系扩展、自审；输出上面这张"阶段 → 层 → 实例化 → 实体"的嵌套图索引，由只读 auditor 验证完整性与依据。</div>
+<div class="f19-arrow">→</div>
+<div class="f19-card f19-b"><b>② builder（阶段 B）</b>把新模型与最相近的已支持模型做差异分析，映射到索引得到逐层修改计划；按 L3 → … → L9 的顺序实现，每层完成后取回该层的层级知识、构建技能、单元测试与调试技能做自验证；状态是"已完成层集合"。</div>
+<div class="f19-arrow">→</div>
+<div class="f19-card f19-b"><b>③ auditor</b>每层完成后执行该层预构建的单元测试，失败时返回最早失败的层 + 设备侧证据；全部层通过后做覆盖导出、部署、设备执行的端到端验证。</div>
+<div class="f19-arrow">→</div>
+<div class="f19-card f19-d"><b>④ 设备验证 + 规则验证器</b>真机导出 → 交叉编译 → 部署 → 执行，取回 logit；非 Agent 的确定性验证器把设备 logit 与 PyTorch 参考比较，偏差超过预设数值容差就拒绝。</div>
+</div>
+<div class="f19-note">看这张图要抓住的一点：同一张九层表被两种方式切分——按阶段（导出 / 执行）和按实例化（模型 / 后端）；builder 的修改计划、auditor 的单元测试和真机验证都按"层"对齐，所以失败能被定位到最早违约的那一层，而不是只在端到端运行时才暴露。</div>
+</div>
+
 <h3 id="7-2-最小非平凡例子：把一个-RoPE-变体接入引擎"><a href="#7-2-最小非平凡例子：把一个-RoPE-变体接入引擎" class="headerlink" title="7.2 最小非平凡例子：把一个 RoPE 变体接入引擎"></a>7.2 最小非平凡例子：把一个 RoPE 变体接入引擎</h3><p>【推演】以下例子是本文设计的，用来展示主循环的每一步；论文里的真实案例（Qwen3.5-2B 的 Linear Attention 接入 llama.cpp–Vulkan，MiniCPM-V 4.6 的 vit_merger 接入 ExecuTorch–QNN）只描述了结论，没有逐步记录。数值均已核算。</p>
 <p><strong>问题设定。</strong> 目标模型 X 使用 GPT-J 式的<strong>交错 RoPE</strong>（interleaved：相邻两维 $(q_{2i},q_{2i+1})$ 作为一对旋转），而引擎快照只支持 GPT-NeoX 式的<strong>半分 RoPE</strong>（half-split：$(q_i, q_{i+d&#x2F;2})$ 作为一对）。参考模型是最相近的已支持模型 Qwen 式模型（半分 RoPE）。目标后端假设为 CPU 与 QNN 两个实例化。两者在位置 0 的输出相同，在位置 $m&gt;0$ 不同。以 $d&#x3D;4$、base $&#x3D;10000$、$q&#x3D;[1,2,3,4]$、$m&#x3D;1$ 为例，$\theta_0&#x3D;1$，$\theta_1&#x3D;10000^{-2&#x2F;4}&#x3D;0.01$：</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs text">交错：o0 = q0·cos1 − q1·sin1 = 0.5403 − 1.6829 = −1.1426    o1 = q1·cos1 + q0·sin1 = 1.0806 + 0.8415 = 1.9221<br>      o2 = q2·cos0.01 − q3·sin0.01 = 2.9999 − 0.0400 = 2.9599   o3 = q3·cos0.01 + q2·sin0.01 = 3.9998 + 0.0300 = 4.0298<br>半分：o0 = q0·cos1 − q2·sin1 = 0.5403 − 2.5244 = −1.9841    o2 = q2·cos1 + q0·sin1 = 1.6209 + 0.8415 = 2.4624<br>      o1 = q1·cos0.01 − q3·sin0.01 = 1.9999 − 0.0400 = 1.9599   o3 = q3·cos0.01 + q1·sin0.01 = 3.9998 + 0.0200 = 4.0198<br></code></pre></td></tr></table></figure>
@@ -871,6 +1010,70 @@
 <p><strong>第 3 步：端到端验证与第一次失败。</strong> auditor 执行导出、交叉编译、ADB 部署、真机运行，取回 logit 与 PyTorch 参考比较。结果：<strong>第一个生成 token 的 logit 一致（最大绝对误差约 $2\times10^{-3}$），第二个 token 起明显偏离（约 0.8）</strong>。auditor 拒绝。</p>
 <p><strong>第 4 步：debugger 诊断。</strong> 所有层的单元测试都通过，说明失败出在”层与层的组合”上，而不是单层契约。debugger 检索调试技能，命中”首 token 一致、后续偏离 → 检查位置相关层”的 few-shot；对照 7.2 开头的数值，位置 0 两种旋转相同、位置大于 0 不同，与症状吻合。于是定位到 L7：builder 在 2g 修改的是 L9 的<strong>独立</strong>旋转 kernel，但 CPU 运行时实际走的是 L7 的融合注意力路径，其内嵌旋转仍是半分模式——这正是 §1 所说的”加了算子定义却没实现硬件 kernel”的同类错误，只不过漏掉的是另一条执行路径。候选修复：在融合 kernel 中加入模式分支（改动小、与既有设计一致），或者强制走独立旋转算子（改动更小但性能退化）。选择前者。</p>
 <p><strong>第 5 步：修复、重验与通过。</strong> builder 修改 L7 融合 kernel 的旋转步骤，auditor 重新执行 L7、L9 的单元测试与端到端验证，logit 全部落在容差内；规则验证器接受。最终改动范围：L3、L4、L5、L6、L7、L8、L9（CPU 实例化）以及 L5 的 QNN 分解路径。若没有层级索引，builder 很可能在 2g 之后就认为”旋转 kernel 已经支持交错模式”而停止——这与表 2 中”修改了模型组件但漏掉导出–运行时传播”的失败模式相同。</p>
+<div class="f19-figC">
+<style>
+.f19-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f19-figC .f19-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f19-figC .f19-legend{font-size:12px;margin-bottom:8px;}
+.f19-figC .f19-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f19-figC .f19-legend .f19-chip:first-child{margin-left:0;}
+.f19-figC .f19-sub{font-weight:bold;font-size:13px;margin:6px 0 4px;}
+.f19-figC .f19-wrap{overflow-x:auto;margin-bottom:8px;}
+.f19-figC .f19-num{display:inline-grid;grid-template-columns:110px repeat(4,92px) 110px;gap:3px;}
+.f19-figC .f19-nc{height:30px;line-height:30px;padding:0 6px;font-size:12px;border:1px solid #e0e0e0;border-radius:3px;background:#fff;text-align:center;}
+.f19-figC .f19-nc.f19-lab{text-align:left;font-weight:bold;}
+.f19-figC .f19-nc.f19-same{background:#c8e6c9;}
+.f19-figC .f19-nc.f19-diff{background:#ef9a9a;}
+.f19-figC .f19-steps{display:flex;flex-direction:column;gap:6px;}
+.f19-figC .f19-step{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e0e0e0;border-left:6px solid #c8e6c9;border-radius:4px;padding:6px 10px;font-size:12.5px;}
+.f19-figC .f19-step.f19-fail{border-left-color:#ef9a9a;}
+.f19-figC .f19-step.f19-active{border-left-color:#ffe082;}
+.f19-figC .f19-badge{flex:0 0 84px;font-weight:bold;font-size:12px;}
+.f19-figC .f19-body{flex:1;min-width:0;}
+.f19-figC .f19-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;}
+.f19-figC .f19-chipx{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11.5px;border:1px solid #e0e0e0;background:#eceff1;}
+.f19-figC .f19-chipx.f19-ok{background:#c8e6c9;}
+.f19-figC .f19-chipx.f19-no{background:#ef9a9a;}
+.f19-figC .f19-chipx.f19-yes{background:#ffe082;}
+.f19-figC .f19-note{font-size:13px;margin-top:8px;}
+</style>
+<div class="f19-title">图 C（§7.2）：手推交错 RoPE 接入引擎——阶段 A 的索引与技能 → builder 跨层修改 → auditor 逐层检查 → 设备侧验证 → debugger 诊断与迭代</div>
+<div class="f19-legend">状态：<span class="f19-chip" style="background:#c8e6c9;"></span>已完 / 通过　<span class="f19-chip" style="background:#ffe082;"></span>当前活跃的决策（黄 = 采用，红 = 淘汰）　<span class="f19-chip" style="background:#ef9a9a;"></span>失败 / 被淘汰　<span class="f19-chip" style="background:#eceff1;"></span>待办</div>
+<div class="f19-sub">两种旋转对同一输入的输出（q = [1, 2, 3, 4]，d = 4，base = 10000，θ₀ = 1，θ₁ = 0.01）</div>
+<div class="f19-wrap">
+<div class="f19-num">
+<div class="f19-nc f19-lab">位置 m = 0</div>
+<div class="f19-nc f19-same">交错 o0 = 1</div>
+<div class="f19-nc f19-same">o1 = 2</div>
+<div class="f19-nc f19-same">o2 = 3</div>
+<div class="f19-nc f19-same">o3 = 4</div>
+<div class="f19-nc f19-same">半分同为 [1, 2, 3, 4]：位置 0 两者一致</div>
+<div class="f19-nc f19-lab">位置 m = 1（交错）</div>
+<div class="f19-nc f19-diff">o0 = −1.1426</div>
+<div class="f19-nc f19-diff">o1 = 1.9221</div>
+<div class="f19-nc f19-diff">o2 = 2.9599</div>
+<div class="f19-nc f19-diff">o3 = 4.0298</div>
+<div class="f19-nc f19-diff">相邻两维 (q2i, q2i+1) 成对旋转</div>
+<div class="f19-nc f19-lab">位置 m = 1（半分）</div>
+<div class="f19-nc f19-diff">o0 = −1.9841</div>
+<div class="f19-nc f19-diff">o1 = 1.9599</div>
+<div class="f19-nc f19-diff">o2 = 2.4624</div>
+<div class="f19-nc f19-diff">o3 = 4.0198</div>
+<div class="f19-nc f19-diff">(qi, qi+d/2) 成对旋转：四个位置都不同</div>
+</div>
+</div>
+<div class="f19-sub">主循环逐步状态（目标模型 X = 交错 RoPE；参考模型 = 半分 RoPE；后端 = CPU 与 QNN 两个实例化）</div>
+<div class="f19-steps">
+<div class="f19-step"><div class="f19-badge">第 0 步·已完</div><div class="f19-body"><b>阶段 A 的产物（已存在）。</b>索引里 L7–L9 按 CPU 与 QNN 分别实例化；每层有单元测试；调试技能里有一条 few-shot："首个 token logit 一致、后续 token 偏离 → 检查与位置相关的层（L7）"。</div></div>
+<div class="f19-step"><div class="f19-badge">第 1 步·已完</div><div class="f19-body"><b>差异分析与映射：</b>模型 X 的配置带交错 RoPE 标记，参考模型没有，差异映射到索引得到七层修改计划。<div class="f19-chips"><span class="f19-chipx f19-ok">L3 配置解析增加 RoPE 模式字段</span><span class="f19-chipx f19-ok">L4 cos/sin 缓存形状与 dtype 契约</span><span class="f19-chipx f19-ok">L5 导出器映射为带模式的 IR 节点</span><span class="f19-chipx f19-ok">L6 共享缓存按新模式计算</span><span class="f19-chipx f19-ok">L7 融合注意力 kernel 内嵌旋转</span><span class="f19-chipx f19-ok">L8 算子模式属性、形状、dtype 注册</span><span class="f19-chipx f19-ok">L9 CPU：NEON 交错配对 / QNN：退回 L5 分解</span></div><div class="f19-chips"><span class="f19-chipx f19-yes">方案 B（采用，CPU）：给既有融合注意力加模式参数，L7 与 L9 同步修改</span><span class="f19-chipx f19-no">方案 A（淘汰，CPU）：新增独立旋转算子、不改融合 kernel——引擎把旋转融合在注意力里，独立算子性能退化，且仍要改 L8、L9</span><span class="f19-chipx f19-yes">方案 A 的分解路线（采用，QNN）：假设不支持自定义融合 kernel，在 L5 分解为支持的乘加算子</span></div></div></div>
+<div class="f19-step"><div class="f19-badge">第 2 步·已完</div><div class="f19-body"><b>逐层实现与审查（builder 自验证 → auditor 执行预构建单元测试）：</b>八个子步骤全部通过。<div class="f19-chips"><span class="f19-chipx f19-ok">2a L3 配置字段被读出</span><span class="f19-chipx f19-ok">2b L4 形状推导单测</span><span class="f19-chipx f19-ok">2c L5 导出 2 层小模型，出现 N 个带正确属性的旋转节点</span><span class="f19-chipx f19-ok">2d L6 缓存数值与参考实现比较</span><span class="f19-chipx f19-ok">2e L7 单测只检查参数传递</span><span class="f19-chipx f19-ok">2f L8 算子注册测试</span><span class="f19-chipx f19-ok">2g L9（CPU）独立旋转 kernel 的 NEON 实现，与 numpy 参考误差 &lt; 10⁻⁵</span><span class="f19-chipx f19-ok">2h L9（QNN）在 L5 分解为乘加算子，子图数值比较</span></div></div></div>
+<div class="f19-step f19-fail"><div class="f19-badge">第 3 步·失败</div><div class="f19-body"><b>端到端验证与第一次失败：</b>auditor 执行导出、交叉编译、ADB 部署、真机运行，取回 logit 与 PyTorch 参考比较——第一个生成 token 的 logit 一致（最大绝对误差约 2×10⁻³），第二个 token 起明显偏离（约 0.8）。<span class="f19-chipx f19-no">auditor 拒绝</span></div></div>
+<div class="f19-step f19-active"><div class="f19-badge">第 4 步·活跃</div><div class="f19-body"><b>debugger 诊断：</b>所有层的单元测试都通过，说明失败出在"层与层的组合"而非单层契约。检索调试技能，命中"首 token 一致、后续偏离 → 检查位置相关层"的 few-shot；对照上图，位置 0 两种旋转相同、位置大于 0 不同，与症状吻合。定位到 L7：builder 在 2g 修改的是 L9 的<b>独立</b>旋转 kernel，但 CPU 运行时实际走的是 L7 融合注意力路径，其内嵌旋转仍是半分模式。<div class="f19-chips"><span class="f19-chipx f19-yes">候选修复（采用）：在融合 kernel 中加入模式分支——改动小、与既有设计一致</span><span class="f19-chipx f19-no">候选修复（淘汰）：强制走独立旋转算子——改动更小但性能退化</span></div></div></div>
+<div class="f19-step"><div class="f19-badge">第 5 步·已完</div><div class="f19-body"><b>修复、重验与通过：</b>builder 修改 L7 融合 kernel 的旋转步骤；auditor 重新执行 L7、L9 的单元测试与端到端验证，logit 全部落在容差内；规则验证器接受。最终改动范围：L3、L4、L5、L6、L7、L8、L9（CPU 实例化）以及 L5 的 QNN 分解路径。</div></div>
+</div>
+<div class="f19-note">看这张图要抓住的一点：第 2 步八个子步骤全绿，端到端却在第 3 步失败——单元测试只验证单层契约，漏掉的是"实际执行走的是 L7 融合路径"这一跨层事实；而"首个 token 一致、后续偏离"的症状正对应 m = 0 相同、m &gt; 0 不同，让 debugger 把搜索范围从整个仓库缩到 L7 一层。</div>
+</div>
+
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：主循环的关键不是"多几个 Agent"，而是审查发生在每一层而不是只在最后，并且失败时返回的是"最早违约的层 + 设备侧证据"，这让 debugger 的搜索范围从整个仓库缩到一层。</div>
 
 <h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p>本节不适用（部分）：论文没有公开源码，也没有给出索引文件格式、prompt 或技能的具体数据结构，因此”真实的目录、关键函数、调用链”无法提供；下面的九维表只描述论文文字中可确认的设计，并给出明确标注的建议实现。</p>
@@ -939,6 +1142,70 @@
 <p><strong>收益的因果链。</strong> 层级索引减少的是 $T_{\text{diff}}$ 之后的探索时间与 $N_{\text{e2e}}$：探索轮数从 271 降到 42（§5.6）意味着 builder 和 debugger 的检索范围变小；在 ExecuTorch–QNN 上，$t_{\text{build}}$ 包含高延迟的离线 QNN 准备（§5.4），所以 $N_{\text{e2e}}$ 从”反复直到超时”降到”两次导出尝试”就决定了任务能否在 5 小时内完成。硬件感知技能减少的是 $T_{\text{debug}}$ 和失败后重新构建的次数：编译&#x2F;调试失败从 83 次降到 11 次（§5.6）。</p>
 <p><strong>【假设】一组与表 3 相符的示例数值</strong>：若 EngineAgent（DeepSeek）平均修改 7 层，每层编辑 15 分钟、单元测试 5 分钟，合计约 2.3 小时；端到端验证 3 轮，每轮（构建 15 分钟 + 部署 2 分钟 + 执行与比对 8 分钟）约 25 分钟，合计 1.25 小时；加上差异分析与调度开销约 0.25 小时，总计约 3.8 小时，与表 3 的 3.82 小时一致。这组数值只是为了说明各项的量级，论文没有给出分解数据。对基线而言，由于大多数任务超时，$T_{\text{task}}$ 几乎恒等于上限 5 小时，所以表 3 中基线的时间差异（4.78–4.91 小时）主要反映成功与提前失败的任务比例，而不是效率差异。</p>
 <p><strong>预构建的时间成本论文未报告</strong>，只报告了费用（表 5：索引平均 0.93 美元、技能平均 2.30 美元）；技能构建需要在真机上导出并运行已支持模型，可以推测其时间成本高于索引构建，但这是【假设】。</p>
+<div class="f19-figD">
+<style>
+.f19-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f19-figD .f19-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f19-figD .f19-legend{font-size:12px;margin-bottom:6px;}
+.f19-figD .f19-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f19-figD .f19-legend .f19-chip:first-child{margin-left:0;}
+.f19-figD .f19-note{font-size:13px;margin-top:6px;}
+</style>
+<div class="f19-title">图 D（§9）：按"每成功一次的代价"折算——EngineAgent（DeepSeek-V4-Flash）与最强基线 Codex（GPT-5.6 Sol）的对比</div>
+<div class="f19-legend"><span class="f19-chip" style="background:#90caf9;border-color:#1565c0;"></span>EngineAgent：9/12 成功　<span class="f19-chip" style="background:#ef9a9a;border-color:#c62828;"></span>Codex：4/12 成功　<span style="color:#555;">数值取自 §6.2 评价模型（T/p、C/p 由表 3 的 p、T、C 算出）</span></div>
+<svg viewBox="0 0 680 300" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#222">
+<text x="10" y="18" font-size="13" font-weight="bold">① 端到端成功率 p（12 个任务，单次运行上限 5 h）</text>
+<text x="10" y="42" font-weight="bold">EngineAgent</text>
+<text x="10" y="56" font-size="10" fill="#555">DeepSeek-V4-Flash</text>
+<rect x="160" y="28" width="315" height="20" fill="#90caf9" stroke="#1565c0"/>
+<text x="481" y="42">75%（9/12）</text>
+<text x="10" y="70" font-weight="bold">Codex</text>
+<text x="10" y="84" font-size="10" fill="#555">GPT-5.6 Sol</text>
+<rect x="160" y="56" width="140" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="306" y="70">33.3%（4/12）</text>
+<line x1="160" y1="24" x2="160" y2="84" stroke="#9e9e9e"/>
+<line x1="580" y1="24" x2="580" y2="84" stroke="#e0e0e0"/>
+<text x="160" y="96" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="265" y="96" font-size="10" fill="#555" text-anchor="middle">25%</text>
+<text x="370" y="96" font-size="10" fill="#555" text-anchor="middle">50%</text>
+<text x="475" y="96" font-size="10" fill="#555" text-anchor="middle">75%</text>
+<text x="580" y="96" font-size="10" fill="#555" text-anchor="middle">100%</text>
+<text x="10" y="118" font-size="13" font-weight="bold">② 每成功一次的墙钟时间 T/p（小时）</text>
+<text x="10" y="142" font-weight="bold">EngineAgent</text>
+<text x="10" y="156" font-size="10" fill="#555">3.82 h ÷ 0.75</text>
+<rect x="160" y="128" width="134" height="20" fill="#90caf9" stroke="#1565c0"/>
+<text x="300" y="142">5.09 h</text>
+<text x="10" y="170" font-weight="bold">Codex</text>
+<text x="10" y="184" font-size="10" fill="#555">4.82 h ÷ 0.333</text>
+<rect x="160" y="156" width="380" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="546" y="170">14.46 h</text>
+<line x1="160" y1="124" x2="160" y2="184" stroke="#9e9e9e"/>
+<line x1="580" y1="124" x2="580" y2="184" stroke="#e0e0e0"/>
+<text x="160" y="196" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="265" y="196" font-size="10" fill="#555" text-anchor="middle">4</text>
+<text x="370" y="196" font-size="10" fill="#555" text-anchor="middle">8</text>
+<text x="475" y="196" font-size="10" fill="#555" text-anchor="middle">12</text>
+<text x="580" y="196" font-size="10" fill="#555" text-anchor="middle">16 h</text>
+<text x="10" y="218" font-size="13" font-weight="bold">③ 每成功一次的 API 费用 C/p（美元，未含预构建摊销）</text>
+<text x="10" y="242" font-weight="bold">EngineAgent</text>
+<text x="10" y="256" font-size="10" fill="#555">1.53 美元 ÷ 0.75</text>
+<rect x="160" y="228" width="18" height="20" fill="#90caf9" stroke="#1565c0"/>
+<text x="184" y="242">2.04 美元</text>
+<text x="10" y="270" font-weight="bold">Codex</text>
+<text x="10" y="284" font-size="10" fill="#555">14.90 美元 ÷ 0.333</text>
+<rect x="160" y="256" width="391" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="557" y="270">44.70 美元</text>
+<line x1="160" y1="224" x2="160" y2="284" stroke="#9e9e9e"/>
+<line x1="580" y1="224" x2="580" y2="284" stroke="#e0e0e0"/>
+<text x="160" y="296" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="265" y="296" font-size="10" fill="#555" text-anchor="middle">12</text>
+<text x="370" y="296" font-size="10" fill="#555" text-anchor="middle">24</text>
+<text x="475" y="296" font-size="10" fill="#555" text-anchor="middle">36</text>
+<text x="580" y="296" font-size="10" fill="#555" text-anchor="middle">48 美元</text>
+</svg>
+<div class="f19-note">看这张图要抓住的一点：成功率 75% 对 33.3%，按 1/p 折算后，每成功一次的时间是 5.09 h 对 14.46 h（约 2.8 倍）、费用是 2.04 对 44.70 美元（约 22 倍）；基线的平均任务时间 4.82 h 已贴近 5 h 上限，其真实的"直到成功"代价只会更长。即使把预构建摊销加到 EngineAgent 头上（约 3.63 美元每成功一次），结论不变。</div>
+</div>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>
@@ -1339,6 +1606,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 

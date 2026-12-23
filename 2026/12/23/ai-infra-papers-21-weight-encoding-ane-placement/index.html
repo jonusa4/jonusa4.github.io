@@ -27,7 +27,7 @@
 <meta property="og:description" content="论文：How Weight Encoding Affects Language Model Placement and Performance on the Apple Neural Engine（Shahir M A，独立研究者；arXiv 2026-08 v1 &#x2F; 2026-09 v2，cs.LG）· arXiv:2608.22110 · 代码：论文提到复现产物目录 results">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-12-23T11:00:00.000Z">
-<meta property="article:modified_time" content="2026-12-23T07:26:56.998Z">
+<meta property="article:modified_time" content="2026-12-23T09:40:53.267Z">
 <meta property="article:author" content="jonusa4">
 <meta property="article:tag" content="AI-Infra">
 <meta property="article:tag" content="ANE">
@@ -333,7 +333,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          23k 字
+          32k 字
         
       </span>
     
@@ -344,7 +344,7 @@
         
         
         
-          195 分钟
+          269 分钟
         
       </span>
     
@@ -404,7 +404,7 @@
 </tr>
 <tr>
 <td>作者与机构</td>
-<td>Shahir M A，Independent researcher（<a href="mailto:&#x73;&#x68;&#97;&#104;&#x69;&#x72;&#x40;&#116;&#104;&#101;&#115;&#109;&#97;&#114;&#116;&#x6c;&#97;&#110;&#x67;&#x75;&#x61;&#103;&#101;&#x2e;&#99;&#x6f;&#x6d;">shahir@thesmartlanguage.com</a>）【原文，作者栏】</td>
+<td>Shahir M A，Independent researcher（<a href="mailto:&#115;&#104;&#x61;&#x68;&#x69;&#x72;&#64;&#x74;&#x68;&#101;&#x73;&#109;&#97;&#114;&#x74;&#108;&#97;&#110;&#x67;&#117;&#97;&#103;&#x65;&#x2e;&#99;&#x6f;&#109;">shahir@thesmartlanguage.com</a>）【原文，作者栏】</td>
 </tr>
 <tr>
 <td>发表时间、会议或期刊</td>
@@ -548,6 +548,38 @@
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：论文的方法论价值在于把"模型在哪个设备上运行"变成一个可检验的命题：计划给出意图，字节给出活动，排除对照给出归因；v2 对 v1 的修正则说明字节核算必须能逐通道追溯。</div>
 
+<p><strong>图 A（§5）：判定”模型到底在哪个设备上运行”的整体机制——编译器 compute plan、同步字节窗口、计算单元排除对照三条证据汇合后才下结论</strong></p>
+<pre><code class=" mermaid">graph TD
+  subgraph FLOW[&quot;测量流程：对每个编译后的 Core ML 模型执行一次&quot;]
+    EXP[&quot;导出：fp16 计算精度，int32 token 输入&lt;br/&gt;权重编码：稠密 fp16 / 对称 int8 / 二比特调色板三值&quot;] --&gt; CP[&quot;编译得到 compute plan&quot;]
+    CP --&gt; E1[&quot;证据 1：compute plan&lt;br/&gt;按算子统计 ANE 资格数与 ANE 首选数&lt;br/&gt;只计已分配算子&quot;]
+    CP --&gt; W[&quot;启动三个 worker&lt;br/&gt;CPU_ONLY / CPU_AND_NE / CPU_AND_GPU&quot;]
+    W --&gt; PRE[&quot;每个 worker：加载 → 20 次预热&lt;br/&gt;与 PyTorch 参考比较 logits（cosine ≥ 0.999）&quot;]
+    PRE --&gt; GATE[&quot;空闲门控：连续三个 1 s 样本 RD + WR = 0&quot;]
+    GATE --&gt; E2[&quot;证据 2：同步字节窗口&lt;br/&gt;快照 A → N 次预测 → 快照 B&lt;br/&gt;bytes/pred = (ΔRD + ΔWR) / N&quot;]
+    E2 --&gt; E3[&quot;证据 3：计算单元排除对照&lt;br/&gt;三种设置下的延迟&lt;br/&gt;排除 ANE 后字节信号是否为 0&quot;]
+    E2 --&gt; R[&quot;与账面清单比较&lt;br/&gt;R = (bytes/pred) / W_accounted&quot;]
+  end
+  subgraph VERD[&quot;判定：三条证据一致才下结论&quot;]
+    J&#123;&quot;三条证据是否指向同一后端&quot;&#125;
+    J --&gt; R1[&quot;q25-fp16：0/331 首选，流量 0，1.454 ≈ 1.458 ms&lt;br/&gt;→ CPU 执行&quot;]
+    J --&gt; R2[&quot;q25-int8：324/335 首选，28.463 MB/次，1.419 → 0.770 ms&lt;br/&gt;→ ANE 执行&quot;]
+    J --&gt; R3[&quot;q50-fp16：380/387 首选，102.795 MB/次，2.787 → 2.079 ms&lt;br/&gt;→ ANE 执行（稠密也能上 ANE）&quot;]
+  end
+  E1 --&gt; J
+  E2 --&gt; J
+  E3 --&gt; J
+  classDef io fill:#fff3e0,stroke:#e65100,color:#000;
+  classDef ev fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef judge fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef res fill:#e8f5e9,stroke:#2e7d32,color:#000;
+  class EXP,CP,W,PRE,GATE io
+  class E1,E2,E3,R ev
+  class J judge
+  class R1,R2,R3 res
+</code></pre>
+
+<p>看这张图要抓住的一点：橙色的测量流程对每个编译后的模型都走同一条路，蓝色三条证据缺一不可——计划说明编译器的意图，字节说明 ANE 上是否真有内存活动，排除对照说明这个信号是否依赖 ANE 的允许；只有三条都指向同一个后端（黄色判定），才给出绿色的结论。</p>
 <h2 id="6-数学建模与公式推导"><a href="#6-数学建模与公式推导" class="headerlink" title="6. 数学建模与公式推导"></a>6. 数学建模与公式推导</h2><h3 id="6-1-符号表"><a href="#6-1-符号表" class="headerlink" title="6.1 符号表"></a>6.1 符号表</h3><table>
 <thead>
 <tr>
@@ -629,6 +661,96 @@
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs text">fp16   ：Q = 0       → W = 2 × 27.943            = 55.886 MB<br>int8   ：b = 8       → W = 25.821 × 1 + 2 × 2.122 = 25.821 + 4.244 = 30.065 MB<br>三值   ：b = 2       → W = 25.821 × 0.25 + 4.244  = 6.455 + 4.244 = 10.699 MB<br></code></pre></td></tr></table></figure>
 
 <p>三个数与表 2 完全一致。q50 同理：fp16 $2\times51.155&#x3D;102.31$ MB，三值 $48.497\times0.25+2\times2.658&#x3D;12.124+5.316&#x3D;17.44$ MB（表 2 记为 102.311 与 17.442，差异来自参数量取三位小数）。注意 int8 相对 fp16 只减少 46%，而不是理想中的 50% 以上，因为未量化部分不变；三值相对 fp16 减少 81%，但 2.122M 的 fp16 部分使每个总参数的账面字节为 $10.699&#x2F;27.943&#x3D;0.383$，高于纯二比特的 0.25。</p>
+<div class="f21-figB">
+<style>
+.f21-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f21-figB .f21-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f21-figB .f21-legend{font-size:12px;margin-bottom:8px;}
+.f21-figB .f21-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f21-figB .f21-legend .f21-chip:first-child{margin-left:0;}
+.f21-figB .f21-sub{font-weight:bold;font-size:13px;margin:6px 0 4px;}
+.f21-figB .f21-wrap{overflow-x:auto;margin-bottom:6px;}
+.f21-figB .f21-enc{display:inline-grid;grid-template-columns:130px 300px 110px 120px 170px;gap:6px;align-items:center;}
+.f21-figB .f21-lab{font-size:12px;font-weight:bold;}
+.f21-figB .f21-lab small{display:block;font-weight:normal;color:#555;}
+.f21-figB .f21-bytes{display:flex;gap:2px;align-items:center;}
+.f21-figB .f21-b{width:34px;height:34px;line-height:34px;text-align:center;font-size:11px;border:1px solid #90caf9;background:#e3f2fd;border-radius:3px;}
+.f21-figB .f21-b.f21-t{width:68px;font-size:10.5px;background:#e3f2fd;}
+.f21-figB .f21-gap{width:6px;}
+.f21-figB .f21-fp{width:34px;height:34px;line-height:34px;text-align:center;font-size:10px;border:1px solid #bdbdbd;background:#eceff1;border-radius:3px;}
+.f21-figB .f21-total{font-size:12px;}
+.f21-figB .f21-total b{display:block;font-size:13px;}
+.f21-figB .f21-barbg{height:14px;background:#eceff1;border:1px solid #e0e0e0;border-radius:3px;overflow:hidden;}
+.f21-figB .f21-bar{height:100%;background:#90caf9;border-right:1px solid #1565c0;}
+.f21-figB .f21-lut{display:flex;align-items:center;gap:8px;font-size:12px;background:#fff;border:1px dashed #bbb;border-radius:4px;padding:6px 8px;margin:4px 0 8px;flex-wrap:wrap;}
+.f21-figB .f21-lut .f21-b{width:30px;}
+.f21-figB .f21-arrow{color:#555;font-weight:bold;}
+.f21-figB .f21-tree{display:inline-grid;grid-template-columns:170px 200px 140px 230px 190px;gap:3px;min-width:900px;}
+.f21-figB .f21-c{height:34px;line-height:34px;padding:0 6px;font-size:12px;border:1px solid #e0e0e0;border-radius:3px;background:#fff;white-space:nowrap;}
+.f21-figB .f21-c.f21-h{background:#fff;font-weight:bold;}
+.f21-figB .f21-c.f21-cpu{background:#eceff1;font-weight:bold;}
+.f21-figB .f21-c.f21-ane{background:#c8e6c9;font-weight:bold;}
+.f21-figB .f21-c.f21-key{background:#ffe082;}
+.f21-figB .f21-note{font-size:13px;margin-top:8px;}
+.f21-figB .f21-small{font-size:12px;color:#555;margin-top:4px;}
+</style>
+<div class="f21-title">图 B（§6.2）：三种权重编码的"物理样子"——量化部分每个参数占 16 / 8 / 2 bit，未量化部分始终是 fp16；以及编译器 compute plan 观测到的放置结果</div>
+<div class="f21-legend"><span class="f21-chip" style="background:#e3f2fd;"></span>量化部分 Q = 25.821M 参数的存储（每格 1 字节）　<span class="f21-chip" style="background:#eceff1;"></span>未量化部分 P − Q = 2.122M 参数（fp16，2 字节/参数，三种编码相同；示意，不按比例）　<span class="f21-chip" style="background:#90caf9;"></span>账面权重字节 W_accounted 的相对大小</div>
+<div class="f21-sub">上半：q25 家族在三种编码下，4 个权重的存储布局与账面权重字节</div>
+<div class="f21-wrap">
+<div class="f21-enc">
+<div class="f21-lab">fp16<small>b = 16，不量化（Q = 0）</small></div>
+<div class="f21-bytes"><div class="f21-b">w0</div><div class="f21-b">·</div><div class="f21-gap"></div><div class="f21-b">w1</div><div class="f21-b">·</div><div class="f21-gap"></div><div class="f21-b">w2</div><div class="f21-b">·</div><div class="f21-gap"></div><div class="f21-b">w3</div><div class="f21-b">·</div></div>
+<div class="f21-lab" style="font-weight:normal;font-size:12px;">2 × 27.943M</div>
+<div class="f21-total"><b>55.886 MB</b>基准</div>
+<div class="f21-barbg"><div class="f21-bar" style="width:100%;"></div></div>
+<div class="f21-lab">对称 int8<small>b = 8</small></div>
+<div class="f21-bytes"><div class="f21-b">w0</div><div class="f21-gap"></div><div class="f21-b">w1</div><div class="f21-gap"></div><div class="f21-b">w2</div><div class="f21-gap"></div><div class="f21-b">w3</div><div class="f21-gap"></div><div class="f21-fp">fp16</div><div class="f21-fp">fp16</div></div>
+<div class="f21-lab" style="font-weight:normal;font-size:12px;">25.821M × 1 + 2 × 2.122M</div>
+<div class="f21-total"><b>30.065 MB</b>−46%</div>
+<div class="f21-barbg"><div class="f21-bar" style="width:54%;"></div></div>
+<div class="f21-lab">二比特调色板三值<small>b = 2</small></div>
+<div class="f21-bytes"><div class="f21-b f21-t">w3 w2 w1 w0</div><div class="f21-gap"></div><div class="f21-fp">fp16</div><div class="f21-fp">fp16</div></div>
+<div class="f21-lab" style="font-weight:normal;font-size:12px;">25.821M × 0.25 + 2 × 2.122M</div>
+<div class="f21-total"><b>10.699 MB</b>−81%</div>
+<div class="f21-barbg"><div class="f21-bar" style="width:19%;"></div></div>
+</div>
+</div>
+<div class="f21-lut">三值编码的解码：<div class="f21-b">00</div><div class="f21-b">01</div><div class="f21-b">10</div><div class="f21-b">11</div><span class="f21-arrow">→</span>二比特索引指向"缩放后的权重值"调色板；三值权重只有三个取值，二比特索引足以表示，调色板化之前先把权重舍入到精确的离散网格<span class="f21-arrow">→</span><div class="f21-b" style="background:#c8e6c9;">值 1</div><div class="f21-b" style="background:#c8e6c9;">值 2</div><div class="f21-b" style="background:#c8e6c9;">值 3</div>再送入 fp16 计算</div>
+<div class="f21-sub">下半：编译器 compute plan 观测到的放置（M1，CPU_AND_NE 下同步窗口测得的字节，三种设置的延迟）</div>
+<div class="f21-wrap">
+<div class="f21-tree">
+<div class="f21-c f21-h">编译后的模型</div>
+<div class="f21-c f21-h">ANE 首选算子数（只计已分配算子）</div>
+<div class="f21-c f21-h">CPU_AND_NE 字节</div>
+<div class="f21-c f21-h">延迟：CPU_ONLY → CPU+ANE（ms）</div>
+<div class="f21-c f21-h">判定</div>
+<div class="f21-c">q25-fp16（稠密，小模型）</div>
+<div class="f21-c f21-key">0 / 331 首选</div>
+<div class="f21-c f21-key">0.000 MB/次</div>
+<div class="f21-c f21-key">1.454 → 1.458（几乎无差）</div>
+<div class="f21-c f21-cpu">CPU 执行</div>
+<div class="f21-c">q25-int8（对称）</div>
+<div class="f21-c f21-key">324 / 335 首选</div>
+<div class="f21-c f21-key">28.463 MB/次</div>
+<div class="f21-c f21-key">1.419 → 0.770（允许 ANE 更快）</div>
+<div class="f21-c f21-ane">ANE 执行</div>
+<div class="f21-c">q25-三值（二比特）</div>
+<div class="f21-c f21-key">324 / 335 首选</div>
+<div class="f21-c f21-key">11.134 MB/次</div>
+<div class="f21-c f21-key">1.508 → 0.638（允许 ANE 更快）</div>
+<div class="f21-c f21-ane">ANE 执行</div>
+<div class="f21-c">q50-fp16（稠密，较大模型）</div>
+<div class="f21-c f21-key">380 / 387 首选</div>
+<div class="f21-c f21-key">102.795 MB/次</div>
+<div class="f21-c f21-key">2.787 → 2.079（允许 ANE 更快）</div>
+<div class="f21-c f21-ane">ANE 执行（稠密也能上 ANE）</div>
+</div>
+</div>
+<div class="f21-small">说明：SDK 不提供算子不可用原因的字段（论文记录为 null），因此下半的"树"是把观测到的计划、字节与延迟并列起来的结果表，不是对编译器内部规则的还原。</div>
+<div class="f21-note">看这张图要抓住的一点：三种编码的差别只在量化部分 Q 的位宽（16 / 8 / 2 bit），未量化的 2.122M 参数始终是 fp16，所以 int8 只省 46%、三值只省 81%；而 compute plan 对小模型的 fp16 版本给出 0/331 的 ANE 首选、对同一模型的压缩版本给出 324/335——放置随编码改变，这才是后文 1.9× 加速的真正来源。</div>
+</div>
+
 <p><strong>每次预测的流量。</strong> 【原文，§3.4】对窗口 $A\to B$：</p>
 <p>$$\text{bytes per prediction}&#x3D;\frac{(\mathrm{RD}<em>{B}-\mathrm{RD}</em>{A})+(\mathrm{WR}<em>{B}-\mathrm{WR}</em>{A})}{N},$$</p>
 <p>只对 ANE RD 与 ANE WR 两个通道的增量求和，DCS 通道单独保留。<strong>用表 5 核对比值</strong>：q25-int8 每次预测 28.463 MB，$R&#x3D;28.463&#x2F;30.065&#x3D;0.947$；q25-三值 11.134 MB，$R&#x3D;11.134&#x2F;10.699&#x3D;1.041$；q50-fp16 102.795 MB，$R&#x3D;1.005$；q50-三值 17.931 MB，$R&#x3D;1.028$。每个总参数的流量：int8 q25 为 $28.463&#x2F;27.943&#x3D;1.019$ 字节，fp16 q50 为 $102.795&#x2F;51.155&#x3D;2.009$ 字节。</p>
@@ -703,6 +825,85 @@
 <td>1.005</td>
 </tr>
 </tbody></table>
+<div class="f21-figC">
+<style>
+.f21-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f21-figC .f21-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f21-figC .f21-legend{font-size:12px;margin-bottom:8px;}
+.f21-figC .f21-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f21-figC .f21-legend .f21-chip:first-child{margin-left:0;}
+.f21-figC .f21-wrap{overflow-x:auto;}
+.f21-figC .f21-t{display:inline-grid;grid-template-columns:150px repeat(4,172px);gap:3px;min-width:850px;}
+.f21-figC .f21-c{min-height:34px;padding:4px 6px;font-size:12px;border:1px solid #e0e0e0;border-radius:3px;background:#fff;}
+.f21-figC .f21-c.f21-h{background:#fff;font-weight:bold;font-size:12.5px;}
+.f21-figC .f21-c.f21-s{grid-column:2 / span 4;background:#eceff1;}
+.f21-figC .f21-c.f21-l{font-weight:bold;background:#fff;}
+.f21-figC .f21-c.f21-key{background:#ffe082;}
+.f21-figC .f21-c.f21-ok{background:#c8e6c9;}
+.f21-figC .f21-c.f21-cpu{background:#eceff1;font-weight:bold;}
+.f21-figC .f21-c.f21-ane{background:#c8e6c9;font-weight:bold;}
+.f21-figC .f21-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
+.f21-figC .f21-chipx{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11.5px;border:1px solid #e0e0e0;background:#ef9a9a;}
+.f21-figC .f21-sub{font-weight:bold;font-size:13px;margin:8px 0 3px;}
+.f21-figC .f21-note{font-size:13px;margin-top:8px;}
+</style>
+<div class="f21-title">图 C（§7.2）：手推判定后端的实验流程——从 compute plan 到同步字节窗口、计算单元排除对照，四条证据链逐步走到各自的结论</div>
+<div class="f21-legend"><span class="f21-chip" style="background:#ffe082;"></span>决定结论的关键观测　<span class="f21-chip" style="background:#eceff1;"></span>流程步骤 / CPU 执行　<span class="f21-chip" style="background:#c8e6c9;"></span>通过 / ANE 执行　<span class="f21-chip" style="background:#ef9a9a;"></span>被淘汰的解释</div>
+<div class="f21-wrap">
+<div class="f21-t">
+<div class="f21-c f21-h">步骤</div>
+<div class="f21-c f21-h">q25-fp16</div>
+<div class="f21-c f21-h">q25-int8</div>
+<div class="f21-c f21-h">q25-三值</div>
+<div class="f21-c f21-h">q50-fp16</div>
+<div class="f21-c f21-l">1 导出</div>
+<div class="f21-c f21-s">同一架构的检查点：fp16 计算精度、int32 token 输入；压缩权重先舍入到离散网格，再写成 fp16 / 对称 int8 / 二比特调色板</div>
+<div class="f21-c f21-l">2 编译并记录 compute plan</div>
+<div class="f21-c f21-key">0 / 331 首选</div>
+<div class="f21-c f21-key">324 / 335 首选</div>
+<div class="f21-c f21-key">324 / 335 首选</div>
+<div class="f21-c f21-key">380 / 387 首选</div>
+<div class="f21-c f21-l">3 启动三个 worker</div>
+<div class="f21-c f21-s">CPU_ONLY / CPU_AND_NE / CPU_AND_GPU；交替模型反转执行顺序，顺序执行</div>
+<div class="f21-c f21-l">4 预热与一致性</div>
+<div class="f21-c f21-ok">通过</div>
+<div class="f21-c f21-ok">通过</div>
+<div class="f21-c f21-ok">通过</div>
+<div class="f21-c f21-ok">通过（全部模型的最小 cosine 0.99997361）</div>
+<div class="f21-c f21-l">5 空闲门控</div>
+<div class="f21-c f21-s">连续三个 1 s 样本 RD + WR = 0 才开始测量（最多 15 次尝试）</div>
+<div class="f21-c f21-l">6 同步字节窗口（CPU_AND_NE，10 个窗口 × 1000 次）</div>
+<div class="f21-c f21-key">0.000 MB/次</div>
+<div class="f21-c f21-key">28.463 MB/次</div>
+<div class="f21-c f21-key">11.134 MB/次</div>
+<div class="f21-c f21-key">102.795 MB/次</div>
+<div class="f21-c f21-l">7 计算单元空对照（3 个窗口 × 250 次）</div>
+<div class="f21-c f21-key">无信号可排除</div>
+<div class="f21-c f21-ok">排除 ANE 后为 0</div>
+<div class="f21-c f21-ok">排除 ANE 后为 0</div>
+<div class="f21-c f21-ok">排除 ANE 后为 0</div>
+<div class="f21-c f21-l">延迟：CPU_ONLY / CPU+ANE / CPU+GPU（ms）</div>
+<div class="f21-c f21-key">1.454 / 1.458 / 3.256</div>
+<div class="f21-c f21-key">1.419 / 0.770 / 8.631</div>
+<div class="f21-c f21-key">1.508 / 0.638 / 16.255</div>
+<div class="f21-c f21-key">2.787 / 2.079 / 5.071</div>
+<div class="f21-c f21-l">8 判定（计划 + 字节 + 延迟）</div>
+<div class="f21-c f21-cpu">CPU 执行：无首选 + 字节为 0 + 允许 ANE 延迟无差</div>
+<div class="f21-c f21-ane">ANE 执行：有首选 + 字节非零 + 允许 ANE 更快</div>
+<div class="f21-c f21-ane">ANE 执行：有首选 + 字节非零 + 允许 ANE 更快</div>
+<div class="f21-c f21-ane">ANE 执行：稠密但有首选 + 字节非零 + 允许 ANE 更快</div>
+<div class="f21-c f21-l">9 比值 R = (bytes/pred) / W_accounted</div>
+<div class="f21-c">不适用（放置空值）</div>
+<div class="f21-c">0.947</div>
+<div class="f21-c">1.041</div>
+<div class="f21-c">1.005</div>
+</div>
+</div>
+<div class="f21-sub">被淘汰的解释（与正文"被淘汰的解释"一一对应）</div>
+<div class="f21-chips"><span class="f21-chipx">(a) "fp16 一律不能上 ANE"——被 q50-fp16（380/387 首选）淘汰</span><span class="f21-chipx">(b) "压缩在同一后端上省时间"——被 CPU_ONLY 延迟 1.454 / 1.419 / 1.508 ms 淘汰</span><span class="f21-chipx">(c) "字节信号来自其它进程"——被 30 个 CPU/GPU 排除窗口全部为零与空闲门控淘汰（118 个空闲样本中 28 个非零样本保留）</span><span class="f21-chipx">(d) "v1 的 0.77 倍常数"——被 §8 撤回</span></div>
+<div class="f21-note">看这张图要抓住的一点：对 q25-fp16，计划（0/331）、字节（0.000 MB/次）、延迟（1.454 ≈ 1.458 ms）三条证据都指向 CPU；对另外三个模型三条都指向 ANE。再看"延迟"行的 CPU_ONLY 列——压缩在 CPU 上几乎不省时间（1.454 对 1.419 对 1.508 ms），所以压缩版本更快是因为编码改变了放置、换到了 ANE，而不是在同一后端上少搬了字节。</div>
+</div>
+
 <p><strong>被淘汰的解释。</strong> (a) “fp16 一律不能上 ANE”：被 q50-fp16 淘汰。(b) “压缩在同一后端上省时间”：被 CPU_ONLY 下的延迟淘汰（1.454 对 1.419 对 1.508 ms）。(c) “字节信号来自其它进程”：被 30 个 CPU&#x2F;GPU 排除窗口全部为零与空闲门控淘汰，但作者保留了 118 个空闲样本中的 28 个非零样本以示诚实。(d) “v1 的 0.77 倍常数”：被 §8 撤回。</p>
 <p><strong>跨芯片复核。</strong> 【原文，§4.1】M3 没有 M1 的 AMC 字节通道，改读 Energy Model&#x2F;ANE 通道（毫焦）：q25-fp16 为 0 mJ、1.125 ms；q25-int8 为 2200 mJ、0.645 ms；int8 在 CPU+ANE 下 2148 mJ、0.640 ms，CPU only 下 0 mJ、1.130 ms，CPU+GPU 下 0 mJ、3.760 ms。每格只跑一次，且没有同步的预测数与采样时长，所以只证明加速器活动，不支持每次预测的能量比较。</p>
 <h2 id="8-深入工程实现"><a href="#8-深入工程实现" class="headerlink" title="8. 深入工程实现"></a>8. 深入工程实现</h2><p>本节不适用（源码部分）：论文没有给出仓库 URL，本文作者未读取复现产物；论文提到的目录 <code>results/2026-09-10_paper_v2_release/</code> 与 <code>paper/v2/README.md</code> 只作为名称记录。以下九维表只整理论文正文中可确认的信息。</p>
@@ -765,6 +966,63 @@
 <p><strong>理想模型与实测。</strong> 若把表 5 的字节除以论文报告的带宽，int8 q25 的理想搬运时间为 $30.065&#x2F;36.25&#x3D;0.83$ ms，三值为 $10.699&#x2F;17.31&#x3D;0.62$ ms，与实测延迟 0.770 与 0.638 ms 接近；但这里的带宽本身是由同一次测量的字节与时间算出的，所以这个比较是循环的，不能证明模型是访存受限的。真正有信息量的是<strong>带宽随编码变化</strong>这一事实：fp16 约 48 GB&#x2F;s、int8 约 36 GB&#x2F;s、三值约 17–20 GB&#x2F;s，它说明”字节数”不是决定延迟的唯一变量，解码与计算开销随编码变化（§6.3）。按指南的说法，串行时 $T\approx T_{\text{compute}}+T_{\text{memory}}$ 是上界、理想重叠时 $\max(\cdot)$ 是下界，本文的数据不足以区分两者。</p>
 <p><strong>GPU 路径的反向变化。</strong> 【原文，表 3】CPU_AND_GPU 下延迟随压缩显著变差：q25-fp16 3.256 ms，int8 8.631 ms，三值 16.255 ms；q50-fp16 5.071 ms，三值 19.667 ms。【假设】GPU 路径上缺少对压缩权重的高效解码，或需要额外的重建步骤，论文没有分析这一点。这是一个值得注意的工程事实：同一份压缩产物在不同后端上的相对优劣可以完全相反。</p>
 <p><strong>区分实测与估算。</strong> 表 3–表 5 为论文实测；1.9× 的分解、按每次预测计算的 GB&#x2F;s、理想搬运时间与解码开销模型是本文的推导与假设。</p>
+<div class="f21-figD">
+<style>
+.f21-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f21-figD .f21-title{font-weight:bold;font-size:15px;margin-bottom:4px;}
+.f21-figD .f21-legend{font-size:12px;margin-bottom:6px;}
+.f21-figD .f21-chip{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #bbb;}
+.f21-figD .f21-legend .f21-chip:first-child{margin-left:0;}
+.f21-figD .f21-note{font-size:13px;margin-top:6px;}
+</style>
+<div class="f21-title">图 D（§9）：q25 家族的两把尺子——延迟（1.9× 的分解）与账面权重字节数（三种编码）</div>
+<div class="f21-legend"><span class="f21-chip" style="background:#90caf9;border-color:#1565c0;"></span>fp16（稠密）· CPU 执行　<span class="f21-chip" style="background:#b0bec5;border-color:#546e7a;"></span>int8 · CPU 执行　<span class="f21-chip" style="background:#a5d6a7;border-color:#2e7d32;"></span>int8 · ANE 执行　<span class="f21-chip" style="background:#ffe0b2;border-color:#ef6c00;"></span>二比特三值　<span style="color:#555;">数字取自表 3 与表 2（M1，单 token 前向）</span></div>
+<svg viewBox="0 0 680 330" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#222">
+<text x="10" y="16" font-size="13" font-weight="bold">① 延迟（ms）：摘要中的 1.9× = q25-fp16 在 CPU 上的延迟 ÷ q25-int8 在 CPU+ANE 上的延迟</text>
+<text x="10" y="42">q25-fp16 · CPU_ONLY</text>
+<text x="10" y="55" font-size="10" fill="#555">1.9× 的分子（1.454 ms）</text>
+<rect x="260" y="28" width="309" height="22" fill="#90caf9" stroke="#1565c0"/>
+<text x="575" y="43">1.454 ms</text>
+<text x="10" y="72">q25-int8 · CPU_ONLY</text>
+<text x="10" y="85" font-size="10" fill="#555">同一后端，只换编码</text>
+<rect x="260" y="58" width="302" height="22" fill="#b0bec5" stroke="#546e7a"/>
+<text x="568" y="73">1.419 ms</text>
+<text x="10" y="102">q25-int8 · CPU_AND_NE</text>
+<text x="10" y="115" font-size="10" fill="#555">同一编码，换后端 → ANE 执行（1.9× 的分母）</text>
+<rect x="260" y="88" width="164" height="22" fill="#a5d6a7" stroke="#2e7d32"/>
+<text x="430" y="103">0.770 ms</text>
+<line x1="260" y1="116" x2="600" y2="116" stroke="#9e9e9e"/>
+<text x="260" y="128" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="345" y="128" font-size="10" fill="#555" text-anchor="middle">0.4</text>
+<text x="430" y="128" font-size="10" fill="#555" text-anchor="middle">0.8</text>
+<text x="515" y="128" font-size="10" fill="#555" text-anchor="middle">1.2</text>
+<text x="600" y="128" font-size="10" fill="#555" text-anchor="middle">1.6 ms</text>
+<text x="10" y="148" font-size="11" fill="#222">分解：1.454 / 1.419 = 1.02（编码变化，同一 CPU 后端）　×　1.419 / 0.770 = 1.84（后端变化，同一 int8 编码）</text>
+<text x="10" y="162" font-size="11" fill="#222">两者相乘 ≈ 1.89，即摘要的约 1.9×——几乎全部收益来自后端切换，而不是编码本身。</text>
+<text x="10" y="192" font-size="13" font-weight="bold">② 账面权重字节 W_accounted（十进制 MB）：量化部分按 b/8 字节计，未量化的 2.122M 参数保持 fp16</text>
+<text x="10" y="218">q25-fp16</text>
+<text x="10" y="231" font-size="10" fill="#555">2 × 27.943M</text>
+<rect x="260" y="204" width="317" height="22" fill="#90caf9" stroke="#1565c0"/>
+<text x="583" y="219">55.886 MB（基准）</text>
+<text x="10" y="248">q25-int8</text>
+<text x="10" y="261" font-size="10" fill="#555">25.821M × 1 + 2 × 2.122M</text>
+<rect x="260" y="234" width="170" height="22" fill="#b0bec5" stroke="#546e7a"/>
+<text x="436" y="249">30.065 MB（比 fp16 少 46%）</text>
+<text x="10" y="278">q25-三值</text>
+<text x="10" y="291" font-size="10" fill="#555">25.821M × 0.25 + 2 × 2.122M</text>
+<rect x="260" y="264" width="61" height="22" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="327" y="279">10.699 MB（比 fp16 少 81%）</text>
+<line x1="260" y1="292" x2="600" y2="292" stroke="#9e9e9e"/>
+<text x="260" y="304" font-size="10" fill="#555" text-anchor="middle">0</text>
+<text x="345" y="304" font-size="10" fill="#555" text-anchor="middle">15</text>
+<text x="430" y="304" font-size="10" fill="#555" text-anchor="middle">30</text>
+<text x="515" y="304" font-size="10" fill="#555" text-anchor="middle">45</text>
+<text x="600" y="304" font-size="10" fill="#555" text-anchor="middle">60 MB</text>
+<text x="10" y="322" font-size="11" fill="#222">对照：同一 CPU 后端上的延迟几乎不随字节变化（1.454 / 1.419 / 1.508 ms，三值版反而略慢）。</text>
+</svg>
+<div class="f21-note">看这张图要抓住的一点：字节从 55.886 MB 降到 30.065 MB（少 46%）在 CPU 上只换来 1.454 → 1.419 ms（1.02×）；真正的 1.9× 来自 int8 版本被编译器放到了 ANE 上（1.419 → 0.770 ms，1.84×）。"压缩后更快"主要是换了后端，而不是在同一后端上少搬了字节。</div>
+</div>
+
 <h2 id="10-实验结果与证据"><a href="#10-实验结果与证据" class="headerlink" title="10. 实验结果与证据"></a>10. 实验结果与证据</h2><table>
 <thead>
 <tr>
@@ -1045,9 +1303,9 @@
       
         <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
       
-        <a href="/tags/%E9%87%8F%E5%8C%96/" class="print-no-link">#量化</a>
-      
         <a href="/tags/ANE/" class="print-no-link">#ANE</a>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96/" class="print-no-link">#量化</a>
       
     </div>
   
@@ -1179,6 +1437,21 @@
 
 
 
+
+
+  <script>
+  Fluid.utils.createScript('https://lib.baomitu.com/mermaid/8.14.0/mermaid.min.js', function() {
+    mermaid.initialize({"theme":"default"});
+
+    Fluid.utils.listenDOMLoaded(function() {
+      Fluid.events.registerRefreshCallback(function() {
+        if ('mermaid' in window) {
+          mermaid.init();
+        }
+      });
+    });
+  });
+</script>
 
 
 
