@@ -1,0 +1,1224 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Enabling Efficient Hardware Acceleration of Hybrid Vision Transformer (ViT) Networks at the Edge（Joren Dumoulin et al.，KU Leuven MICAS，arXiv 2025 年 7 月）· arXiv:2507.14651 · 全文约 3000 词，阅读约 15 分钟。本文">
+<meta property="og:type" content="article">
+<meta property="og:title" content="端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/edge-compiler-papers-07-hybrid-vit-edge-accelerator-layer-fusion/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Enabling Efficient Hardware Acceleration of Hybrid Vision Transformer (ViT) Networks at the Edge（Joren Dumoulin et al.，KU Leuven MICAS，arXiv 2025 年 7 月）· arXiv:2507.14651 · 全文约 3000 词，阅读约 15 分钟。本文">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T04:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T04:14:33.095Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="CNN">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="ViT">
+<meta property="article:tag" content="edge-compiler-papers">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 12:00" pubdate>
+          2026年12月23日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          12k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          98 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Enabling Efficient Hardware Acceleration of Hybrid Vision Transformer (ViT) Networks at the Edge（Joren Dumoulin et al.，KU Leuven MICAS，arXiv 2025 年 7 月）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2507.14651">arXiv:2507.14651</a> · 全文约 3000 词，阅读约 15 分钟。本文基于 arXiv 全文 v1 整理，章节号与原文对应。</p>
+</blockquote>
+<h2 id="0-一句话总结-为什么读它"><a href="#0-一句话总结-为什么读它" class="headerlink" title="0. 一句话总结 &amp; 为什么读它"></a>0. 一句话总结 &amp; 为什么读它</h2><p>这篇来自 KU Leuven MICAS 的短文针对<strong>混合视觉 Transformer（Hybrid ViT）</strong>——把卷积块与 Transformer 块拼在一起的轻量视觉模型——提出了三层递进的硬件调度优化：(a) 一个可配置的 PE 阵列，在 $C|K$ 与 $C|FX$ 两种空间数据流之间切换，以覆盖卷积、矩阵乘、深度可分离卷积、逐点卷积等所有层类型，比固定数据流节省 18% 延迟；(b) <strong>逐像素的时序循环重排（pixelwise temporal loop ordering）</strong>，让 LayerNorm、Softmax 这类需要沿通道维做统计的算子可以与前面的计算层融合，只需缓冲最内层循环的数据；(c) 跨 <strong>Inverted Bottleneck（倒置瓶颈）</strong> 的层融合，把两个堆叠的逐点卷积按 depth-first 方式执行，中间特征图分块产生、立即消费、随即丢弃，使整机能耗降低 37.6%。加速器用 TSMC 28HPC+ 综合实现，1.48 mm²，100 MHz 下峰值能效 1.39 TOPS&#x2F;W、吞吐 25.6 GMACs&#x2F;s；跑 EdgeNeXt-S 达到 13.16 FPS、18.4 mW、731.1 FPS&#x2F;W（§V-D）。</p>
+<p>为什么值得端侧编译器开发者读：</p>
+<ul>
+<li>它用<strong>循环顺序</strong>而不是”新增一个硬件单元”来解决非线性算子的融合问题。LayerNorm 与 Softmax 能否融合，取决于前面的 MatMul&#x2F;卷积按什么顺序产出输出——这正是编译器里 tiling 循环顺序的决策。</li>
+<li>倒置瓶颈（PW → 激活 → PW，中间通道扩张约 4 倍）是 MobileNet 系、ConvNeXt、EdgeNeXt、MobileViT 共同的结构，也是端侧 ViT 里最大的片外流量来源（原文估计占 EdgeNeXt-S 全部 DRAM 传输的 63.6%）。它的融合方法与 Ascend 上 FFN 算子的 Cube→Vector→Cube 协同在结构上完全同构。</li>
+<li>整套分析建立在 ZigZag 设计空间探索工具之上，给出了”先做 DSE 定数据流，再做时序循环，最后做层融合”的方法论。</li>
+</ul>
+<h2 id="1-背景与问题"><a href="#1-背景与问题" class="headerlink" title="1. 背景与问题"></a>1. 背景与问题</h2><h3 id="1-1-Hybrid-ViT-是什么"><a href="#1-1-Hybrid-ViT-是什么" class="headerlink" title="1.1 Hybrid ViT 是什么"></a>1.1 Hybrid ViT 是什么</h3><p>论文 §I 的脉络是：视觉模型一方面朝更大更准发展，参数量轻松上十亿，端侧放不下；另一方面有一支研究专门追求能效，这类紧凑模型的参数量远小于 5M、计算量远小于 2G，推理更快更省。这一支最初以 CNN 为主（ResNet、MobileNet、MnasNet），之后 ViT 成为高性能场景的候选。但原始 ViT 难以缩小到端侧（论文引用 MobileViT 与 DeiT 作为佐证），于是出现了一类更高效的 ViT——<strong>Hybrid ViT</strong>，把卷积与 Transformer 的性质结合起来，在很小的模型尺寸下达到甚至超过 CNN 的精度。论文列举的代表工作有 MobileViT、Separable Self-Attention、EdgeNeXt。</p>
+<p>论文选用的基准模型是 <strong>EdgeNeXt-S</strong>（Maaz et al., 2022），论文认为它代表了一大类边缘端 Hybrid ViT。原文 Figure 2 给出了它的结构：由下采样层（DS，用带步长的卷积实现）、CNN 块和 ViT 块交替组成；卷积又分为逐点卷积（PW）与深度可分离卷积（DW）；非线性函数包括 LayerNorm（LN）、激活（AC）与 Softmax（SM）。整张网络涉及的层类型包括卷积、矩阵乘、深度可分离卷积、逐点卷积、逐元素运算——<strong>类型极其多样</strong>。</p>
+<h3 id="1-2-为什么难加速"><a href="#1-2-为什么难加速" class="headerlink" title="1.2 为什么难加速"></a>1.2 为什么难加速</h3><p>论文摘要点出两个难点：</p>
+<ol>
+<li><strong>层类型多样</strong>：固定数据流的脉动阵列对某几类层高效，对另几类层利用率极低。原文 Figure 3 的设计空间探索结果显示，标准单数据流加速器（固定 $OX|C$）对普通卷积与矩阵乘高效，但对深度可分离卷积的空间与时间利用率都很差。虽然深度可分离卷积在网络总计算量中占比很小，但糟糕的映射带来很大的延迟开销（§II）。</li>
+<li><strong>中间数据张量巨大</strong>：倒置瓶颈结构临时把通道数扩张约 4 倍，产生的中间激活图通常超出片上 SRAM 容量，不得不写回 DRAM；而 DRAM 每比特的访问能耗比 SRAM 高几个数量级（论文引用 Horowitz 2014）。原文用 100 pJ&#x2F;byte 的 DRAM 访问代价估算，DRAM 占 EdgeNeXt-S 总能耗最高可达 52%（§IV）。可以把中间张量的大小估一下：若某级特征图的空间尺寸为 $H\times W$、输入通道为 $C$，则中间张量为 $4C\times H\times W$ 个元素，是输入或输出的 4 倍；对一个 512 kB 的片上 SRAM，8 位数据只能容纳约 52 万个元素，稍大一些的层级就装不下。</li>
+</ol>
+<p>此外，LayerNorm 这类算子的计算量可以忽略，但需要沿通道维求统计量（式 1），意味着要把整张特征图流入、流出 SRAM 一遍，造成显著的延迟开销（§III）。注意这与第 2 点是两种不同的”搬运”：前者是片外 DRAM 往返，受<strong>容量</strong>限制；后者是片上 SRAM 往返，受<strong>循环顺序</strong>限制。论文的后两项优化正好一一对应。</p>
+<h3 id="1-3-前人怎么做与本文的定位"><a href="#1-3-前人怎么做与本文的定位" class="headerlink" title="1.3 前人怎么做与本文的定位"></a>1.3 前人怎么做与本文的定位</h3><p>论文 §I 指出：通用 CPU 不适合高效执行神经网络负载；大量定制处理器利用 CNN 推理的确定性数据流与广泛并行性；<strong>但此前尚无针对混合网络架构的公开工作</strong>，其硬件加速潜力有待挖掘。本文的三项创新对应三个抽象层次（原文 Figure 1 用循环表示法标注了每项优化作用在哪一层）：</p>
+<table>
+<thead>
+<tr>
+<th>层次</th>
+<th>优化</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>空间映射（跨 PE）</td>
+<td>可配置 PE 阵列，$C\vert(K\vee FX)$ 数据流</td>
+<td>不论层类型，最大化 PE 之间的数据复用</td>
+</tr>
+<tr>
+<td>时序循环（层内）</td>
+<td>逐像素时序循环顺序</td>
+<td>支持归一化与 softmax 的硬件实现，减少片上搬运</td>
+</tr>
+<tr>
+<td>调度（层间）</td>
+<td>倒置瓶颈层融合</td>
+<td>大幅减少片外传输</td>
+</tr>
+</tbody></table>
+<h2 id="2-核心思想"><a href="#2-核心思想" class="headerlink" title="2. 核心思想"></a>2. 核心思想</h2><p>用原文 Figure 1 的循环表示法来看：每一层的计算都可以写成一组嵌套 for 循环，其中一部分循环被”并行化”（Parfor），映射到二维 PE 阵列的两个轴上，构成空间数据流（Spatial Unrolling X）||（Spatial Unrolling Y）；其余循环在时间上顺序执行，它们如何分块、如何排序，就是时序循环映射，决定了输入、权重、输出三类操作数如何分布在存储层次的各级。本文的三项优化分别作用于这三个层面：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs text">for each layer L in network:               # 层间调度：倒置瓶颈的 PW-act-PW 融合（§IV）<br>  for each fused tile (x-tile, c-tile):    #   中间张量 T 分块，产出即消费<br>    parfor c in C-tile:                    # 空间映射：C|K 或 C|FX 按层类型切换（§II）<br>      parfor k in K-tile:<br>        for x in X-tile:                   # 时序循环：逐像素，全通道同时产出（§III）<br>          for y in Y-tile:<br>            for c&#x27; in C:                   #   最内层沿通道 → 统计量可在行缓冲内算出<br>              acc += I[x,y,c&#x27;] * W[k,c&#x27;]<br>    writeback buffer → LayerNorm / Softmax / 量化 / 激活（§V-B）<br></code></pre></td></tr></table></figure>
+
+<p>一句话：<strong>空间上映射随层类型可配置，时间上按像素逐个产出全部通道，层间把倒置瓶颈的两个逐点卷积按 depth-first 融合。</strong></p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这篇论文的三个技巧解决的是三类不同的"浪费"——空间上映射不当导致的 PE 空转、时序上循环顺序不当导致的 SRAM 来回搬运、层间不融合导致的 DRAM 读写。它们相互正交，可以分别借鉴。</div>
+
+<h2 id="3-方法拆解"><a href="#3-方法拆解" class="headerlink" title="3. 方法拆解"></a>3. 方法拆解</h2><h3 id="3-1-可配置-PE-阵列：-C-vert-K-vee-FX-数据流（§II、§V-A）"><a href="#3-1-可配置-PE-阵列：-C-vert-K-vee-FX-数据流（§II、§V-A）" class="headerlink" title="3.1 可配置 PE 阵列：$C\vert(K\vee FX)$ 数据流（§II、§V-A）"></a>3.1 可配置 PE 阵列：$C\vert(K\vee FX)$ 数据流（§II、§V-A）</h3><p><strong>分析方法。</strong> 作者用设计空间探索工具 ZigZag（Mei et al., 2020）在一个 DNN 加速器硬件模板的高层描述上，为 Hybrid ViT 的各层寻找能耗与延迟最优的映射。原文 Figure 3 对比了两种空间数据流架构，PE 阵列均为 $16\times 16$：</p>
+<table>
+<thead>
+<tr>
+<th>架构</th>
+<th>空间映射</th>
+<th>表现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>固定数据流</td>
+<td>$OX\vert C$</td>
+<td>对普通卷积与矩阵乘高效；对深度可分离卷积空间与时间利用率都很差，延迟开销很大</td>
+</tr>
+<tr>
+<td>可配置数据流</td>
+<td>$C\vert K$ 或 $C\vert FX$，按层类型切换，记作 $C\vert(K\vee FX)$</td>
+<td>大幅改善对深度可分离卷积的支持，相比固定数据流<strong>延迟节省 18%</strong></td>
+</tr>
+</tbody></table>
+<p>这里的数据流记号需要解释一下（以下为按 ZigZag 惯例的说明，非原文措辞）：$X\vert Y$ 表示把问题维度 $X$ 展开到 PE 阵列的一根轴上、把 $Y$ 展开到另一根轴上，阵列中的每个 PE 负责一个 $(x,y)$ 组合；被展开的维度上，另一类操作数可以沿轴多播共享。$C\vert K$ 把输入通道与输出通道都铺到阵列上，权重在 PE 本地、激活沿 $C$ 轴多播，输出沿 $C$ 轴用加法树归约——这正是矩阵乘与逐点卷积想要的复用方式；$FX$ 是把卷积核在空间上的展开（例如 $3\times 3$ 的 9 个抽头）铺到一根轴上，输出沿另一根轴传播、跨周期累加——这是深度可分离卷积想要的复用方式，因为它没有输入通道可归约，复用只能来自核抽头与空间邻域。同一个阵列靠改变”哪根轴归约、哪根轴多播”在两种复用模式之间切换，代价自然很小。</p>
+<p>原文 Figure 3 还把分析分成两层：<strong>层级别</strong>比较各层类型在两种架构下因空间利用不足与时序停顿损失的周期数（相对于实际执行的计算），<strong>网络级别</strong>比较整网的操作数分布与加速器延迟分布。结论是一致的：深度可分离卷积在固定数据流下的延迟占比远高于其计算量占比，LayerNorm 也贡献了不可忽视的延迟，而它的操作数几乎为零。这两点直接引出了后两项优化。</p>
+<p><strong>硬件实现（§V-A）。</strong> 数据通路支持两种配置：</p>
+<ul>
+<li>$C\vert K$：面向常规卷积、逐点卷积与 GeMM。沿 PE 阵列的<strong>列</strong>用加法树累加输出（输出通道 $K$ 展开在一维，输入通道 $C$ 展开在另一维并沿列归约）。</li>
+<li>$C\vert FX$：面向深度可分离卷积。输出数据沿 PE 阵列的<strong>行</strong>传播，结果跨时钟周期累加。</li>
+</ul>
+<p>论文强调，同时支持两种数据流<strong>不影响现有存储层次</strong>，面积开销极小——综合结果中可配置阵列的硬件开销仅为 1.1%，已包含在 PE 阵列的面积之内（§V-D）。</p>
+<h3 id="3-2-逐像素时序循环重排（§III、§V-B）"><a href="#3-2-逐像素时序循环重排（§III、§V-B）" class="headerlink" title="3.2 逐像素时序循环重排（§III、§V-B）"></a>3.2 逐像素时序循环重排（§III、§V-B）</h3><p><strong>问题。</strong> LayerNorm 与 Softmax 需要沿通道维 $C$ 动态计算层的统计量，原文式 (1) 以期望为例：</p>
+<p>$$E[X]&#x3D;\sum_{c&#x3D;0}^{C}{X[ox][oy][c]}\qquad \forall, ox,oy$$</p>
+<p>要算这个统计量，必须拥有同一个像素位置上<strong>全部通道</strong>的数据。如果前面的计算层按”先算完一个通道的全部像素、再算下一个通道”的顺序产出，那么在做 LayerNorm 之前必须把整张特征图流着写入 SRAM、再整体读出一遍，带来延迟与能耗开销。</p>
+<p><strong>方法。</strong> 作者选择一种<strong>逐像素（pixelwise）的时序循环顺序</strong>：逐个像素地处理数据，同一像素的全部通道同时产出。结合 $C$ 与 $K$ 维度的空间映射，输出的产出顺序如原文 Listing 1：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs text">for (x = 1 .. X)   // 每一列<br>  for (y = 1 .. Y) // 每一行<br>    for (c = 1 .. C) // 每个通道 —— 最内层<br></code></pre></td></tr></table></figure>
+
+<p>在把输出写回本地存储之前，数据先经过缓冲。采用这种顺序后，<strong>只需缓冲最内层 for 循环</strong>（即一个像素的全部通道）就包含了计算层统计量所需的全部信息。非线性层由此可以与前面的计算层融合成一个计算流，其延迟与能耗开销被并行实现消除（§III）。</p>
+<p><strong>硬件支持（§V-B）。</strong> 写回缓冲（writeback buffer）有两个作用：一是处理与 DRAM 及全局 SRAM 之间的总线争用，在总线空闲时写回；二是作为非线性后处理引擎。配合逐像素时序数据流，行缓冲（line buffer）大到足以容纳实现 LayerNorm、Softmax 等 ViT 中广泛使用的各类层所需的全部信息，也可以处理数据量化与激活函数。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：非线性算子能否与 MatMul 融合，不取决于非线性算子本身，而取决于 MatMul **按什么顺序产出输出**。只要最内层循环是通道维、且一个像素的全部通道能同时驻留，归一化就只是一个"行缓冲内的小计算"。这正是编译器在 tiling 时决定循环顺序的直接依据。</div>
+
+<h3 id="3-3-倒置瓶颈层融合（§IV、§V-C）"><a href="#3-3-倒置瓶颈层融合（§IV、§V-C）" class="headerlink" title="3.3 倒置瓶颈层融合（§IV、§V-C）"></a>3.3 倒置瓶颈层融合（§IV、§V-C）</h3><p><strong>问题。</strong> 倒置瓶颈结构（原文 Figure 4 上半部分）存在于大量网络中——论文列举了 MobileNetV2、ConvNeXt、EdgeNeXt、MobileViT 以及原始 ViT——它临时把通道数扩张（通常 4 倍），产生一张很大的中间激活图。受片上存储限制，这些中间激活通常超出 SRAM 容量，必须经 DRAM 往返，而 DRAM 每比特能耗比 SRAM 高几个数量级。原文 Figure 5 给出估算：倒置瓶颈结构占 EdgeNeXt-S 网络<strong>全部 DRAM 传输的 63.6%</strong>；在 100 pJ&#x2F;byte 的 DRAM 代价下，DRAM 占总能耗最高 52%。</p>
+<p><strong>方法。</strong> 论文提出一种层融合机制，使倒置瓶颈的中间激活无需整体存储。目标是以 depth-first 方式执行该子网的两个组成层——两个堆叠的逐点卷积、中间夹一个激活函数——而不保存整张中间特征图。做法是沿 $X$ 与 $C$ 维把中间特征图 $T$ 分块，然后反复执行两步（原文 Figure 4 下半部分）：</p>
+<ol>
+<li>一旦中间特征图 $T$ 的某个 tile $t1$ 可用，就把它存入本地存储；</li>
+<li>立即用 $t1$ 计算输出特征图 $O$ 的某个 tile $o1$ 的<strong>部分结果</strong>；把这些结果累加到 $o1$ 的输出值上之后，$t1$ 即可被丢弃，腾出本地缓冲空间。</li>
+</ol>
+<p>换言之，第二个逐点卷积对 $o1$ 的贡献是沿 $C$ 维（扩张后的通道维）累加的，所以第一个逐点卷积不必算完整个扩张通道维，而是算一块、喂给第二个卷积累加一块。tile 的大小由 ZigZag 优化得到。</p>
+<p>用符号把这个过程写清楚（以下为本文的示意，非原文公式）。设倒置瓶颈的输入通道为 $C_{in}$、扩张后的中间通道为 $C_{exp}&#x3D;4C_{in}$、输出通道为 $C_{out}$。两个逐点卷积分别是 $W^{(1)}\in\mathbb{R}^{C_{exp}\times C_{in}}$ 与 $W^{(2)}\in\mathbb{R}^{C_{out}\times C_{exp}}$，中间激活为 $\phi$。对某个空间位置 $p$，输出为</p>
+<p>$$o[p]&#x3D;\sum_{j&#x3D;0}^{C_{exp}-1}W^{(2)}[:,j];\phi!\Big(\sum_{i&#x3D;0}^{C_{in}-1}W^{(1)}[j,i],x[p,i]\Big)$$</p>
+<p>求和是对 $j$（扩张通道）进行的，因此可以把 $j$ 切成若干段：先算出一段 $j\in[t_1]$ 对应的中间结果 $t1&#x3D;\phi(W^{(1)}[t_1,:]x[p,:])$，立即累加 $W^{(2)}[:,t_1],t1$ 到输出部分和，然后丢弃 $t1$。中间张量在任何时刻只有一段 $t_1$ 需要驻留，而整张 $C_{exp}$ 宽的中间特征图从头到尾都不必完整存在。融合的收益随 $C_{exp}&#x2F;C_{in}$ 的比值增大而增大——这正是倒置瓶颈（$4\times$ 扩张）特别值得融合的原因。前提有两个：第二个卷积必须支持沿 $j$ 的分块累加（部分和跨 tile 保持），以及 $\phi$ 必须逐元素可计算（不能沿 $j$ 有归约，否则统计量需要整段中间张量）。</p>
+<p><strong>收益。</strong> 原文 Figure 5 报告：加入层融合机制后，<strong>整机能耗降低 37.6%</strong>。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：倒置瓶颈的融合之所以可行，是因为第二个逐点卷积沿扩张通道维做累加，而这个维度恰好是中间张量"最胖"的维度。把最胖的维度切块、算一块喂一块，中间张量的驻留量就从"整张特征图"降到"一个 tile"。这与 §3.2 的逐像素顺序是同一个思想在不同维度上的应用：让最内层循环覆盖归约所需的完整维度，让外层循环覆盖需要分块驻留的维度。</div>
+
+<p><strong>硬件支持（§V-C）。</strong> 数据通路与存储单元由一个中央 FSM 控制器控制，通过 32 位指令总线高度可编程，支持非常多样的层尺寸。<strong>所有层操作数的来源与目标位置在整个存储层次内可编程</strong>。正因如此，§IV 的层融合机制可以通过控制器的可编程性直接支持——中间 tile 放在本地、输出 tile 的部分和留在寄存器堆、最终结果写回全局 SRAM，这些都只是操作数地址的配置。</p>
+<h3 id="3-4-整体硬件实现（§V）"><a href="#3-4-整体硬件实现（§V）" class="headerlink" title="3.4 整体硬件实现（§V）"></a>3.4 整体硬件实现（§V）</h3><p>原文 Figure 6 的架构以 $16\times 16$ PE 阵列为中心，处理 8 位数据：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>规格</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>PE 阵列</td>
+<td>$16\times 16$，8 位数据</td>
+<td>每个 PE 有本地权重存储，权重单播（unicast）</td>
+</tr>
+<tr>
+<td>输入存储</td>
+<td>8 kB</td>
+<td>沿 PE 阵列的一个维度多播激活，支持 $C\vert(K\vee FX)$ 数据流</td>
+</tr>
+<tr>
+<td>输出寄存器堆</td>
+<td>24 kB，32 位累加</td>
+<td>接收阵列的 32 位累加输出</td>
+</tr>
+<tr>
+<td>全局片上 SRAM</td>
+<td>512 kB</td>
+<td>所有较低存储层级以用户可编程的方式共用</td>
+</tr>
+<tr>
+<td>片外接口</td>
+<td>128 位数据总线</td>
+<td>连接片外 DRAM</td>
+</tr>
+<tr>
+<td>控制器</td>
+<td>中央 FSM，32 位指令总线</td>
+<td>可编程操作数来源 &#x2F; 目标</td>
+</tr>
+</tbody></table>
+<p>PE 阵列维度、总线宽度、存储大小、深度可分离层支持全部参数化，加速器在多种配置下做过功能测试。实现开源在 <a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/hyvit-accelerator">github.com&#x2F;KULeuven-MICAS&#x2F;hyvit-accelerator</a>。</p>
+<h2 id="4-实验与结果"><a href="#4-实验与结果" class="headerlink" title="4. 实验与结果"></a>4. 实验与结果</h2><h3 id="4-1-综合结果（§V-D）"><a href="#4-1-综合结果（§V-D）" class="headerlink" title="4.1 综合结果（§V-D）"></a>4.1 综合结果（§V-D）</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>数值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>工艺</td>
+<td>TSMC 28HPC+，综合（synthesis），非流片</td>
+</tr>
+<tr>
+<td>芯片面积</td>
+<td>1.48 mm²（可配置阵列开销 1.1%，计入 PE 阵列）</td>
+</tr>
+<tr>
+<td>时钟频率</td>
+<td>标称 100 MHz</td>
+</tr>
+<tr>
+<td>峰值能效</td>
+<td>1.39 TOPS&#x2F;W</td>
+</tr>
+<tr>
+<td>峰值吞吐</td>
+<td>25.6 GMACs&#x2F;s</td>
+</tr>
+<tr>
+<td>EdgeNeXt-S 整网</td>
+<td>13.16 FPS，功耗 18.4 mW，731.1 FPS&#x2F;W</td>
+</tr>
+</tbody></table>
+<p>按这两个峰值数字可以反推：$16\times 16$ PE × 100 MHz &#x3D; 25.6 GMAC&#x2F;s，与报告的吞吐一致；按 1 TOPS &#x3D; $10^{12}$ OP&#x2F;s、每次 MAC 计 2 OP，峰值算力为 51.2 GOPS，对应峰值功耗约 $51.2,\mathrm{mW}\cdot\mathrm{G}^{-1}\mathrm{T}^{-1}\cdot\mathrm{s}^{-1} \approx 36.8$ mW 量级（本段为本文按原文数字推算，非原文给出）。整网 18.4 mW 低于峰值，说明网络中存在利用率不足与访存等待；而 $25.6,\mathrm{GMAC&#x2F;s} \div 13.16,\mathrm{FPS} \approx 1.95,\mathrm{GMAC}&#x2F;$ 帧，与 §I 所说紧凑模型”计算量远小于 2G”相符。</p>
+<h3 id="4-2-与其他工作的对比（§V-D，Table-I）"><a href="#4-2-与其他工作的对比（§V-D，Table-I）" class="headerlink" title="4.2 与其他工作的对比（§V-D，Table I）"></a>4.2 与其他工作的对比（§V-D，Table I）</h3><table>
+<thead>
+<tr>
+<th></th>
+<th>CNN 加速器 [24] JSSC’19</th>
+<th>CNN 加速器 [14] ISSCC’17</th>
+<th>CNN 加速器 [20] ISSCC’21</th>
+<th>CNN 加速器 [23] ISSCC’23</th>
+<th><strong>本文</strong></th>
+<th>ViT 加速器 [17]</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>工艺</td>
+<td>65 nm</td>
+<td>28 nm</td>
+<td>28 nm</td>
+<td>40 nm</td>
+<td>28 nm（综合）</td>
+<td>16 nm FPGA</td>
+</tr>
+<tr>
+<td>位宽</td>
+<td>1–16</td>
+<td>1–16</td>
+<td>8</td>
+<td>8–16</td>
+<td>8</td>
+<td>6–32</td>
+</tr>
+<tr>
+<td>网络能效（FPS&#x2F;W）@ 精度</td>
+<td>61.6 @ 71.5%</td>
+<td>64.2 @ 71.5%</td>
+<td>323.2 @ 76.9%</td>
+<td>6024 @ 40.1%</td>
+<td><strong>731.1 @ 78.8%</strong></td>
+<td>2.85 @ 81.5%</td>
+</tr>
+<tr>
+<td>功耗（mW）</td>
+<td>3.2–297</td>
+<td>7.6–290</td>
+<td>125.8</td>
+<td>0.83</td>
+<td>18.4</td>
+<td>8700</td>
+</tr>
+<tr>
+<td>GeMM 与 Conv</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr>
+<td>DWConv</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr>
+<td>ViT</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+</tbody></table>
+<p>（精度为所针对网络的 ImageNet Top-1；[14] 为 Envision，[24] 为 UNPU，[17] 为 VAQF。）本文强调的是<strong>灵活性</strong>与<strong>整网能效</strong>：在同时支持 DWConv 与 ViT 层的加速器中，本文的 FPS&#x2F;W 最高，且针对的网络精度最高（78.8%）。需要注意 [23] 的 6024 FPS&#x2F;W 对应的精度只有 40.1%，网络规模差异很大，不宜直接比较。</p>
+<h3 id="4-3-各项优化的贡献与叠加关系（§V-D，Figure-8）"><a href="#4-3-各项优化的贡献与叠加关系（§V-D，Figure-8）" class="headerlink" title="4.3 各项优化的贡献与叠加关系（§V-D，Figure 8）"></a>4.3 各项优化的贡献与叠加关系（§V-D，Figure 8）</h3><p>原文 Figure 8 以归一化柱状图给出三项优化对整网延迟、能耗与 EDP 的累积贡献。论文正文只给出了两个具体数字：可配置数据流相对固定数据流延迟节省 18%（§II）；层融合使整网能耗降低 37.6%（§IV）。逐像素时序循环的独立贡献数值只在图中，正文未给出，本文不作猜测。</p>
+<p>虽然没有逐项的精确数字，三项优化作用在不同的开销来源上，可以按以下逻辑理解它们的叠加（以下为本文归纳）：</p>
+<table>
+<thead>
+<tr>
+<th>优化</th>
+<th>主要削减的开销</th>
+<th>主要改善的指标</th>
+<th>与其他两项的关系</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可配置数据流</td>
+<td>深度可分离卷积层的 PE 空转与时序停顿</td>
+<td>延迟</td>
+<td>为逐像素顺序提供了合适的空间映射（$C$ 与 $K$ 在阵列上）</td>
+</tr>
+<tr>
+<td>逐像素时序循环</td>
+<td>LayerNorm &#x2F; Softmax 前后的 SRAM 整图读写</td>
+<td>延迟与片上能耗</td>
+<td>依赖数据流选择；不改变片外流量</td>
+</tr>
+<tr>
+<td>倒置瓶颈层融合</td>
+<td>中间激活图的 DRAM 往返</td>
+<td>能耗（DRAM 占比）</td>
+<td>独立于前两项；通过操作数地址可编程实现</td>
+</tr>
+</tbody></table>
+<p>延迟侧的收益主要来自前两项（空间映射与循环顺序），能耗侧的收益主要来自第三项（减少 DRAM 传输）。这解释了为什么论文把三项创新分别标为”硬件-调度栈的三个层次”：它们并不是同一种优化的三个变体，而是针对三类不同浪费的三把不同的刀。</p>
+<h3 id="4-4-实验设置的局限"><a href="#4-4-实验设置的局限" class="headerlink" title="4.4 实验设置的局限"></a>4.4 实验设置的局限</h3><ul>
+<li>结果来自综合与功耗仿真，不是流片测量；Table I 中对手多为实测芯片，能效对比不完全对等。</li>
+<li>1.39 TOPS&#x2F;W 是 8 位峰值，整网能效 731.1 FPS&#x2F;W 对应的模型是单一的 EdgeNeXt-S；对其他 Hybrid ViT（MobileViT、EfficientViT 等）的通用性未验证。</li>
+<li>DRAM 代价按 100 pJ&#x2F;byte 估算，实际值取决于封装与存储器类型。</li>
+<li>层融合的收益依赖 ZigZag 离线优化 tile 大小，运行时是否需要针对不同层尺寸重新搜索，论文未说明。</li>
+<li>论文没有报告片外 DRAM 的总流量绝对值或 FPS 的绝对上限瓶颈（计算、片上带宽还是片外带宽）。</li>
+</ul>
+<h2 id="5-对端侧编译器-Depth-First-融合的启示"><a href="#5-对端侧编译器-Depth-First-融合的启示" class="headerlink" title="5. 对端侧编译器 &#x2F; Depth-First 融合的启示"></a>5. 对端侧编译器 &#x2F; Depth-First 融合的启示</h2><ol>
+<li><strong>循环顺序决定非线性算子的融合可行性。</strong> LayerNorm 需要一个像素的全部通道；Softmax 需要一行全部 key。要让它们与 MatMul 融合，MatMul 的 tiling 必须保证最内层（或至少最内层 tile）覆盖完整的归约外维度，并且这个 tile 能放进 UB&#x2F;行缓冲。在 Ascend 上，这对应 LayerNorm 融合算子要求 UB 中持有完整的通道维（或一行完整的 head 维），而 BasicBlock 的切分不能把通道维切开。写融合 pass 时，先问”非线性算子的归约维是什么”，再决定前面计算层的循环顺序。</li>
+<li><strong>空间映射应按层类型切换，而不是全局统一。</strong> $C\vert K$ 适合 MatMul&#x2F;逐点卷积，$C\vert FX$ 适合深度可分离卷积；切换的硬件代价只有 1.1%。在 Ascend 上这对应 Cube 与 Vector 的分工：深度可分离卷积与逐元素运算走 Vector，MatMul 走 Cube。编译器不应试图把所有层都塞进同一种数据流。</li>
+<li><strong>倒置瓶颈的融合方式可以直接套到 FFN 上。</strong> PW → 激活 → PW 与 FFN 的 MM1 → 激活 → MM2 结构同构：第二个矩阵乘沿扩张维累加，所以第一个矩阵乘可以算一块（如 512 个中间通道）、立即喂给第二个矩阵乘做部分和、然后丢弃。这就是 ops-transformer 里 FFN 算子把 MM1 结果写 workspace、Vector 做激活、再回 Cube 做 MM2 的原因——中间张量只需一个 tile 的空间，不必整张驻留。前提是第二个矩阵乘支持沿 K 维分块累加（L0C 部分和跨 tile 保持）。</li>
+<li><strong>操作数来源 &#x2F; 目标可编程是融合的基础设施。</strong> 论文把层融合归功于控制器对”所有操作数在整个存储层次内的来源与目标可编程”。编译器侧对应的是：每个算子的输入、输出、临时缓冲的内存层级（L1 &#x2F; UB &#x2F; L0 &#x2F; workspace）必须可由调度器指定，而不是写死在算子实现里。</li>
+<li><strong>用 DSE 工具先定数据流再写算子。</strong> 作者的路径是 ZigZag 探索 → 定两种数据流与 tile 尺寸 → 再实现硬件。编译器团队可以借鉴：在写融合算子之前，先用解析代价模型（Timeloop&#x2F;ZigZag 或自研）跑一遍候选循环顺序与 tile 尺寸，把融合的收益估算出来，再决定投入实现。</li>
+<li><strong>量化 DRAM 流量占比来排优先级。</strong> 倒置瓶颈占 63.6% 的 DRAM 传输——先融合流量最大的结构，收益最大。编译器可以为每个融合候选计算”减少的片外字节数 × DRAM 单位能耗”，按此排序实施。</li>
+</ol>
+<h2 id="6-局限与开放问题"><a href="#6-局限与开放问题" class="headerlink" title="6. 局限与开放问题"></a>6. 局限与开放问题</h2><ul>
+<li>论文是短文篇幅，方法细节（tile 大小、行缓冲深度、FSM 指令集）未展开；要复现需要查阅开源仓库。</li>
+<li>逐像素循环对<strong>空间分辨率很高</strong>的输入意味着大量的外层迭代；论文没有讨论该顺序对输入复用（权重在 PE 本地、激活多播）之外的其他数据复用维度的影响。</li>
+<li>层融合只针对”两个逐点卷积夹激活”的结构；对 ViT 块中的 attention（QK^T → Softmax → •V）没有做类似的融合，Softmax 的融合是通过逐像素顺序支持的，但 attention 中间矩阵的分块融合未讨论。</li>
+<li>8 位定点、单一模型、综合结果；对量化精度与多种 Hybrid ViT 的适应性有待验证。</li>
+<li>开放问题：如何在运行时（而非离线 DSE）为每一层自动选择数据流与循环顺序；以及如何把这种”按层类型切换数据流”的思想推广到统一的多核 NPU。</li>
+</ul>
+<h2 id="7-面试与工作中怎么讲这篇"><a href="#7-面试与工作中怎么讲这篇" class="headerlink" title="7. 面试与工作中怎么讲这篇"></a>7. 面试与工作中怎么讲这篇</h2><p><strong>Q：LayerNorm 的计算量几乎为零，为什么它会成为延迟瓶颈？怎么解决？</strong><br>A：因为它需要沿通道维求统计量，如果前面的计算层不是按像素产出全部通道，就必须把整张特征图写入 SRAM 再读出来算统计量，延迟和能耗都花在搬运上。解决方法是改时序循环顺序——逐像素产出全部通道，这样只需缓冲最内层循环（一个像素的通道）就能算统计量，LayerNorm 可以与前面的层融合成一条流。</p>
+<p><strong>Q：倒置瓶颈为什么是片外流量的大头？层融合怎么做？</strong><br>A：倒置瓶颈先把通道扩张约 4 倍再压缩，中间激活图很大，超出片上 SRAM，只能写回 DRAM；原文估算它占 EdgeNeXt-S 全部 DRAM 传输的 63.6%。层融合是把第二个逐点卷积沿扩张通道维分块累加——第一个卷积算出一块中间 tile 就立刻喂给第二个卷积做部分和，然后丢弃这块 tile。整张中间图从不需要完整存在。整机能耗降低 37.6%。</p>
+<p><strong>Q：可配置 PE 阵列的开销有多大？为什么能这么小？</strong><br>A：综合结果只有 1.1%。因为两种数据流共享同一套存储层次，只是阵列内部累加方向不同——$C\vert K$ 沿列用加法树累加，$C\vert FX$ 沿行传播、跨周期累加。</p>
+<p><strong>Q：这套方法对手机 NPU 的编译器有什么直接对应？</strong><br>A：三点。非线性算子融合的前提是归约维完整地落在最内层 tile 里；FFN 的 Cube→Vector→Cube 协同就是倒置瓶颈的层融合；操作数的内存层级必须可由调度器指定。</p>
+<p><strong>Q：1.39 TOPS&#x2F;W 这个数字怎么理解？</strong><br>A：它是 8 位、100 MHz、16×16 阵列满载时的峰值能效，综合结果，不是流片实测；整网跑 EdgeNeXt-S 时功耗 18.4 mW、13.16 FPS，对应 731.1 FPS&#x2F;W，这才是反映整网效率的指标。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2507.14651">arXiv:2507.14651</a></li>
+<li>开源实现：<a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/hyvit-accelerator">github.com&#x2F;KULeuven-MICAS&#x2F;hyvit-accelerator</a></li>
+<li>ZigZag: A Memory-Centric Rapid DNN Accelerator Design Space Exploration Framework（Mei, Houshmand, Jain, Giraldo, Verhelst, 2020）：<a target="_blank" rel="noopener" href="https://github.com/KULeuven-MICAS/zigzag">github.com&#x2F;KULeuven-MICAS&#x2F;zigzag</a></li>
+<li>EdgeNeXt: Efficiently Amalgamated CNN-Transformer Architecture for Mobile Vision Applications（Maaz et al., 2022）</li>
+<li>MobileNetV2: Inverted Residuals and Linear Bottlenecks（Sandler et al., 2018）</li>
+<li>MobileViT: Light-weight, General-purpose, and Mobile-friendly Vision Transformer（Mehta, Rastegari, 2021）</li>
+<li>A ConvNet for the 2020s（Liu et al., 2022）</li>
+<li>Horowitz, Computing’s Energy Problem (and What We Can Do About It), ISSCC 2014</li>
+<li>Envision（Moons et al., ISSCC 2017）；UNPU（Lee et al., JSSC 2019）；VAQF（Sun et al., 2022）</li>
+</ul>
+<!-- 事实核对记录
+1. 18% 延迟节省：§II。
+2. 63.6% DRAM 传输占比、37.6% 整机能耗降低、52% DRAM 能耗占比、100 pJ/byte：§IV 与 Figure 5 图注。
+3. 1.48 mm²、1.1%、100 MHz、1.39 TOPS/W、25.6 GMACs/s、13.16 FPS、18.4 mW、731.1 FPS/W：§V-D。
+4. Table I 全部数值：§V-D Table I。
+5. 架构参数（16×16、8 位、8 kB、24 kB、512 kB、128 位、32 位指令总线）：§V。
+6. 4.1 节中"约 36.8 mW"与"约 1.95 GMAC/帧"为本文按原文数字推算，原文未给出。
+7. Figure 3、Figure 8 为图片，本文仅引用正文与图注中出现的数字，未从图中读取数值。
+8. 资助信息（ERC、Horizon 2020 等）来自原文致谢，本文未引用。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/edge-compiler-papers/" class="print-no-link">#edge-compiler-papers</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/CNN/" class="print-no-link">#CNN</a>
+      
+        <a href="/tags/ViT/" class="print-no-link">#ViT</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合</div>
+      <div>https://jonusa4.github.io/2026/12/23/edge-compiler-papers-07-hybrid-vit-edge-accelerator-layer-fusion/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-08-isscc25-cnn-transformer-layer-fusion-scheduler/" title="端侧编译器论文精读（08）：ISSCC&#39;25 28nm CNN-Transformer 芯片——面向语义分割的层融合调度器">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">端侧编译器论文精读（08）：ISSCC&#39;25 28nm CNN-Transformer 芯片——面向语义分割的层融合调度器</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-06-pimfused-fused-layer-pim/" title="端侧编译器论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM">
+                        <span class="hidden-mobile">端侧编译器论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

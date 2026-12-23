@@ -333,15 +333,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-00-overview-jd-skill-map/" target="_self">
-          ops-transformer 算子精读（00）：从岗位 JD 到算子技能地图——系列总览
+        <a href="/2026/12/23/edge-compiler-papers-00-overview-taxonomy-depth-first-fusion/" target="_self">
+          端侧编译器论文精读（00）：综述与分类——从 Depth-First 层融合到 LLM on NPU 的 21 篇论文
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-00-overview-jd-skill-map/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-00-overview-taxonomy-depth-first-fusion/" target="_self">
         <div>
-          这是《ops-transformer 算子精读》系列的入口。整个系列基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）的源码，每篇精读一个或一组典型算子。本篇回答两个问题：NPU 算子开发岗到底要求什么，以及这些要求分别对应仓库里的哪些算子、系列里的哪篇文章。  0. 这个系列想解决什么问题翻开任意一份”
+          本篇是”端侧编译器论文精读”系列（共 21 篇精读 + 本篇综述）的索引。检索时间：2026-12-23；来源：arXiv API（按提交日期倒序）。每篇精读都基于 arXiv 全文整理，可从下方分类表直接跳转。  0. 先说清楚一件事：”depth-first fusion”到底是什么在 arXiv 上搜 &quot;depth-first fusion&quot; 这个精确短语，结果是 0
         </div>
       </a>
 
@@ -349,8 +349,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 16:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 23:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -365,15 +365,8 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
-  
-    <span>></span>
-    
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
-  
-  
-
   
 
       </span>
@@ -387,15 +380,17 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/Depth-First/">#Depth-First</a>
             
-              <a href="/tags/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/">#算子开发</a>
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
             
-              <a href="/tags/%E5%B2%97%E4%BD%8D%E5%87%86%E5%A4%87/">#岗位准备</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/NPU/">#NPU</a>
             
               <a href="/tags/%E7%B3%BB%E5%88%97/">#系列</a>
             
@@ -411,15 +406,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-11-debug-prof-methodology/" target="_self">
-          ops-transformer 算子精读（11）：调试调优方法论——Simulator、DumpTensor 与 msprof 的实战框架
+        <a href="/2026/12/23/edge-compiler-papers-21-weight-encoding-ane-placement/" target="_self">
+          端侧编译器论文精读（21）：权重编码方式会改变模型落在哪个设备——Apple Neural Engine 上的放置与性能
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-11-debug-prof-methodology/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-21-weight-encoding-ane-placement/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）的文档与源码整理。文中文件路径相对于仓库根目录。本篇的”虚拟实验”部分（§3–§4 的耗时分布、瓶颈判定）是按源码算法做的推演，不是上板实测；所有推演处均标注”推演”，所有工具名、环境变量、命令、文件路径均来自仓库文档。  0. 为什么需要一篇”方法论”（
+          论文：How Weight Encoding Affects Language Model Placement and Performance on the Apple Neural Engine（Shahir M A, Independent researcher，arXiv 2026-08，v1；本文基于 v2，2026-09-23）· arXiv:2608.22110 · 全文约 3700
         </div>
       </a>
 
@@ -427,8 +422,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 15:30" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 19:00" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -443,12 +438,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E9%87%8F%E5%8C%96%E4%B8%8E%E5%AE%9E%E6%B5%8B/" class="category-chain-item">量化与实测</a>
   
   
 
@@ -465,19 +460,19 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/msprof/">#msprof</a>
+              <a href="/tags/%E5%AE%9E%E6%B5%8B/">#实测</a>
             
-              <a href="/tags/%E8%B0%83%E8%AF%95/">#调试</a>
+              <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
             
-              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+              <a href="/tags/ANE/">#ANE</a>
             
-              <a href="/tags/%E7%B2%BE%E5%BA%A6%E5%AF%B9%E9%BD%90/">#精度对齐</a>
+              <a href="/tags/%E9%87%8F%E5%8C%96/">#量化</a>
             
           </div>
         
@@ -491,15 +486,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/" target="_self">
-          ops-transformer 算子精读（10）：通信-计算融合——matmul_all_reduce 的重叠设计
+        <a href="/2026/12/23/edge-compiler-papers-20-is-int8-portable-cross-platform/" target="_self">
+          端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-10-matmul-all-reduce-comm-fusion/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-20-is-int8-portable-cross-platform/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。本文只讲 A2（ascend910b，__CCE_AICORE__ == 220）上非量化主路径；量化、权重伪量化、950（arch35）与 310P（arch31）路径只在表格里概
+          论文：Is INT8 Portable? A Cross-Platform Measurement Study of Quantized Inference on Embedded and Automotive Accelerators（Yuyeong Shin, Korea Automotive Technology Institute (KATECH)，arXiv 2026-09，v1）·
         </div>
       </a>
 
@@ -507,8 +502,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 15:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 18:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -523,12 +518,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E9%87%8F%E5%8C%96%E4%B8%8E%E5%AE%9E%E6%B5%8B/" class="category-chain-item">量化与实测</a>
   
   
 
@@ -545,100 +540,18 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/HCCL/">#HCCL</a>
-            
-              <a href="/tags/AllReduce/">#AllReduce</a>
-            
-              <a href="/tags/%E5%BC%A0%E9%87%8F%E5%B9%B6%E8%A1%8C/">#张量并行</a>
-            
-              <a href="/tags/%E9%80%9A%E4%BF%A1%E8%AE%A1%E7%AE%97%E8%9E%8D%E5%90%88/">#通信计算融合</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/12/14/ops-transformer-09-moe-quant-swiglu/" target="_self">
-          ops-transformer 算子精读（09）：MoE 量化与 SwiGLU——INT8 下 GroupedMatMul 的融合实现
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-09-moe-quant-swiglu/" target="_self">
-        <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录。本篇精读 gmm/grouped_matmul_swiglu_quant（下称 GMM-SwiGLU-Quant），并用一节概述它在 MoE 流水线里的上游 moe/moe_init_ro
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 14:30" pubdate>
-              2026-12-14
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
-  
-  
-    <span>></span>
-    
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
-  
-  
-
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/Ascend-C/">#Ascend C</a>
-            
-              <a href="/tags/CANN/">#CANN</a>
-            
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
-            
-              <a href="/tags/MoE/">#MoE</a>
+              <a href="/tags/%E5%AE%9E%E6%B5%8B/">#实测</a>
             
               <a href="/tags/%E9%87%8F%E5%8C%96/">#量化</a>
             
               <a href="/tags/INT8/">#INT8</a>
             
-              <a href="/tags/SwiGLU/">#SwiGLU</a>
-            
           </div>
         
       </div>
@@ -651,15 +564,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/" target="_self">
-          ops-transformer 算子精读（08）：MoE 重排与合并——permute、unpermute、finalize 的 NPU 实现
+        <a href="/2026/12/23/edge-compiler-papers-19-engineagent-on-device-llm-enablement/" target="_self">
+          端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-08-moe-permute-unpermute-finalize/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-19-engineagent-on-device-llm-enablement/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库（过长处删节并注明），文中的文件路径相对于仓库根目录。本文把 moe_token_permute、moe_token_unpermute、moe_finalize_routing_v2 三个算子合在一起讲：它们是 M
+          论文：EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities（Zhengxiang Huang et al., 上海交通大学 &amp; 阿里巴巴，arXiv 2026-11，v1）· arXiv:2611.143
         </div>
       </a>
 
@@ -667,8 +580,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 14:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 18:00" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -683,12 +596,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
   
   
 
@@ -705,97 +618,17 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/MoE/">#MoE</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/permute/">#permute</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
-              <a href="/tags/Gather/">#Gather</a>
-            
-              <a href="/tags/Scatter/">#Scatter</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/12/14/ops-transformer-07-mla-sparse-attention/" target="_self">
-          ops-transformer 算子精读（07）：MLA 与稀疏注意力——DeepSeek 推理的 KV 压缩与 top-k 选择
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-07-mla-sparse-attention/" target="_self">
-        <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文件路径相对于仓库根目录。本篇是”一对多”结构：精读 attention/mla_preprocess（约 16k 行，只讲主路径），概述 attention/lightning_indexer、attention
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 13:30" pubdate>
-              2026-12-14
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
-  
-  
-    <span>></span>
-    
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
-  
-  
-
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/Ascend-C/">#Ascend C</a>
-            
-              <a href="/tags/CANN/">#CANN</a>
-            
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
-            
-              <a href="/tags/MLA/">#MLA</a>
-            
-              <a href="/tags/Sparse-Attention/">#Sparse Attention</a>
-            
-              <a href="/tags/DeepSeek/">#DeepSeek</a>
+              <a href="/tags/LLM/">#LLM</a>
             
               <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
             
@@ -811,15 +644,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/" target="_self">
-          ops-transformer 算子精读（06）：推理注意力与 KV Cache——prefill/decode 双场景与分页存储
+        <a href="/2026/12/23/edge-compiler-papers-18-quad-multi-lora-edge-npu/" target="_self">
+          端侧编译器论文精读（18）：QUAD——把 LoRA 权重当作运行时输入，一个模型服务多任务
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-06-fused-infer-attention-kv-cache/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-18-quad-multi-lora-edge-npu/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。按系列指南 §5.5，这个 24.7k 行的大算子只讲主路径：tiling 入口 + decode（S_q&#x3D;1）走的 IFA 路径 + 一个代表性的 decode kern
+          论文：Quantization with Unified Adaptive Distillation to enable multi-LoRA based one-for-all Generative Vision Models on edge（Sowmya Vajrala et al., Samsung Research Institute Bangalore，arXiv 2026-03，v1
         </div>
       </a>
 
@@ -827,8 +660,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 13:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 17:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -843,12 +676,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
   
   
 
@@ -865,19 +698,23 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/Attention/">#Attention</a>
+              <a href="/tags/NPU/">#NPU</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/LLM/">#LLM</a>
             
               <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
             
-              <a href="/tags/KV-Cache/">#KV Cache</a>
+              <a href="/tags/LoRA/">#LoRA</a>
             
-              <a href="/tags/PagedAttention/">#PagedAttention</a>
+              <a href="/tags/%E9%87%8F%E5%8C%96/">#量化</a>
             
           </div>
         
@@ -891,15 +728,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-05-grouped-matmul/" target="_self">
-          ops-transformer 算子精读（05）：GroupedMatMul——MoE 专家计算的分组矩阵乘与负载均衡
+        <a href="/2026/12/23/edge-compiler-papers-17-orion-apple-neural-engine/" target="_self">
+          端侧编译器论文精读（17）：Orion——绕过 CoreML 直接编程 Apple Neural Engine
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-05-grouped-matmul/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-17-orion-apple-neural-engine/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 gmm/grouped_matmul/。本文按”主路径”精读：非量化、groupType=0（M 轴分组）、单 x &#x2F; 单 weight &#x2F; 单 y、BF16、A
+          论文：Orion: Characterizing and Programming Apple’s Neural Engine for LLM Training and Inference（Ramchandran Kumaresan，作者单位仅标注开源仓库地址、未列机构，arXiv 2026-03）· arXiv:2603.06728 · 全文约 7800 词（11 节，无附录），阅读约 35 分
         </div>
       </a>
 
@@ -907,8 +744,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 12:30" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 17:00" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -923,12 +760,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
   
   
 
@@ -945,17 +782,21 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/Cube/">#Cube</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/MoE/">#MoE</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
-              <a href="/tags/GroupedMatMul/">#GroupedMatMul</a>
+              <a href="/tags/LLM/">#LLM</a>
+            
+              <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
+            
+              <a href="/tags/ANE/">#ANE</a>
             
           </div>
         
@@ -969,15 +810,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-04-moe-gating-routing/" target="_self">
-          ops-transformer 算子精读（04）：MoE 门控与路由——TopK、renorm 与 token 重排的 NPU 实现
+        <a href="/2026/12/23/edge-compiler-papers-16-droidprefill-gui-agent-mobile-npu/" target="_self">
+          端侧编译器论文精读（16）：DroidPrefill——以 Prefill 为中心重构手机 NPU 上的 GUI Agent 推理
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-04-moe-gating-routing/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-16-droidprefill-gui-agent-mobile-npu/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。两个算子合计超过一万行，本文只讲主路径：Host 侧 tiling + 各一条代表性 kernel，其余路径用表格概括。  0. 为什么讲这两个算子（岗位视角）RoPE 那一篇我们看
+          论文：Building Fully On-Device GUI Agents with Mobile NPUs（Zhe Dong et al.，清华大学 &amp; 北京理工大学，arXiv 2026-11）· arXiv:2611.20772 · 全文约 9300 词（7 节，无附录），阅读约 40 分钟。本文基于 arXiv 全文 v1 整理，章节号与原文对应。  0. 一句话总结 &amp
         </div>
       </a>
 
@@ -985,8 +826,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 12:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 16:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -1001,12 +842,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
   
   
 
@@ -1023,17 +864,21 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/MoE/">#MoE</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/TopK/">#TopK</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
-              <a href="/tags/Routing/">#Routing</a>
+              <a href="/tags/LLM/">#LLM</a>
+            
+              <a href="/tags/Prefill/">#Prefill</a>
+            
+              <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
             
           </div>
         
@@ -1047,15 +892,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-03-flash-attention-score/" target="_self">
-          ops-transformer 算子精读（03）：FlashAttention——online softmax 与 Cube/Vector 协同的巅峰之作
+        <a href="/2026/12/23/edge-compiler-papers-15-mobile-npu-kv-cache-reuse/" target="_self">
+          端侧编译器论文精读（15）：动流静图——移动 NPU 静态编译图上的 KV Cache 复用
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-03-flash-attention-score/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-15-mobile-npu-kv-cache-reuse/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录 attention/flash_attention_score/。本文按”主路径”精读：非量化、BF16、inputLayout=BNSD、GQA（N2 ≠ N1）、无 mask &
+          论文：Dynamic Flow, Static Graph: KV Cache Reuse for Efficient LLM Serving on Mobile NPUs（Zhengxiang Huang et al.，上海交通大学 &amp; 阿里巴巴集团，EuroSys 2027 &#x2F; arXiv 2026-09）· arXiv:2609.34727 · 全文约 1.3 万词（正文
         </div>
       </a>
 
@@ -1063,8 +908,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 11:30" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 16:00" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -1079,12 +924,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
   
   
 
@@ -1101,17 +946,185 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/Cube/">#Cube</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/FlashAttention/">#FlashAttention</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
-              <a href="/tags/Attention/">#Attention</a>
+              <a href="/tags/LLM/">#LLM</a>
+            
+              <a href="/tags/KV-Cache/">#KV-Cache</a>
+            
+              <a href="/tags/Prefill/">#Prefill</a>
+            
+              <a href="/tags/%E6%8E%A8%E7%90%86/">#推理</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-14-dvm-bytecode-vm-dynamic-tensor/" target="_self">
+          端侧编译器论文精读（14）：DVM——用字节码虚拟机让运行时编译重新变得可行
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-14-dvm-bytecode-vm-dynamic-tensor/" target="_self">
+        <div>
+          论文：DVM: A Bytecode Virtual Machine Approach for Dynamic Tensor Computation（Jingzhi Fang, Xiong Gao et al.，华为 &#x2F; MindSpore 团队，arXiv 2026-03）· arXiv:2603.24239 · 全文约 9,500 词，本文约 7,500 字，阅读约 19 分钟。本
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 15:30" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E7%AB%AF%E4%BE%A7%E7%BC%96%E8%AF%91%E5%99%A8%E4%B8%8E%E8%9E%8D%E5%90%88%E7%AD%96%E7%95%A5/" class="category-chain-item">端侧编译器与融合策略</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/NPU/">#NPU</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/Compiler/">#Compiler</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-13-forge-ugc-npu-graph-compiler/" target="_self">
+          端侧编译器论文精读（13）：Forge-UGC——面向 NPU 的四阶段图编译器与缓冲区分配
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-13-forge-ugc-npu-graph-compiler/" target="_self">
+        <div>
+          论文：FORGE-UGC: FX Optimization &amp; Register-Graph Engine — Universal Graph Compiler（Satyam Kumar, Saurabh Jha，arXiv 2026-04）· arXiv:2604.16498 · 全文约 20,000 词，本文约 8,500 字，阅读约 22 分钟。本文基于 arXiv 全文 v1 整
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 15:00" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E7%AB%AF%E4%BE%A7%E7%BC%96%E8%AF%91%E5%99%A8%E4%B8%8E%E8%9E%8D%E5%90%88%E7%AD%96%E7%95%A5/" class="category-chain-item">端侧编译器与融合策略</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/NPU/">#NPU</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/LLM/">#LLM</a>
+            
+              <a href="/tags/Compiler/">#Compiler</a>
             
           </div>
         
@@ -1123,7 +1136,7 @@
 
   <nav aria-label="navigation">
     <span class="pagination" id="pagination">
-      <span class="page-number current">1</span><a class="page-number" href="/page/2/#board">2</a><a class="extend next" rel="next" href="/page/2/#board"><i class="iconfont icon-arrowright"></i></a>
+      <span class="page-number current">1</span><a class="page-number" href="/page/2/#board">2</a><a class="page-number" href="/page/3/#board">3</a><a class="page-number" href="/page/4/#board">4</a><a class="extend next" rel="next" href="/page/2/#board"><i class="iconfont icon-arrowright"></i></a>
     </span>
   </nav>
 

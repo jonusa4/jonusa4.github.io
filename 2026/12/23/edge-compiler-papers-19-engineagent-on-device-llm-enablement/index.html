@@ -1,0 +1,1430 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities（Zhengxiang Huang et al., 上海交通大学 &amp; 阿里巴巴，arXiv 2026-11，v1）· arXiv:2611.143">
+<meta property="og:type" content="article">
+<meta property="og:title" content="端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/edge-compiler-papers-19-engineagent-on-device-llm-enablement/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities（Zhengxiang Huang et al., 上海交通大学 &amp; 阿里巴巴，arXiv 2026-11，v1）· arXiv:2611.143">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T10:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T04:07:20.402Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="edge-compiler-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="推理">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 18:00" pubdate>
+          2026年12月23日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          14k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          117 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：EngineAgent: Agentizing On-Device LLM Inference Engines with Inference Stack Hierarchy Awareness and Hardware Abilities（Zhengxiang Huang et al., 上海交通大学 &amp; 阿里巴巴，arXiv 2026-11，v1）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.14356">arXiv:2611.14356</a> · 全文约 7800 词，阅读约 26 分钟。本文基于 arXiv 全文 v1 整理，章节号与原文对应。</p>
+</blockquote>
+<h2 id="0-一句话总结-为什么读它"><a href="#0-一句话总结-为什么读它" class="headerlink" title="0. 一句话总结 &amp; 为什么读它"></a>0. 一句话总结 &amp; 为什么读它</h2><p><strong>一句话总结</strong>：EngineAgent 把”让端侧 LLM 推理引擎支持一个新模型”这件事拆成两部分——<strong>与模型无关、可以提前攒好的知识</strong>（一张按”导出 &#x2F; 执行两阶段 × 九个抽象层”组织的引擎层级索引，加一套在真机上验证过的构建、单测、调试技能），和<strong>与模型有关的工作</strong>（builder 按层实施、auditor 红队审查、debugger 借技能定位的主循环）。在 12 个任务（3 个模型 × 4 种引擎-后端组合，覆盖 CPU、GPU、NPU）上，它用两种底层大模型都取得了 9&#x2F;12（75%）的端到端成功率，而最强的编码 Agent 基线 Codex 只有 4&#x2F;12（33.3%）。</p>
+<p><strong>它解决的痛点</strong>：新模型接入端侧引擎要同时改转换、建图、算子、后端四层，通用编码 Agent 只看文件 &#x2F; 符号 &#x2F; AST，看不到”引擎层级”，改了一两层就漏掉远处的依赖；而且它们只会主机侧验证，不会跨主机-设备的构建-部署-调试循环。</p>
+<p><strong>对端侧编译器 &#x2F; 算子开发者意味着什么</strong>：论文里”模型适配（model enablement）”的 42 个文件、4200 行改动，就是我们日常做”新算子 &#x2F; 新模型结构适配”的放大版；它的九层抽象是一张很好用的自检清单，它的”逐层单测 + 最早失败层定位 + logit 与 PyTorch 参考对齐”的验收标准，几乎就是昇腾 &#x2F; 麒麟上”编译 → golden → 转换 → 部署 → 精度比对”流程的 Agent 化版本。读它，是在读我们自己的工作流被总结成方法论的样子。</p>
+<h2 id="1-背景与问题"><a href="#1-背景与问题" class="headerlink" title="1. 背景与问题"></a>1. 背景与问题</h2><h3 id="1-1-模型在飞快演化，硬件在持续碎片化（§1）"><a href="#1-1-模型在飞快演化，硬件在持续碎片化（§1）" class="headerlink" title="1.1 模型在飞快演化，硬件在持续碎片化（§1）"></a>1.1 模型在飞快演化，硬件在持续碎片化（§1）</h3><p>论文开篇把端侧 LLM 推理引擎定位在两个生态系统之间：上面是快速演化的模型架构，下面是异构的手机硬件。</p>
+<p><strong>模型侧</strong>。轻量端侧模型的代际间隔已经压缩到月甚至周：Gemma 3 到 Gemma 3n 约 4 个月，MiniCPM-V 4.0 到 4.5 只用 24 天。更关键的是每一代都引入新模块：Qwen3.5 把 GatedDeltaNet 线性注意力与传统注意力交错；Gemma4 加入混合滑窗 &#x2F; 全局注意力、比例 RoPE（p-RoPE）、统一键值、共享 KV cache、逐层嵌入（PLE）；MiniCPM-V 4.6 又引入带窗口注意力的 <code>vit_merger</code>、ViT 内部提前压缩、混合 4× &#x2F; 16× 的视觉 token 压缩。结论是”支持一代几乎不保证支持下一代”。</p>
+<p><strong>硬件侧</strong>。ARM CPU、移动 GPU、Qualcomm Hexagon NPU、MediaTek APU、Apple Neural Engine 在编程语言、张量布局、编译流程和运行时语义上差异巨大。论文对三类后端的实现路径有一段精准的概括：</p>
+<table>
+<thead>
+<tr>
+<th>后端</th>
+<th>一个新特性通常怎么落地（§1）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CPU</td>
+<td>直接用 C&#x2F;C++ 或汇编实现新算子</td>
+</tr>
+<tr>
+<td>Vulkan GPU</td>
+<td>专门的计算着色器、SPIR-V 编译、后端特定的分发逻辑</td>
+</tr>
+<tr>
+<td>NPU</td>
+<td>图重写、面向加速器的 lowering、厂商编译器编译</td>
+</tr>
+</tbody></table>
+<p>同一个模型特性要在多个后端上以完全不同的工程路径分别适配和验证。</p>
+<h3 id="1-2-人工适配有多贵（§1，表-1）"><a href="#1-2-人工适配有多贵（§1，表-1）" class="headerlink" title="1.2 人工适配有多贵（§1，表 1）"></a>1.2 人工适配有多贵（§1，表 1）</h3><p>论文给了两组具体数字：在 MNN 中启用 Qwen3.5-2B 改动了 42 个文件、超过 4200 行代码，覆盖导出与运行时、shape 推断以及 CPU 与 GPU 两种后端；ExecuTorch 仅为文本、仅 CPU 支持就改了 20 个文件、超过 1000 行。表 1 进一步给出四个引擎的适配时延与覆盖：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>发布日</th>
+<th>引擎</th>
+<th>首次适配</th>
+<th>覆盖后端</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Qwen3.5-2B</td>
+<td>2026-03-02</td>
+<td>ExecuTorch</td>
+<td>04-01 &#x2F; 30 天</td>
+<td>CPU（仅文本）</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MNN</td>
+<td>03-02 &#x2F; 0 天</td>
+<td>CPU &#x2F; GPU &#x2F; NPU</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>llama.cpp</td>
+<td>03-02 &#x2F; 0 天</td>
+<td>CPU</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MLC-LLM</td>
+<td>03-08 &#x2F; 6 天</td>
+<td>GPU</td>
+</tr>
+<tr>
+<td>Gemma4-E2B-it</td>
+<td>2026-04-02</td>
+<td>ExecuTorch</td>
+<td>不支持</td>
+<td>—</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MNN</td>
+<td>04-09 &#x2F; 7 天</td>
+<td>CPU</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>llama.cpp</td>
+<td>04-02 &#x2F; 0 天</td>
+<td>CPU</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MLC-LLM</td>
+<td>不支持</td>
+<td>—</td>
+</tr>
+<tr>
+<td>MiniCPM-V 4.6</td>
+<td>2026-05-11</td>
+<td>ExecuTorch</td>
+<td>不支持</td>
+<td>—</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MNN</td>
+<td>不支持</td>
+<td>—</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>llama.cpp</td>
+<td>05-11 &#x2F; 0 天</td>
+<td>CPU</td>
+</tr>
+<tr>
+<td></td>
+<td></td>
+<td>MLC-LLM</td>
+<td>不支持</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>四个引擎里有两个不支持 Gemma4-E2B-it，三个不支持 MiniCPM-V 4.6；即便支持也常常只覆盖部分后端或模态；首次适配最长可达模型发布后 30 天。</p>
+<h3 id="1-3-引擎的两阶段、三层结构（§2-1）"><a href="#1-3-引擎的两阶段、三层结构（§2-1）" class="headerlink" title="1.3 引擎的两阶段、三层结构（§2.1）"></a>1.3 引擎的两阶段、三层结构（§2.1）</h3><p>论文把 llama.cpp、MNN、ExecuTorch、MLC-LLM 的共同结构抽象为”两阶段、三层次”：</p>
+<ul>
+<li><strong>离线导出阶段</strong>（主机侧，由转换器和编译器完成）：自顶向下穿过三层——输入层导出聊天模板与（多模态）分词器并打包进模型产物；图层把 PyTorch 层映射为引擎原生 IR 节点，并做量化、权重打包、布局重排、算子融合等变换；算子层把每个 IR 节点 lowering 并链接到后端算子库里的硬件专用 kernel。</li>
+<li><strong>在线执行阶段</strong>（设备侧运行时）：加载产物、做输入层预处理与分词，然后逐节点遍历图并分发到算子实现。</li>
+</ul>
+<p>某些引擎-硬件组合（如 MNN 的 OpenCL 后端）把准备工作推迟到运行时 JIT 编译，但 JIT 流程与离线流程是逐层对应的。</p>
+<h3 id="1-4-维护者怎么做：特征映射-主机-设备循环（§2-2）"><a href="#1-4-维护者怎么做：特征映射-主机-设备循环（§2-2）" class="headerlink" title="1.4 维护者怎么做：特征映射 + 主机-设备循环（§2.2）"></a>1.4 维护者怎么做：特征映射 + 主机-设备循环（§2.2）</h3><p>维护者的工作分两个阶段。第一是<strong>认知映射</strong>：以 Qwen3.5-2B 适配 MNN 为例（图 3a），新的聊天模板格式或多模态设置（如 <code>&lt;|im_start|&gt;</code>、输入视觉 patch 尺寸）映射到输入层；视觉索引张量的 shape 与 dtype 这类新结构与张量契约映射到图层；新算子（如 FusedLinearAttention）必须 lowering 到算子层的后端实现（CPUFusedLinearAttention 及其 ARM64 NEON 实现）。第二是<strong>主机-设备验证-调试循环</strong>（图 3b）：在主机上修改 Python &#x2F; C++ &#x2F; 汇编 &#x2F; 后端代码，用 Android NDK、Vulkan 工具链或 QNN SDK 交叉编译，经 ADB 部署到手机执行，再把日志、输出收回主机验证；任何一步失败就回溯、修改、重复，直到全部检查通过。</p>
+<h3 id="1-5-为什么现有编码-Agent-做不到（§2-3、§3-1）"><a href="#1-5-为什么现有编码-Agent-做不到（§2-3、§3-1）" class="headerlink" title="1.5 为什么现有编码 Agent 做不到（§2.3、§3.1）"></a>1.5 为什么现有编码 Agent 做不到（§2.3、§3.1）</h3><p>论文把现有 Agent 的能力分成三类，并逐一说明为何不够：</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>代表</th>
+<th>局限（论文归纳）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>端到端通用编码 Agent</td>
+<td>CodeAgent、SWE-Agent、OpenHands；系统方向的 SYSSPEC、ECO</td>
+<td>不把”引擎层级”当作一等知识，也没有面向异构硬件的主机-设备验证与调试流程</td>
+</tr>
+<tr>
+<td>代码分析工具与 Agent</td>
+<td>CodeGraph、LocAgent（仓库表示与定位）、CodePlan（仓库级编辑计划）、AutoCodeRover（结构感知搜索 + 故障定位）</td>
+<td>知识围绕文件、符号、函数、AST 与依赖关系组织，<strong>不建模这些实体如何映射到引擎抽象层</strong></td>
+</tr>
+<tr>
+<td>调试 Agent</td>
+<td>AgenTracer（归因到 Agent 与轨迹步骤）、AgentDebug（根因与纠正反馈）</td>
+<td>以 Agent 轨迹或主机侧程序反馈为中心，缺少跨语言、跨编译、跨主机-设备的追踪</td>
+</tr>
+</tbody></table>
+<p>作者用一组动机实验验证这些判断（§3.1）：在 MNN–CPU、llama.cpp–Vulkan、ExecuTorch–QNN 三对组合上适配 MiniCPM-V 4.6，6 个 Agent × 3 对组合共 18 个用例，<strong>只有 1 个</strong>端到端成功（OpenCode 在 MNN–CPU，而 CPU 的 lowering 与编译链相对简单）。表 2 把失败归为三类：缺失实现（Missing implementation，发生在规划或实施阶段）、过早接受（Premature acceptance，验证阶段）、后端失败（Backend failure，后端集成阶段）。例如 CodePlan 在 MNN–CPU 上只改了配置路径而漏掉依赖的视觉与运行时实现；Codex 在 MNN–CPU 上构建未完成就停下、跳过了设备验证；OpenHands、OpenCode 在 llama.cpp–Vulkan 上完成了主机侧适配但 Vulkan 执行路径不完整。</p>
+<p>由此得到两条洞察：<strong>洞察 1</strong>——适配 Agent 需要引擎层级感知的理解；<strong>洞察 2</strong>——适配 Agent 需要硬件感知的调试能力，而且验证路径本身必须稳定（在模型尚未支持时，构建、部署、验证流程都不确定，所以应当用<strong>已支持的模型</strong>提前把这些流程跑通）。</p>
+<h2 id="2-核心思想"><a href="#2-核心思想" class="headerlink" title="2. 核心思想"></a>2. 核心思想</h2><p>EngineAgent 的一句话设计是：<strong>把可复用的引擎知识与硬件知识，从与模型相关的实现中分离出来</strong>（§4.1）。它包含三件东西：</p>
+<ol>
+<li><strong>与模型无关的引擎层级知识索引</strong>（§4.2）：把代码实体映射到引擎抽象层，并暴露导出、运行时、后端之间的跨层依赖；</li>
+<li><strong>硬件感知的调试与验证技能</strong>（§4.3）：在新模型到来之前，用已支持的模型把后端特定的构建、部署、测试、调试流程验证一遍；</li>
+<li><strong>与模型相关的多 Agent 主循环</strong>（§4.4）：builder 按层实施，auditor 做红队审查，debugger 在失败时借技能定位。</li>
+</ol>
+<p>前两件是提前构造、可按 commit 增量更新的”基础设施”；第三件每来一个新模型实例化一次。整体流程如下：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs text"># 阶段 A：模型发布前（每个引擎快照做一次）<br>index  = build_hierarchy_index(CodeGraph(engine))      # 两阶段 × 九层 × 实例化<br>skills = build_and_validate_skills(engine, supported_model, device)<br>                                                    # 构建 / 单测 / few-shot 调试技能<br># 阶段 B：新模型到来（每个 模型 × 引擎-后端 实例化一次）<br>builder   = Agent(index, skills)<br>auditor   = Agent(index, skills, role=&quot;red-team&quot;)<br>debugger  = Agent(skills, role=&quot;debug&quot;)<br>plan = builder.diff_and_map(new_model, supported_models, index)   # 按层的修改计划<br>for layer in plan.layers:<br>    builder.implement(layer, skills)<br>    if not auditor.check(layer, unit_tests=skills.tests[layer]):<br>        feedback = debugger.diagnose(auditor.earliest_failing_layer, logs, skills)<br>        builder.revise(feedback)                         # 迭代直到该层通过<br>if auditor.end_to_end(builder.impl, device):              # 导出、部署、设备执行<br>    verifier.compare_logits(builder.impl, pytorch_reference)   # 规则型、非 Agent<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：EngineAgent 的关键不是让大模型"更懂编译器"，而是把两类知识外置成可复用的产物——一张按引擎抽象层组织的索引（解决"改哪儿"），一套在真机上验证过的技能（解决"怎么验"）。模型相关的只剩"按层实施 + 接受审查"这一层。</div>
+
+<h2 id="3-方法拆解"><a href="#3-方法拆解" class="headerlink" title="3. 方法拆解"></a>3. 方法拆解</h2><h3 id="3-1-九层抽象：把”两阶段、三层次”拆细（§4-2）"><a href="#3-1-九层抽象：把”两阶段、三层次”拆细（§4-2）" class="headerlink" title="3.1 九层抽象：把”两阶段、三层次”拆细（§4.2）"></a>3.1 九层抽象：把”两阶段、三层次”拆细（§4.2）</h3><p>为了让 Agent 更好地理解引擎，论文把三个层次进一步细分为<strong>九层</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>抽象层</th>
+<th>所属层次</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>L1</td>
+<td>聊天模板与分词</td>
+<td>输入层</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>多模态预处理</td>
+<td>输入层</td>
+</tr>
+<tr>
+<td>L3</td>
+<td>模型配置</td>
+<td>图层</td>
+</tr>
+<tr>
+<td>L4</td>
+<td>输入 &#x2F; 输出张量契约</td>
+<td>图层</td>
+</tr>
+<tr>
+<td>L5</td>
+<td>模块映射</td>
+<td>图层</td>
+</tr>
+<tr>
+<td>L6</td>
+<td>权重共享与 KV 共享</td>
+<td>图层</td>
+</tr>
+<tr>
+<td>L7</td>
+<td>注意力与 KV cache</td>
+<td>算子层</td>
+</tr>
+<tr>
+<td>L8</td>
+<td>算子封装</td>
+<td>算子层</td>
+</tr>
+<tr>
+<td>L9</td>
+<td>算子 kernel</td>
+<td>算子层</td>
+</tr>
+</tbody></table>
+<p>离线导出阶段包含其中八层（L1–L8），对应各层的导出或编译；执行阶段包含全部九层（L1–L9），多出的 L9 是硬件专用 kernel，覆盖各层对导出产物的解析与执行。每一层可能有多个<strong>实例化（instantiation）</strong>：与模型相关的层（L3 &#x2F; L4）区分文本骨干与多模态实例；依赖后端的层（离线 L7–L8、运行时 L7–L9）按 CPU、Vulkan、OpenCL、QNN 分别实例化。</p>
+<h3 id="3-2-层级感知索引的构造与更新（§4-2）"><a href="#3-2-层级感知索引的构造与更新（§4-2）" class="headerlink" title="3.2 层级感知索引的构造与更新（§4.2）"></a>3.2 层级感知索引的构造与更新（§4.2）</h3><p><strong>起点是 CodeGraph。</strong> 对于固定的引擎快照，CodeGraph 提供一张与语言无关的规范图：文件、符号以及带类型的静态关系（导入、调用、引用、实例化）。论文指出它只捕捉代码实体在结构上如何相连，不揭示引擎层级设计的抽象知识（图 5）。</p>
+<p><strong>语义提升。</strong> EngineAgent 的做法是把 CodeGraph “语义提升”到预定义的层级里：构造 Agent 先把原始 CodeGraph 切成导出阶段与执行阶段两张子图，再在每个阶段内逐层构建抽象层子图。对每一层，Agent 结合预定义的层级知识与仓库证据形成语义理解，选出代表性代码实体作为<strong>种子</strong>初始化子图，再沿 CodeGraph 关系扩展、纳入有额外证据支持的实体。为提高可靠性，语义归属与原始图构造是分开的：静态关系错误独立检查，层成员资格由语义证据判定。构造完成后索引 Agent 自审，再由一个只读的 auditor 验证子图的完整性与接地性。</p>
+<p><strong>MNN 的例子。</strong> 论文用 MNN 展示了结果（图 6、图 7）。导出阶段：L1 收拢 Tokenizer export、Normalizer、Vocabulary 等分词实体；L2 收拢 Resampler 等多模态预处理组件；L3 组织 Model config、Weight loading 等模型初始化逻辑；L5 收拢 LayerNorm、Linear 等模块级变换；L7 收拢 Attention、KV cache、Rotary position；L8 把高层算子与其 lowering 后的实现相连（如 Attention 映射到 Fuse attention）。执行阶段：L1 含 BPE 编码器、特殊 token 映射等运行时分词实体；L2 含视觉特征处理与多模态融合；L5 含模块前向、图遍历、内存管理等运行时执行逻辑；L7 含融合注意力 kernel 与原生灵活 KV cache 实现；L8 含 Convolution、QNN MatMul 等具体算子；L9 到达 ARM INT4 pack、I8MM、SME2 GEMM 等硬件专用实现。MNN 的 L3 分为骨干与多模态两个实例，L8 则分出 CPU、Vulkan、OpenCL、QNN 四条后端路径。</p>
+<p><strong>增量更新。</strong> 每来一个新 commit，EngineAgent 把新增、删除、修改的代码实体映射到现有索引上，找出受影响的阶段、抽象层与实例化子图，只重新检查这些子图及其直接依赖邻域，未受影响的直接复用；只有当 commit 引入重大结构变化、或多次增量更新累积漂移过大时才整体重建。</p>
+<h3 id="3-3-硬件感知的验证-调试技能（§4-3）"><a href="#3-3-硬件感知的验证-调试技能（§4-3）" class="headerlink" title="3.3 硬件感知的验证-调试技能（§4.3）"></a>3.3 硬件感知的验证-调试技能（§4.3）</h3><p>模型适配不仅要改对层，还要反复在真机上构建、部署、执行、诊断。EngineAgent 在具体任务之前”以 Agent 方式”构造三类技能：</p>
+<p><strong>构建技能（build skills）。</strong> 把散落在文档、构建脚本、仓库说明里的信息整理成两条可执行工作流：模型转换 &#x2F; 导出，以及执行器的构建与部署。构造 Agent 不是总结文档，而是探索相关脚本与命令，并通过<strong>在真机上导出并执行一个已支持的模型</strong>来验证工作流。</p>
+<p><strong>单元测试。</strong> 按索引定义的层与实例化划分来构造：导出阶段按序遍历 L1–L8，围绕每层可观察的输入 &#x2F; 输出契约建立测试，从预处理、模型配置到模块映射、算子 lowering；执行阶段遍历 L1–L9，把验证延伸到运行时算子与硬件专用 kernel；一层有多个实例化时，按模态或后端分支分别构造。这些测试构成一条<strong>渐进式验证链</strong>，使失败可以定位到”契约被破坏的最早一层”，而不只是停留在端到端执行失败。</p>
+<p><strong>few-shot 调试技能。</strong> 构造过程中，成功的诊断过程、特征性失败症状与对应的恢复动作被归纳为 few-shot 调试技能，并关联到所属抽象层与硬件后端。</p>
+<p><strong>更新。</strong> 与索引同样的增量原则：构建脚本、文档、后端实现或工具链配置的变化只使关联的技能失效；受影响的产物重新检查并在必要时用已支持模型重放构建 &#x2F; 部署流程；只有后端工作流或工具链发生实质性变化时才完整重建。</p>
+<h3 id="3-4-与模型相关的多-Agent-主循环（§4-4）"><a href="#3-4-与模型相关的多-Agent-主循环（§4-4）" class="headerlink" title="3.4 与模型相关的多 Agent 主循环（§4.4）"></a>3.4 与模型相关的多 Agent 主循环（§4.4）</h3><p>新模型到来时，EngineAgent 从预构造的产物中实例化三个角色：</p>
+<ul>
+<li><strong>builder</strong>：先对预适配阶段构造的”已支持模型集合”做差异分析，找出最相近的参考模型；把参考模型与新模型的架构差异映射到层级索引上，得到按层的修改计划；然后按抽象层顺序实施，每层都检索相关的层级知识以及构建技能、单测、few-shot 调试技能来指导实现与自验证。</li>
+<li><strong>debugger</strong>：在失败或停滞时介入。给定当前抽象层、后端、执行日志与验证结果，检索对应的调试技能，必要时复现相关流程，给出有针对性的诊断证据与恢复建议，避免在适配过程中反复探索不稳定的验证路径。</li>
+<li><strong>auditor</strong>：独立的红队验证者。每完成一层，就执行对应的预构造单测，检查实现是否满足该层要求；验证失败则返回<strong>最早失败的层</strong>与设备侧证据供后续调试。全部层通过后，auditor 做覆盖模型导出、部署、设备执行的端到端验证，通过后才批准实现。</li>
+</ul>
+<p>三者形成”builder 提议、auditor 挑战、debugger 恢复”的迭代循环。最后，auditor 批准的实现交给一个<strong>基于规则的非 Agent 系统验证器</strong>，把输出 logits 与主机侧 PyTorch 参考比较，偏差超过预设数值容差即拒绝。</p>
+<h2 id="4-实验与结果"><a href="#4-实验与结果" class="headerlink" title="4. 实验与结果"></a>4. 实验与结果</h2><h3 id="4-1-基准设计（§5-1）"><a href="#4-1-基准设计（§5-1）" class="headerlink" title="4.1 基准设计（§5.1）"></a>4.1 基准设计（§5.1）</h3><p>12 个任务 &#x3D; 3 个近期端侧模型（Qwen3.5-2B、Gemma4-E2B-it、MiniCPM-V 4.6）× 4 对引擎-后端组合：</p>
+<table>
+<thead>
+<tr>
+<th>引擎-后端</th>
+<th>代表的执行栈</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MNN + CPU</td>
+<td>原生 CPU 执行路径，算子与 kernel 直接实现</td>
+</tr>
+<tr>
+<td>llama.cpp + Vulkan</td>
+<td>通过 Vulkan kernel 与后端分发的显式 GPU 执行</td>
+</tr>
+<tr>
+<td>MLC-LLM + OpenCL</td>
+<td>面向移动 GPU 的编译式部署流程</td>
+</tr>
+<tr>
+<td>ExecuTorch + QNN</td>
+<td>经厂商 NPU 后端的图 lowering 与执行</td>
+</tr>
+</tbody></table>
+<p><strong>快照选择</strong>：若目标模型已被支持，把引擎重置到支持 commit 的<strong>前一个</strong> commit，要求 Agent 从该状态复现适配，且不允许访问未来 commit 或搜索网络；若尚未支持，则使用最新快照构造”前向适配”任务——没有真值补丁，只能靠端到端验证判定成功。每个任务提供引擎仓库快照、目标模型 checkpoint、后端配置与验证脚本。</p>
+<p><strong>成功判定</strong>：只有当升级后的引擎通过<strong>主机编译、设备执行、输出 logit 对齐</strong>三项检查才算成功。评测程序复现构建脚本验证模型导出与执行器交叉编译，经 ADB 部署到目标手机并检查执行无错完成，再运行覆盖所有必需模态的多个设备侧测试用例，收集输出 logits 与主机侧 PyTorch 参考比较；只有 logits 一致（仅允许归因于硬件差异的可忽略数值漂移）才接受。</p>
+<h3 id="4-2-实验设置（§5-2）"><a href="#4-2-实验设置（§5-2）" class="headerlink" title="4.2 实验设置（§5.2）"></a>4.2 实验设置（§5.2）</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>设置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>基线</td>
+<td>SWE-Agent、OpenCode、Codex，以及复合基线 OpenCode + CodeGraph + AgenTracer</td>
+</tr>
+<tr>
+<td>底层模型 API</td>
+<td>开源框架用 DeepSeek-V4-Flash；Codex 用 GPT-5.6 Sol；EngineAgent 两种都测</td>
+</tr>
+<tr>
+<td>防提前退出</td>
+<td>开启 Codex 的 goal mode，为其他基线附加轻量的连续运行触发器（评测未接受且未超时即恢复运行）</td>
+</tr>
+<tr>
+<td>指标</td>
+<td>端到端成功率；五个阶段成功率（导出、主机文本、主机多模态、设备文本、设备多模态）；平均墙钟时间；平均每任务费用</td>
+</tr>
+<tr>
+<td>时长上限</td>
+<td>每次运行 5 小时，超时按 5 小时计</td>
+</tr>
+</tbody></table>
+<h3 id="4-3-总体结果（表-3）"><a href="#4-3-总体结果（表-3）" class="headerlink" title="4.3 总体结果（表 3）"></a>4.3 总体结果（表 3）</h3><table>
+<thead>
+<tr>
+<th>底层模型</th>
+<th>Agent 系统</th>
+<th>端到端成功</th>
+<th>平均时间</th>
+<th>平均费用 ($)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DeepSeek-V4-Flash</td>
+<td>SWE-Agent</td>
+<td>0&#x2F;12</td>
+<td>4.85 h</td>
+<td>2.11</td>
+</tr>
+<tr>
+<td></td>
+<td>OpenCode</td>
+<td>1&#x2F;12</td>
+<td>4.78 h</td>
+<td>2.28</td>
+</tr>
+<tr>
+<td></td>
+<td>CodeGraph + OpenCode + AgenTracer</td>
+<td>1&#x2F;12</td>
+<td>4.91 h</td>
+<td>2.44</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>EngineAgent</strong></td>
+<td><strong>9&#x2F;12</strong></td>
+<td><strong>3.82 h</strong></td>
+<td><strong>1.53</strong></td>
+</tr>
+<tr>
+<td>GPT-5.6 Sol</td>
+<td>Codex</td>
+<td>4&#x2F;12</td>
+<td>4.82 h</td>
+<td>14.90</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>EngineAgent</strong></td>
+<td><strong>9&#x2F;12</strong></td>
+<td><strong>4.16 h</strong></td>
+<td><strong>11.29</strong></td>
+</tr>
+</tbody></table>
+<p>两种底层模型下 EngineAgent 都达到 9&#x2F;12，同时时间与费用都低于同一底层模型的基线。</p>
+<h3 id="4-4-分阶段结果（表-4）与失败分析（图-9）"><a href="#4-4-分阶段结果（表-4）与失败分析（图-9）" class="headerlink" title="4.4 分阶段结果（表 4）与失败分析（图 9）"></a>4.4 分阶段结果（表 4）与失败分析（图 9）</h3><table>
+<thead>
+<tr>
+<th>底层模型</th>
+<th>Agent</th>
+<th>导出</th>
+<th>主机 文本</th>
+<th>主机 多模态</th>
+<th>设备 文本</th>
+<th>设备 多模态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DeepSeek-V4-Flash</td>
+<td>SWE-Agent</td>
+<td>4&#x2F;12</td>
+<td>3&#x2F;12</td>
+<td>0&#x2F;12</td>
+<td>1&#x2F;12</td>
+<td>0&#x2F;12</td>
+</tr>
+<tr>
+<td></td>
+<td>OpenCode</td>
+<td>4&#x2F;12</td>
+<td>4&#x2F;12</td>
+<td>2&#x2F;12</td>
+<td>1&#x2F;12</td>
+<td>1&#x2F;12</td>
+</tr>
+<tr>
+<td></td>
+<td>CG + OC + AgenTracer</td>
+<td>4&#x2F;12</td>
+<td>4&#x2F;12</td>
+<td>4&#x2F;12</td>
+<td>1&#x2F;12</td>
+<td>1&#x2F;12</td>
+</tr>
+<tr>
+<td></td>
+<td>EngineAgent</td>
+<td>10&#x2F;12</td>
+<td>10&#x2F;12</td>
+<td>10&#x2F;12</td>
+<td>9&#x2F;12</td>
+<td>9&#x2F;12</td>
+</tr>
+<tr>
+<td>GPT-5.6 Sol</td>
+<td>Codex</td>
+<td>6&#x2F;12</td>
+<td>6&#x2F;12</td>
+<td>4&#x2F;12</td>
+<td>6&#x2F;12</td>
+<td>4&#x2F;12</td>
+</tr>
+<tr>
+<td></td>
+<td>EngineAgent</td>
+<td>10&#x2F;12</td>
+<td>10&#x2F;12</td>
+<td>10&#x2F;12</td>
+<td>9&#x2F;12</td>
+<td>9&#x2F;12</td>
+</tr>
+</tbody></table>
+<p>论文的解读：DeepSeek 系基线在主机阶段最多 4&#x2F;12，到设备阶段跌到 0–1&#x2F;12；给 OpenCode 加上 CodeGraph 与 AgenTracer 把主机多模态从 2&#x2F;12 提到 4&#x2F;12，但设备侧仍是 1&#x2F;12——<strong>更强的仓库理解本身不足以支撑硬件上的执行</strong>。图 9 的失败分解显示：SWE-Agent 与 OpenCode 各漏掉三处必需实现并出现五次图层失败；Codex 在四个类别中共失败八个用例；EngineAgent 消除了”缺失实现”与”硬件部署 &#x2F; 验证”两类失败，把硬件 kernel 失败压到 1&#x2F;12，剩余三个失败是两个图层失败加一个硬件 kernel 失败。</p>
+<h3 id="4-5-两个案例（§5-4）"><a href="#4-5-两个案例（§5-4）" class="headerlink" title="4.5 两个案例（§5.4）"></a>4.5 两个案例（§5.4）</h3><ul>
+<li><strong>Qwen3.5-2B on llama.cpp–Vulkan</strong>：难点是在 Vulkan 后端支持新引入的线性注意力算子。SWE-Agent 在图导出阶段失败（漏掉新算子所需的不支持实现）；OpenCode、复合基线与 Codex 走得更远，但最终都卡在执行阶段的线性注意力 kernel 上，难以仅凭连续的端到端验证定位 kernel 级错误。EngineAgent 借硬件感知技能直接为线性注意力 kernel 构造单测并在设备上迭代调试，约 4.5 小时完成。</li>
+<li><strong>MiniCPM-V 4.6 on ExecuTorch–QNN</strong>：难点是要同时修改主机侧的离线 QNN 图编译与在线执行运行时。所有基线都在导出阶段失败——它们反复修改、调试图与算子的导出路径，但每次迭代都要承担离线 QNN 准备的高延迟，最终超时。EngineAgent 靠层级索引直接定位到 Python 导出器中新增的窗口注意力 <code>vit_merger</code> 所需的修改，<strong>两次尝试内</strong>导出成功并最终完成适配。</li>
+</ul>
+<h3 id="4-6-预构造与更新成本（表-5、表-6）"><a href="#4-6-预构造与更新成本（表-5、表-6）" class="headerlink" title="4.6 预构造与更新成本（表 5、表 6）"></a>4.6 预构造与更新成本（表 5、表 6）</h3><table>
+<thead>
+<tr>
+<th>引擎</th>
+<th>快照</th>
+<th>索引成本 ($)</th>
+<th>技能成本 ($)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MNN</td>
+<td>f41d4638</td>
+<td>1.04</td>
+<td>1.83</td>
+</tr>
+<tr>
+<td>llama.cpp</td>
+<td>e06088da</td>
+<td>0.66</td>
+<td>2.27</td>
+</tr>
+<tr>
+<td>MLC-LLM</td>
+<td>84050697</td>
+<td>0.77</td>
+<td>2.40</td>
+</tr>
+<tr>
+<td>ExecuTorch</td>
+<td>b7781552</td>
+<td>1.25</td>
+<td>2.68</td>
+</tr>
+</tbody></table>
+<p>索引 $0.66–$1.25、技能 $1.83–$2.68，平均分别为 $0.93 与 $2.30。MNN 连续五次 commit 的增量更新平均每次索引 $0.0077、技能 $0.0646，分别为初始成本的 0.7% 与 3.5%；合计每次约 $0.072，约为初始构造成本的 2.5%。</p>
+<h3 id="4-7-消融（§5-6，图-12）"><a href="#4-7-消融（§5-6，图-12）" class="headerlink" title="4.7 消融（§5.6，图 12）"></a>4.7 消融（§5.6，图 12）</h3><table>
+<thead>
+<tr>
+<th>配置</th>
+<th>端到端成功</th>
+<th>探索轮数</th>
+<th>编译 &#x2F; 调试失败次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>完整 EngineAgent</td>
+<td>9&#x2F;12</td>
+<td>42</td>
+<td>11</td>
+</tr>
+<tr>
+<td>去掉层级索引</td>
+<td>3&#x2F;12</td>
+<td>271</td>
+<td>—</td>
+</tr>
+<tr>
+<td>去掉硬件技能</td>
+<td>5&#x2F;12</td>
+<td>—</td>
+<td>83</td>
+</tr>
+</tbody></table>
+<p>去掉层级索引后探索轮数从 42 涨到 271，说明显式层级知识对找回完整实现范围与跨层依赖是关键；去掉硬件技能后编译 &#x2F; 调试失败从 11 增到 83，说明预验证的构建、验证、调试流程对可靠的硬件执行不可或缺。两者互补。</p>
+<h3 id="4-8-实验设置的局限"><a href="#4-8-实验设置的局限" class="headerlink" title="4.8 实验设置的局限"></a>4.8 实验设置的局限</h3><ul>
+<li>12 个任务每对引擎-后端只取一个快照、论文未说明是否重复运行，成功率的统计置信度有限。</li>
+<li>“logit 一致”的数值容差没有给出具体阈值，只说”可忽略的漂移”。</li>
+<li>只评估”能否正确跑起来”，没有评估适配后模型的性能（延迟、吞吐、内存），而实际引擎合入 PR 时性能往往是硬门槛。</li>
+<li>NPU 只覆盖 Qualcomm QNN 一种，ANE、MediaTek APU 未涉及。</li>
+<li>层级索引本身由 Agent 构造，其错误率以及对下游的传导没有单独量化；费用以 API 计费衡量，真机占用、交叉编译时间等不在成本之内。</li>
+</ul>
+<h2 id="5-对端侧编译器-Depth-First-融合的启示"><a href="#5-对端侧编译器-Depth-First-融合的启示" class="headerlink" title="5. 对端侧编译器 &#x2F; Depth-First 融合的启示"></a>5. 对端侧编译器 &#x2F; Depth-First 融合的启示</h2><h3 id="5-1-把九层抽象当作算子-模型适配的自检清单"><a href="#5-1-把九层抽象当作算子-模型适配的自检清单" class="headerlink" title="5.1 把九层抽象当作算子 &#x2F; 模型适配的自检清单"></a>5.1 把九层抽象当作算子 &#x2F; 模型适配的自检清单</h3><p>论文的九层结构几乎可以逐层映射到昇腾 &#x2F; 麒麟上接入一个新模型结构的流程：L3 &#x2F; L4 对应模型配置与张量契约（在 ATC 流程里是算子的输入输出定义与 dtype &#x2F; shape 约束）；L5 模块映射对应图转换中的节点改写与融合 pass；L6 权重与 KV 共享对应权重复用、KV cache 的图表达；L7 &#x2F; L8 &#x2F; L9 对应算子封装（aclnn 接口）、tiling 与 kernel。一个可操作的做法是：<strong>团队在评审”新算子 &#x2F; 新模型结构适配”的改动时，强制按九层逐项打钩</strong>——这篇论文最直接的证据就是，通用 Agent 的失败大多不是”不会写 kernel”，而是”不知道要在远处的另一层同时改”。在本系列的语境下，这正是 Depth-First 融合要小心的地方：融合 pass 改了图层（L5 &#x2F; L7）的边界，就必须同步检查算子封装（L8）与 kernel（L9）是否仍然满足新的张量契约。</p>
+<h3 id="5-2-用”渐进式验证链-最早失败层”组织主机-设备调试"><a href="#5-2-用”渐进式验证链-最早失败层”组织主机-设备调试" class="headerlink" title="5.2 用”渐进式验证链 + 最早失败层”组织主机-设备调试"></a>5.2 用”渐进式验证链 + 最早失败层”组织主机-设备调试</h3><p>EngineAgent 的单测按层构造，使失败能定位到契约被破坏的最早一层。这与昇腾上精度问题定位强调的”口径确认 → 最小复现 → 二分定界”是同一思想：先用单算子 golden 比对把问题限制在 L9（kernel），再逐层向外扩展到整网。可以借鉴的具体做法：</p>
+<ol>
+<li>为每个自定义算子维护一份与 PyTorch 参考对齐的单测（对应论文的”L9 单测”），并把它纳入融合 pass 的回归——融合后融合前的输出都要与参考比对；</li>
+<li>把”编译 → golden 生成 → ATC 转换 → 部署 → 设备推理 → 输出回传 → 精度比对”这条链固化成可一键复现的脚本（论文的 build skills），并用一个已知良好的模型定期验证脚本本身没有因工具链升级而失效——论文 §4.3 的”技能失效即重验”就是这件事；</li>
+<li>验收标准采用”输出与参考实现一致”，而不是”跑通了”——EngineAgent 的规则型验证器正是这样做的。</li>
+</ol>
+<h3 id="5-3-让离线准备的迭代变便宜"><a href="#5-3-让离线准备的迭代变便宜" class="headerlink" title="5.3 让离线准备的迭代变便宜"></a>5.3 让离线准备的迭代变便宜</h3><p>ExecuTorch–QNN 案例里基线全部超时，原因不是改不对，而是每轮迭代都要付出离线 QNN 准备的高延迟。对 ATC 这类离线编译流程，这是直接的提醒：<strong>把编译器的可迭代性当作一项产品指标</strong>——例如对转换阶段做缓存、提供主机侧的图模拟（不依赖设备）来先验证算子是否被支持、shape 推断是否成立，再上设备。否则无论是人还是 Agent，调试循环都会被编译时间主导。</p>
+<h3 id="5-4-为内部编译器仓库也建一份”层级索引”和”技能库”"><a href="#5-4-为内部编译器仓库也建一份”层级索引”和”技能库”" class="headerlink" title="5.4 为内部编译器仓库也建一份”层级索引”和”技能库”"></a>5.4 为内部编译器仓库也建一份”层级索引”和”技能库”</h3><p>论文中索引的构造成本每个引擎不到 1.3 美元、更新成本每 commit 不到 1 美分。对一个维护 ops-transformer &#x2F; 融合 pass &#x2F; tiling 的团队来说，这意味着可以低成本地把”哪些文件属于哪一层、跨层依赖是什么、构建与验证怎么跑”沉淀成 Agent 可读的产物，供后续所有适配任务复用。关键是论文的两条原则：语义归属与图构造分离；用已支持的模型预先验证工作流。</p>
+<h3 id="5-5-NPU-路径的-Agent-化仍然最难"><a href="#5-5-NPU-路径的-Agent-化仍然最难" class="headerlink" title="5.5 NPU 路径的 Agent 化仍然最难"></a>5.5 NPU 路径的 Agent 化仍然最难</h3><p>即便在 EngineAgent 里，剩下的三个失败也包含一个硬件 kernel 失败与两个图层失败，而且 ExecuTorch–QNN 是唯一需要厂商编译器的组合。对本系列关注的 NPU 编译器来说，这提示两件事：其一，NPU 的图重写与 lowering 是 Agent 最需要”层级索引”的地方；其二，厂商编译器的封闭性（本系列第 20 篇会展开）使得”验证路径稳定”成为前提而非补充。</p>
+<h2 id="6-局限与开放问题"><a href="#6-局限与开放问题" class="headerlink" title="6. 局限与开放问题"></a>6. 局限与开放问题</h2><ol>
+<li><strong>成功率之外的质量</strong>：适配后的模型性能、内存、功耗没有评估，而这些在真实合入中是硬指标。</li>
+<li><strong>可复现性与样本量</strong>：每对组合一个快照、12 个任务，论文未说明重复运行情况，75% 与 33.3% 的差距虽大，但小样本下的置信区间未给出。</li>
+<li><strong>索引与技能的质量</strong>：两者都由 Agent 构造，论文依赖自审与只读 auditor，但没有报告索引的错误率；若索引遗漏某层实体，builder 仍可能漏改。</li>
+<li><strong>成本口径</strong>：费用只算模型 API，真机、交叉编译、人工抽查成本未计。</li>
+<li><strong>与前向适配的关系</strong>：基准里多数任务可回退到支持 commit 之前，Agent 可能从仓库的其他部分获得”提示”；对完全无真值的前向任务（如 Gemma4-E2B-it、MiniCPM-V 4.6 在多个引擎上）的成功率论文未单独拆分。</li>
+<li><strong>与算子级 Agent 的分工</strong>：论文在相关工作中提到 MobileKernelBench 的 MoKA 等算子级工作，EngineAgent 与它们如何协同（EngineAgent 定位到需要新 kernel 后交给 kernel Agent）是自然的下一步。</li>
+</ol>
+<h2 id="7-面试与工作中怎么讲这篇"><a href="#7-面试与工作中怎么讲这篇" class="headerlink" title="7. 面试与工作中怎么讲这篇"></a>7. 面试与工作中怎么讲这篇</h2><p><strong>Q：EngineAgent 与普通编码 Agent 的本质差别是什么？</strong></p>
+<p>A：两点。第一，它有一张按”导出 &#x2F; 执行两阶段 × 九个抽象层 × 实例化”组织的引擎索引，把代码实体映射到引擎职能与跨层依赖上，所以能找回完整的修改范围；通用 Agent 只看文件、符号、AST，往往改了一两层就漏掉远处依赖。第二，它有在真机上用已支持模型验证过的构建、单测、调试技能，所以能把失败定位到最早出问题的层，并完成设备侧验证；通用 Agent 基本停留在主机侧验证。消融上去掉索引成功率从 9&#x2F;12 掉到 3&#x2F;12，去掉技能掉到 5&#x2F;12。</p>
+<p><strong>Q：75% 和 33.3% 是怎么定义的？</strong></p>
+<p>A：12 个任务 &#x3D; 3 个模型 × 4 对引擎-后端（MNN–CPU、llama.cpp–Vulkan、MLC-LLM–OpenCL、ExecuTorch–QNN）。一个任务成功要同时满足：主机编译通过、经 ADB 部署到手机后无错执行完成、输出 logits 与主机侧 PyTorch 参考一致（只允许硬件差异带来的可忽略漂移）。EngineAgent 在两种底层模型下都是 9&#x2F;12，最强的基线 Codex（GPT-5.6 Sol）是 4&#x2F;12。</p>
+<p><strong>Q：为什么 QNN 的案例里所有基线都超时？</strong></p>
+<p>A：MiniCPM-V 4.6 在 ExecuTorch–QNN 上要同时改主机侧离线 QNN 图编译与在线运行时。基线在导出阶段反复试错，而每轮迭代都要付出离线 QNN 准备的高延迟，5 小时上限内耗尽。EngineAgent 用索引直接定位到 Python 导出器里窗口注意力 <code>vit_merger</code> 的修改点，两次导出内成功。这个案例的教训是：离线编译的迭代成本会直接决定调试效率。</p>
+<p><strong>Q：builder、auditor、debugger 为什么分开？</strong></p>
+<p>A：builder 负责按层实施与自验证；auditor 是独立红队，逐层跑预构造的单测、返回最早失败层与设备侧证据，全部通过后再做端到端验证；debugger 只在失败时介入，按当前层与后端检索 few-shot 调试技能、必要时复现流程，给出诊断证据。分离的好处是”实现”与”验收”不共享同一个上下文，避免 builder 自己给自己放水；最后再由一个非 Agent 的规则验证器比对 logits，把最终验收与 Agent 的判断解耦。</p>
+<p><strong>Q：如果要把这套方法用到我们的编译器仓库，先做什么？</strong></p>
+<p>A：先做技能而不是索引：把构建、golden 比对、转换、部署、设备验证这条链写成可一键复现的脚本，并用一个已知良好的算子 &#x2F; 模型定期验证脚本本身；再按九层抽象给仓库里的关键文件打层级标签，形成一份轻量索引。这两步的成本远低于论文报告的数字，而且立刻能服务于人工适配，Agent 化只是水到渠成的后续。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2611.14356">arXiv:2611.14356</a>（v1，2026-11-10）</li>
+<li>引擎：<a target="_blank" rel="noopener" href="https://github.com/alibaba/MNN">MNN</a>（论文引用 Lv et al., OSDI ‘22；Wang et al., MNN-LLM, MMAsia ‘24 Workshops）、<a target="_blank" rel="noopener" href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>、<a target="_blank" rel="noopener" href="https://github.com/mlc-ai/mlc-llm">MLC-LLM</a>、<a target="_blank" rel="noopener" href="https://github.com/pytorch/executorch">ExecuTorch</a></li>
+<li>通用编码 Agent：SWE-Agent（Yang et al., NeurIPS ‘24）、OpenHands（Wang et al., ICLR ‘25）、CodeAgent（Zhang et al., ACL ‘24）、Agentless（Xia et al., FSE ‘25）</li>
+<li>代码分析与调试：LocAgent（Chen et al., ACL 2025）、CodePlan（Bairi et al., FSE ‘24）、AutoCodeRover（Zhang et al., ISSTA ‘24）、AgenTracer（Zhang et al., ICLR ‘26）、AgentDebug（Zhu et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2509.25370">arXiv:2509.25370</a>）</li>
+<li>移动端部署与算子 Agent：AgentDeploy（Shen et al., MobiSys Workshop ‘26）、MobileKernelBench（Zou et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2603.11935">arXiv:2603.11935</a>）、KernelBench（Ouyang et al., ICML ‘25）</li>
+<li>模型：Qwen3.5（论文引用 Qwen Team 博客）、Gemma 4（Google DeepMind）、MiniCPM-V 4.6（OpenBMB，Hugging Face）</li>
+<li>本系列第 20 篇：<em>Is INT8 Portable?</em>，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.16085">arXiv:2609.16085</a></li>
+</ul>
+<!-- 事实核对记录
+1. 表 1–表 6 的全部数字、图 9 与图 12 的数字、两个案例的描述均来自抓取到的 arXiv HTML 全文 v1 的 §1、§3、§5 对应位置。
+2. 论文 §4.1 正文中"hierarchy-aware knowledge index (§5)"的章节引用疑为笔误，本文按实际内容引作 §4.2。
+3. DeepSeek-V4-Flash、GPT-5.6 Sol 为论文原文给出的底层模型名称，本文照录。
+4. "logit 一致"的数值容差论文未给出具体阈值；每对组合是否重复运行论文未说明。
+5. 论文首页标注"Conference: ; DOI: ;"，即尚未标注会议，本文按 arXiv 2026-11 引用。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/LLM-on-NPU/" class="category-chain-item">LLM on NPU</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/edge-compiler-papers/" class="print-no-link">#edge-compiler-papers</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+        <a href="/tags/%E6%8E%A8%E7%90%86/" class="print-no-link">#推理</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配</div>
+      <div>https://jonusa4.github.io/2026/12/23/edge-compiler-papers-19-engineagent-on-device-llm-enablement/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-20-is-int8-portable-cross-platform/" title="端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-18-quad-multi-lora-edge-npu/" title="端侧编译器论文精读（18）：QUAD——把 LoRA 权重当作运行时输入，一个模型服务多任务">
+                        <span class="hidden-mobile">端侧编译器论文精读（18）：QUAD——把 LoRA 权重当作运行时输入，一个模型服务多任务</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

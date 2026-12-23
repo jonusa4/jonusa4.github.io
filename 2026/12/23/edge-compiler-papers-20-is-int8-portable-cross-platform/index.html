@@ -1,0 +1,1246 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：Is INT8 Portable? A Cross-Platform Measurement Study of Quantized Inference on Embedded and Automotive Accelerators（Yuyeong Shin, Korea Automotive Technology Institute (KATECH)，arXiv 2026-09，v1）·">
+<meta property="og:type" content="article">
+<meta property="og:title" content="端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/edge-compiler-papers-20-is-int8-portable-cross-platform/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：Is INT8 Portable? A Cross-Platform Measurement Study of Quantized Inference on Embedded and Automotive Accelerators（Yuyeong Shin, Korea Automotive Technology Institute (KATECH)，arXiv 2026-09，v1）·">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T10:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T04:09:59.894Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="INT8">
+<meta property="article:tag" content="NPU">
+<meta property="article:tag" content="edge-compiler-papers">
+<meta property="article:tag" content="实测">
+<meta property="article:tag" content="论文精读">
+<meta property="article:tag" content="量化">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 18:30" pubdate>
+          2026年12月23日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          16k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          134 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：Is INT8 Portable? A Cross-Platform Measurement Study of Quantized Inference on Embedded and Automotive Accelerators（Yuyeong Shin, Korea Automotive Technology Institute (KATECH)，arXiv 2026-09，v1）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.16085">arXiv:2609.16085</a> · 全文约 8000 词，阅读约 27 分钟。本文基于 arXiv 全文 v1 整理，章节号与原文对应。</p>
+</blockquote>
+<h2 id="0-一句话总结-为什么读它"><a href="#0-一句话总结-为什么读它" class="headerlink" title="0. 一句话总结 &amp; 为什么读它"></a>0. 一句话总结 &amp; 为什么读它</h2><p><strong>一句话总结</strong>：这篇论文用一个极其克制的实验设计——<strong>固定 ONNX 产物和量化 scale，只让”整数 kernel &#x2F; 指令集”变化</strong>——在七类硬件（ARM &#x2F; x86 CPU、独立 GPU、Jetson 的 iGPU 与 NVDLA、Qualcomm Hexagon HTP、DEEPX DX-M1）上证明”一次量化、到处部署”在三条轴上都不成立：(1) INT8 加速的<strong>正负号</strong>由 CPU 有没有点积指令决定（有则最高快 2.1×，没有则慢 1.7×）；(2) INT8 的<strong>输出不可移植</strong>，而且是一条”不变律”而不是渐变——两个目标共享同一整数 kernel 时预测 1000&#x2F;1000 一致，不共享时 958–965&#x2F;1000，与边界是 CPU↔CPU 还是 CPU↔加速器无关，而 FP32 在所有配对上都是 1000&#x2F;1000；(3) <strong>厂商 NPU 拥有量化</strong>：自带 QDQ 图在 Hexagon HTP 上被静默忽略（精度 0.75 → 0.005 却正常编译运行），在 DX-M1 上被编译器直接拒绝。</p>
+<p><strong>它解决的痛点</strong>：它把从业者”量化后换硬件结果不一样”的模糊经验，变成了有对照组、有逐输入比对、有可复现产物的硬数据；并附带一个对边缘 NPU 很实用的发现——延迟由<strong>输出传输量</strong>而非计算量决定，转变带的宽度等于核数。</p>
+<p><strong>对端侧编译器 &#x2F; 算子开发者意味着什么</strong>：论文里”同一个 scale、不同 kernel、4% 输入翻转”的那一层，正是我们写的 INT8 矩阵乘 epilogue——重新量化乘子的舍入与饱和顺序。它提醒我们：requant epilogue 是一份需要被文档化、被跨 kernel 测试的契约；”静默忽略外部 scale”是我们自己的编译器必须避免的行为；而”精度报告看不出问题、逐输入比对才看得出”则是精度验收方法上的直接教训。</p>
+<h2 id="1-背景与问题"><a href="#1-背景与问题" class="headerlink" title="1. 背景与问题"></a>1. 背景与问题</h2><h3 id="1-1-三条”运维民间智慧”（§1）"><a href="#1-1-三条”运维民间智慧”（§1）" class="headerlink" title="1.1 三条”运维民间智慧”（§1）"></a>1.1 三条”运维民间智慧”（§1）</h3><p>论文开头把 INT8 部署的默认信条归纳为三条：(i) INT8 比浮点快，因为整数运算便宜、搬的数据少；(ii) 精度代价小且有界；(iii) 量化一次就是一个可移植的产物——一个带 QDQ 节点的 ONNX 或一个 TFLite 模型，可以交给任何运行时或加速器。作者指出这三条支撑了量化被教授、被基准测试（报一个加速比和一个精度数）和被交付的方式，然后在七类硬件、三类模型（图像分类、CNN 目标检测、transformer 检测）上逐条检验。</p>
+<h3 id="1-2-前人怎么做，缺了什么（§2）"><a href="#1-2-前人怎么做，缺了什么（§2）" class="headerlink" title="1.2 前人怎么做，缺了什么（§2）"></a>1.2 前人怎么做，缺了什么（§2）</h3><table>
+<thead>
+<tr>
+<th>方向</th>
+<th>代表工作</th>
+<th>已建立的结论</th>
+<th>本文补的是什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>量化基础</td>
+<td>Jacob et al. [2] 的整数算术推理；Krishnamoorthi [3]、Nagel et al. [4] 白皮书；NVIDIA 的整数量化评估 [6]；AdaRound [7]</td>
+<td>INT8 乘积在 INT32 中累加是精确且与顺序无关的；对称 INT8 对 CNN 通常在 FP32 的约 1% 以内；量化时的舍入选择影响精度</td>
+<td>不提新算法，测量”正确产出的 INT8”跨硬件边界后的行为；指出<strong>重新量化的 epilogue 才是实现自由度所在</strong></td>
+</tr>
+<tr>
+<td>整数 kernel 与点积指令</td>
+<td>ARM dotprod（SDOT&#x2F;UDOT，ARMv8.2-A）、x86 AVX-512 VNNI；gemmlowp、XNNPACK、FBGEMM、MLAS</td>
+<td>数据中心 INT8 推理的吞吐依赖这类指令 [14]</td>
+<td>跨设备的”符号翻转”框架，并把它连到精度侧后果</td>
+</tr>
+<tr>
+<td>边缘基准</td>
+<td>MLPerf Inference &#x2F; Tiny &#x2F; Mobile、AI-Benchmark、Jetson &#x2F; Pi 5 &#x2F; Coral 上的检测器基准</td>
+<td>按提交、按后端分别量化，报告每设备吞吐与精度</td>
+<td><strong>没有任何一个跨目标固定 scale</strong>，也没有报告跨目标的数值一致性</td>
+</tr>
+<tr>
+<td>数值可复现性（最接近本文结论）</td>
+<td>Chen 的并发工作 [1, 22]</td>
+<td>在单 GPU 上只换 INT8 GEMM kernel（CUTLASS vs Triton），两个引擎各自比特可复现却不生成同一序列；根因在 epilogue 的 scale 施加与输出舍入；二次幂 scale 可恢复跨 kernel 一致</td>
+<td>本文不声称发现机制；贡献是跨<strong>物理设备</strong>边界、用同一 ONNX 与同一 scale、以 FP32 比特一致为对照的测量</td>
+</tr>
+<tr>
+<td>Transformer 量化</td>
+<td>SmoothQuant [29]、AWQ [30]、GPTQ [31]、PTQ4ViT [32]</td>
+<td>激活离群值是脆弱轴</td>
+<td>用 DETR 的端侧崩塌量化”激活粒度”这个杠杆在真实工具链上能挽回多少</td>
+</tr>
+<tr>
+<td>厂商 NPU 工具链</td>
+<td>QNN &#x2F; AI Hub、Core ML、LiteRT delegate；MQBench [23]、Quant-Trim [34]</td>
+<td>厂商偏好自己的量化格式；同一 checkpoint 跨后端精度不一致</td>
+<td>带自带 QDQ 被拒的两种相反失败模式</td>
+</tr>
+<tr>
+<td>加速器表征</td>
+<td>Roofline [38]、Eyeriss 系列 [39, 40]</td>
+<td>计算受限 vs 内存受限；数据搬运主导能耗</td>
+<td>第三个由<strong>输出尺寸</strong>驱动的 D2H &#x2F; PCIe 受限 regime</td>
+</tr>
+</tbody></table>
+<p>作者同时说明动机：所在机构从事车规边缘 AI，而冗余（双计算）架构与跨模块一致性依赖”两个单元算同一输入得到同一结果”，非移植的 INT8 数值直接威胁这一前提（ISO 26262 &#x2F; ASIL、NVIDIA DRIVE）。</p>
+<h3 id="1-3-论文要回答的问题"><a href="#1-3-论文要回答的问题" class="headerlink" title="1.3 论文要回答的问题"></a>1.3 论文要回答的问题</h3><p>贡献列表给出四个编号结论加一个方法论附录：C1 加速比符号由点积 ISA 决定；C2（标题结论）INT8 数值跨 CPU↔CPU 与 CPU↔加速器边界不可移植；C3 厂商 NPU 拥有量化；C4 边缘 NPU 的瓶颈 regime 由输出 &#x2F; 数据搬运尺寸决定，且转变带宽度等于核数；C8 方法论陷阱与静默失败目录。</p>
+<h2 id="2-核心思想"><a href="#2-核心思想" class="headerlink" title="2. 核心思想"></a>2. 核心思想</h2><p>整篇论文的方法论只有一句话（§3.3）：<strong>对任何跨目标比较，固定模型产物与量化 scale，让目标平台的整数 kernel &#x2F; ISA 成为唯一的自由变量。</strong> 具体做法是：同一个 <code>resnet50_int8_qdq.onnx</code>（内嵌 QDQ scale）(a) 在多个 CPU 执行提供器（EP）上运行，(b) 用同一文件构建 TensorRT INT8 engine，这样 GPU 整数 kernel 与 CPU 整数 kernel 消费<strong>完全相同</strong>的 scale。当某个比较无法固定 scale（例如厂商 NPU 拒绝外部 QDQ），论文明确声明，并把结果归为”部署观察”而非”kernel 比较”。</p>
+<p>为什么这能隔离出问题？沿用 Jacob 等人的整数算术流水线：INT8 乘积在 INT32 中累加，这一步是精确的、与加法顺序无关；之后要乘一个重新量化乘子把结果拉回 INT8 范围：</p>
+<p>$$M &#x3D; \frac{s_a \cdot s_w}{s_{\text{out}}}$$</p>
+<p>其中 $s_a$、$s_w$、$s_{\text{out}}$ 分别是激活、权重、输出的 scale。累加精确，意味着<strong>所有实现差异都集中在 $M$ 的施加方式与输出舍入上</strong>（定点近似乘法、舍入模式、饱和顺序）。这正是”scale 相同、kernel 不同、结果不同”的机制所在，也是 Chen 的并发工作在单 GPU 上定位到的位置。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这篇论文的实验设计值得记住——固定产物、固定 scale，只换 kernel；再用 FP32 在同一组设备上的比特一致作为对照。这样观察到的任何 INT8 分歧，都不能归咎于"浮点归约顺序"或"校准不同"，只能来自整数 kernel 的 epilogue。</div>
+
+<h2 id="3-方法拆解"><a href="#3-方法拆解" class="headerlink" title="3. 方法拆解"></a>3. 方法拆解</h2><h3 id="3-1-硬件矩阵（§3-1，表-1）"><a href="#3-1-硬件矩阵（§3-1，表-1）" class="headerlink" title="3.1 硬件矩阵（§3.1，表 1）"></a>3.1 硬件矩阵（§3.1，表 1）</h3><p>八个目标，归为七类硬件，每类只有一台（$n&#x3D;1$）：</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>目标</th>
+<th>在研究中的角色</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ARM CPU（有点积）</td>
+<td>Raspberry Pi 5, Cortex-A76</td>
+<td>C1 符号；C2 一致性</td>
+</tr>
+<tr>
+<td>ARM CPU（有点积）</td>
+<td>Jetson AGX Orin, Cortex-A78AE</td>
+<td>C1 符号；C2 的 CPU↔加速器</td>
+</tr>
+<tr>
+<td>ARM CPU（无点积）</td>
+<td>i.MX8M-Nano, Cortex-A53</td>
+<td>C1 符号（负）</td>
+</tr>
+<tr>
+<td>x86 CPU（无 VNNI）</td>
+<td>Core i9-10900K</td>
+<td>C1 符号（负）；C2</td>
+</tr>
+<tr>
+<td>独立 GPU</td>
+<td>RTX 3080（Ampere）</td>
+<td>精度阶梯；transformer INT8</td>
+</tr>
+<tr>
+<td>边缘 iGPU + NVDLA</td>
+<td>Jetson AGX Orin（iGPU、2× NVDLA v2）</td>
+<td>加速器表征；C2 的 GPU kernel</td>
+</tr>
+<tr>
+<td>厂商 NPU（移动 &#x2F; 车载）</td>
+<td>Qualcomm Hexagon HTP（QCS8550、SA8775P）</td>
+<td>C3（静默的自带 QDQ 失败）</td>
+</tr>
+<tr>
+<td>厂商 NPU（车载）</td>
+<td>DEEPX DX-M1（M.2，PCIe Gen2 × 1）</td>
+<td>C3（响亮的拒绝）；C4 的 regime</td>
+</tr>
+</tbody></table>
+<p>表 1 的说明特别强调：每类设备只有一台，因此论文只做”关于代表性设备的相对结论”，不做”关于某个 ISA 的总体结论”。</p>
+<h3 id="3-2-模型与数据（§3-2）"><a href="#3-2-模型与数据（§3-2）" class="headerlink" title="3.2 模型与数据（§3.2）"></a>3.2 模型与数据（§3.2）</h3><p>ResNet-18&#x2F;50（ImageNet-1k 分类）、DETR-ResNet-50（COCO 检测，transformer）、YOLO26n 与 YOLOv5s（COCO 检测，CNN），另有 BEVFormer &#x2F; BEVDet（3D BEV）只用于延迟与 engine 表征。精度在 ImageNet 验证集子集或全集、COCO val2017 子集上报告。论文明确提醒：各节的 batch size、输入分辨率与评测子集不同，<strong>绝对精度与延迟不可跨节比较</strong>，只报告受控比较内的相对差。</p>
+<h3 id="3-3-测量协议（§3-4）"><a href="#3-3-测量协议（§3-4）" class="headerlink" title="3.3 测量协议（§3.4）"></a>3.3 测量协议（§3.4）</h3><p>GPU &#x2F; 加速器路径用事件计时，CPU &#x2F; 测试框架路径用墙钟时间，两者不在同一结论内混用；除非说明，batch size 为 1。数值一致性定义为：固定输入包（分类通常 1000 张）中两个目标给出相同 top-1 预测的输入数。已知限制：大多数延迟是单次运行的 p50、没有置信区间；若干精度在子集上——§9 会证明子集评测可以把 top-1 抬高约 9.77 个百分点。</p>
+<h3 id="3-4-固定计算量、只扫输出尺寸（§7）"><a href="#3-4-固定计算量、只扫输出尺寸（§7）" class="headerlink" title="3.4 固定计算量、只扫输出尺寸（§7）"></a>3.4 固定计算量、只扫输出尺寸（§7）</h3><p>为了把”输出尺寸”从”计算量”里剥离出来，作者在 DX-M1 上构造了一组合成模型：一个固定的重型卷积主干保持 NPU 计算量不变（单核推理 p50 &#x3D; 2.70 ms，整个扫描内的离散度 4.9%），后接一个 4 通道瓶颈与一个 $1\times1$ 的”扩展头”，只改变输出张量的尺寸，覆盖 $1020\times$ 的范围（3,920 B → 3,999,968 B，共 12 个点）。在这条曲线上读出三核扩展比与每核任务分布的变化。</p>
+<h2 id="4-实验与结果"><a href="#4-实验与结果" class="headerlink" title="4. 实验与结果"></a>4. 实验与结果</h2><h3 id="4-1-C1：加速符号由-ISA-决定（§4，表-2）"><a href="#4-1-C1：加速符号由-ISA-决定（§4，表-2）" class="headerlink" title="4.1 C1：加速符号由 ISA 决定（§4，表 2）"></a>4.1 C1：加速符号由 ISA 决定（§4，表 2）</h3><p>同一个 ResNet-50 INT8 QDQ 模型，同一个运行时（ONNX Runtime CPU EP，MLAS kernel），在四颗 CPU 上与各自的 FP32 版本比较：</p>
+<table>
+<thead>
+<tr>
+<th>CPU</th>
+<th>点积指令</th>
+<th>FP32 → INT8 延迟</th>
+<th>INT8 效果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Cortex-A76（Raspberry Pi 5）</td>
+<td>ARM dotprod（SDOT）</td>
+<td>144.95 → 79.08 ms</td>
+<td>快 1.83×</td>
+</tr>
+<tr>
+<td>Cortex-A78AE（Jetson AGX Orin）</td>
+<td>ARM dotprod</td>
+<td>38.47 → 18.22 ms</td>
+<td>快 2.11×</td>
+</tr>
+<tr>
+<td>Core i9-10900K（x86）</td>
+<td>无 AVX-512 VNNI</td>
+<td>9.28 → 16.34 ms</td>
+<td>慢 1.76×</td>
+</tr>
+<tr>
+<td>Cortex-A53（i.MX8M-Nano）</td>
+<td>无点积指令</td>
+<td>680.20 → 1123.02 ms</td>
+<td>慢 1.65×</td>
+</tr>
+</tbody></table>
+<p>论文的解读是：决定因素不是 ISA 家族（ARM 与 x86 都出现在两侧——A53 是 ARM 却变慢，A76 &#x2F; A78AE 是 ARM 且变快），而是是否存在点积 &#x2F; 累加指令。没有它，INT8 的重新量化与加宽开销无法被更快的内积摊销，INT8 就是一种”负优化”。直接后果：<strong>一个异构的边缘 CPU 机群不能假设 INT8 一定是赢</strong>，同一个二进制在错误的核上会退化。</p>
+<h3 id="4-2-C2：INT8-输出不可移植（§5，表-3）"><a href="#4-2-C2：INT8-输出不可移植（§5，表-3）" class="headerlink" title="4.2 C2：INT8 输出不可移植（§5，表 3）"></a>4.2 C2：INT8 输出不可移植（§5，表 3）</h3><p>表 3 列出所有测过的配对（1000 张图像上的 top-1 一致数）：</p>
+<table>
+<thead>
+<tr>
+<th>比较</th>
+<th>边界</th>
+<th>整数 kernel</th>
+<th>FP32</th>
+<th>INT8</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Jetson A78AE vs. Pi 5 A76</td>
+<td>CPU↔CPU</td>
+<td>相同（MLAS SDOT）</td>
+<td>1000&#x2F;1000</td>
+<td><strong>1000&#x2F;1000</strong></td>
+</tr>
+<tr>
+<td>i.MX8M-Nano A53 vs. Pi 5 A76</td>
+<td>CPU↔CPU</td>
+<td>不同</td>
+<td>1000&#x2F;1000</td>
+<td>965&#x2F;1000</td>
+</tr>
+<tr>
+<td>i.MX8M-Nano A53 vs. x86 i9</td>
+<td>CPU↔CPU</td>
+<td>不同</td>
+<td>1000&#x2F;1000</td>
+<td>961&#x2F;1000</td>
+</tr>
+<tr>
+<td>Raspberry Pi 5 A76 vs. x86 i9</td>
+<td>CPU↔CPU</td>
+<td>不同</td>
+<td>1000&#x2F;1000</td>
+<td>958&#x2F;1000</td>
+</tr>
+<tr>
+<td>Jetson iGPU（TensorRT）vs. A78AE（MLAS）</td>
+<td>CPU↔加速器</td>
+<td>不同</td>
+<td>1000&#x2F;1000</td>
+<td>961&#x2F;1000</td>
+</tr>
+<tr>
+<td>DEEPX DX-M1（NPU）vs. 主机 A76 CPU ‡</td>
+<td>CPU↔厂商 NPU</td>
+<td>不同，且 scale 不同</td>
+<td>—</td>
+<td>939&#x2F;1000</td>
+</tr>
+</tbody></table>
+<p><strong>FP32 是比特一致的对照。</strong> 在所有测过 FP32 的平台配对上，FP32 的 top-1 预测在 1000&#x2F;1000 个输入上一致。论文谨慎地把这一结论限定在”观察到的配置（固定线程数、每目标单一归约路径）”内，并指出精确表述是”FP32 在这些目标上按测量是比特一致的”，而不是”FP32 按构造可移植”。</p>
+<p><strong>结果是不变律，不是渐变。</strong> 在共享同一产物与同一 scale 的五对目标里，一致数实质上只取两个值：两个目标执行<strong>同一整数 kernel</strong> 时为 1000&#x2F;1000，否则为 958–965&#x2F;1000。硬件边界的位置不预测任何事：CPU↔加速器那一对（961&#x2F;1000）落在三对 CPU↔CPU 的范围之内；而唯一完全一致的一对本身就跨越两个 SoC、两块板卡和两个 ONNX Runtime 版本（1.23.2 与 1.28.0）。论文的总结是：<strong>共享整数 kernel 是预测一致的充分条件，跨越芯片边界并不足以破坏一致；破坏一致的是不同的重新量化 epilogue。</strong></p>
+<p>CPU↔GPU 这一行把机制说得很明确：用同一个 <code>resnet50_int8_qdq.onnx</code> 构建 TensorRT engine，QDQ scale 比特级相同，唯一自由变量是整数 kernel（TensorRT 的 INT8 kernel vs. MLAS），两者仍在 39&#x2F;1000 个输入上不一致。</p>
+<p><strong>厂商 NPU 那一行被排除在不变律之外。</strong> DEEPX 编译器直接拒绝外部 QDQ 图并运行自己的 PTQ，所以这一对同时在整数 kernel、量化器、校准集三方面不同；按 §3.3 的原则，939&#x2F;1000 只作为”部署观察”报告——它描述的是”现场部署的 CPU + 厂商 NPU 组合实际交付了什么”。</p>
+<p><strong>精度报告看不见它。</strong> 这些分歧是净中性的：Jetson iGPU 上 INT8 top-1 为 0.7620（相对自身 FP32 无损，还高于 CPU MLAS INT8 的 0.7500），尽管两条 INT8 路径在数十个输入上翻转了预测。一份标准的”量化后精度”报告看不出任何问题；可移植性失败只有在<strong>逐输入跨目标比较预测</strong>时才可见。</p>
+<p><strong>二次幂 scale 的缓解跨物理边界不成立。</strong> Chen 在单 GPU 上证明把 scale 强制为二次幂可以让两个 kernel 比特一致。作者把 <code>resnet50_int8_qdq.onnx</code> 中所有 Q&#x2F;DQ scale 都强制为二次幂（使 $M&#x3D;2^{k_a+k_w-k_{out}}$ 成为任何 kernel 都应同样实现的纯移位；zero-point 本来就全为零），重量化权重、重建模型，再跑 x86 ↔ Pi 5（A76）这一对。结果是<strong>更差</strong>：一致数没有升到 1000，反而从 958&#x2F;1000 降到 869&#x2F;1000（向上取整，scale 抬高不超过 1 bit）与 919&#x2F;1000（最近舍入，不超过 $\sqrt2$ 倍）。论文的解释：MLAS 并不把 $M&#x3D;2^k$ 特判为共享的精确移位，强制二次幂反而粗化了重新量化的网格，放大了它本想消除的 epilogue 分歧——逐元素的跨 kernel $|\Delta\mathrm{logit}|$ 随翻转数单调增长到基线的 2.35 倍（最近舍入）到 4.34 倍（向上取整）。一个机制探针否定了”二次幂制造更多 .5 平局、被不同舍入模式拆分”的竞争假设：近平局数量基本不变（基线 &#x2F; 向上 &#x2F; 最近分别为 41 &#x2F; 36 &#x2F; 45），且变化方向与翻转数相反。所有数字在 30 次重复运行中比特一致。</p>
+<h3 id="4-3-C3：厂商拥有量化，两种相反的失败（§6）"><a href="#4-3-C3：厂商拥有量化，两种相反的失败（§6）" class="headerlink" title="4.3 C3：厂商拥有量化，两种相反的失败（§6）"></a>4.3 C3：厂商拥有量化，两种相反的失败（§6）</h3><p><strong>Qualcomm Hexagon HTP——静默失败。</strong> 把一个外部量化的 ONNX-QDQ ResNet-50 提交给 Qualcomm AI Hub，编译、 profiling、设备上运行都无报错，但 HTP 忽略了外部 QDQ scale，设备上的 top-1 从 0.75 跌到 0.005。同一个 ONNX 在 x86 CPU 上正确（0.753），而 HTP 上的 FP32 &#x2F; fp16 路径是忠实的（0.745）——失败特定于”外部提供的 INT8 scale 被丢弃”。正确路径是厂商自己的 <code>submit_quantize_job</code>（HTP 原生 QDQ），恢复 top-1 到 0.735，而且比外部 QDQ 的 engine 更快更省（748 μs vs. 1052 μs）。</p>
+<p><strong>DEEPX DX-M1——响亮失败。</strong> 同类外部量化图送入 DEEPX 编译器直接报错：<code>GraphStructureError: 106 isolated node(s)</code> → <code>InternalError</code>，不产出 engine。原生路径（提供 FP32，由 DEEPX 编译器自己 PTQ）顺利编译，top-1 达 0.7660，无损级别。</p>
+<p><strong>一个根因，相反症状。</strong> Qualcomm 是”失效开放”（运行一个静默损坏的模型——危险，因为坏模型可以被发出去），DEEPX 是”失效关闭”（拒绝构建——安全，因为坏东西发不出去）。两者编码的是同一条规则：<strong>是加速器而不是你的工具链拥有量化。</strong> 论文据此把 C2 从可部署性角度再推一步：在一个目标上验证过的量化，对厂商 NPU 来说根本不是可移植的产物。</p>
+<h3 id="4-4-C4：瓶颈-regime-由输出尺寸而非硬件决定（§7，表-4、表-5）"><a href="#4-4-C4：瓶颈-regime-由输出尺寸而非硬件决定（§7，表-4、表-5）" class="headerlink" title="4.4 C4：瓶颈 regime 由输出尺寸而非硬件决定（§7，表 4、表 5）"></a>4.4 C4：瓶颈 regime 由输出尺寸而非硬件决定（§7，表 4、表 5）</h3><p>在一块 PCIe 挂接的边缘 NPU（DX-M1）上放三个模型：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>输出</th>
+<th>regime</th>
+<th>多核扩展</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ResNet-50</td>
+<td>4 KB</td>
+<td>计算受限（计算 2.77 ms ≫ D2H 0.11 ms）</td>
+<td>3 核上 2.19×，近线性</td>
+</tr>
+<tr>
+<td>YOLO26n</td>
+<td>2.82 MB（原始检测头）</td>
+<td>D2H 受限（D2H 21.81 ms ≫ 计算 9.0 ms）</td>
+<td>1.00×，平坦</td>
+</tr>
+<tr>
+<td>YOLOv5s</td>
+<td>5.48 MB</td>
+<td>D2H 受限，更糟</td>
+<td>1.02×；计算量最轻（2.59 ms）却比 ResNet-50 慢 26×</td>
+</tr>
+</tbody></table>
+<p>YOLOv5s 这一行隔离出了因果变量：三者中计算量最小，却最慢——三核上 41.01 fps 对 ResNet-50 的 1078.93 fps，差距 26.3×，方向”错误”——因为它要跨 PCIe Gen2 × 1 链路搬运最大的输出。<strong>计算量不预测 regime，输出 &#x2F; D2H 尺寸才预测。</strong></p>
+<p><strong>受控扫描画出转变曲线。</strong> 固定计算量 2.70 ms、只扫输出，三核吞吐扩展在输出低于约 63 KB 时稳定在 2.97–2.99× 的计算受限平台上，随后单调下降到 1.00×（D2H 受限）；每核任务分布从 33&#x2F;33&#x2F;33 迁移到 98&#x2F;2&#x2F;0——一条共享的 PCIe 链路逐渐让除一个核以外的所有核挨饿（复现了 YOLO26n 的 472&#x2F;28&#x2F;2 特征）。单次推理的交叉点（D2H 等于固定的 2.70 ms 计算）落在约 1.05 MB 输出处。表 5 的五个代表点：</p>
+<table>
+<thead>
+<tr>
+<th>输出字节（固定 2.70 ms 计算）</th>
+<th>D2H p50</th>
+<th>三核扩展</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>3,920</td>
+<td>0.141 ms</td>
+<td>2.98×（计算受限平台）</td>
+</tr>
+<tr>
+<td>256,368</td>
+<td>0.776 ms</td>
+<td>1.99×（转变带）</td>
+</tr>
+<tr>
+<td>511,952</td>
+<td>1.367 ms</td>
+<td>1.59×（转变带）</td>
+</tr>
+<tr>
+<td>1,000,384</td>
+<td>2.429 ms</td>
+<td>1.21×（转变带）</td>
+</tr>
+<tr>
+<td>1,999,984</td>
+<td>8.892 ms</td>
+<td>1.00×（D2H 受限）</td>
+</tr>
+</tbody></table>
+<p><strong>转变带宽度等于核数。</strong> 转变不是刀刃而是带：当 D2H 达到计算$&#x2F;N$（约 319 KB）时多核扩展开始崩溃——一条共享链路再也喂不饱 $N$ 个核；当 D2H 达到计算时间（约 1.05 MB）时单次推理变为 D2H 受限。两者之比是 $N$：在三核设备上实测带宽 3.36×。这给出一条闭式的配置规则——<strong>一个挂在总线后面的 $N$ 核加速器，一旦输出超过约 (计算时间 × 链路带宽)$&#x2F;N$ 就不再扩展。</strong> 论文注明两个阈值是线性拟合（2.456 ms&#x2F;MB）的外推，绝对位置特定于这条 Gen2 × 1 链路，但”带宽 &#x3D; 核数”的结构性结论与链路带宽无关。</p>
+<p><strong>第三种 regime。</strong> 对 transformer 检测器 DETR，DEEPX 编译器自动切分图，把 transformer 留在主机 CPU 上以 FP32 执行：端到端 1036.34 ms 可分解为主机 CPU transformer FP32 910.6 ms（87.9%）≫ D2H 57.28 ms ≫ NPU INT8 41.11 ms（4.0%）≫ H2D 6.97 ms——主机 CPU 计算受限。四段之和 1015.96 ms 与运行时自己报告的端到端 p50 1017.53 ms 吻合，多出的约 20 ms 是测试框架开销。于是同一块加速器上的三个模型呈现三种瓶颈（NPU 计算、PCIe D2H、主机 CPU 计算）。作为对照，在它擅长的计算受限 regime 里，这块 NPU 相对主机 CPU 的收益很大：YOLO26n 吞吐 91.51 fps 对 A76 的 8.01 fps（11.42×），主机侧能效 29.29×——但模型输出一旦把它推进 D2H 受限区，这些收益即刻蒸发。设计规则是：<strong>对挂在总线后面的边缘加速器，按数据搬运而不是按 TOPS 来配置与切分。</strong></p>
+<h3 id="4-5-支撑性结果：Transformer-的-INT8-崩塌与粒度杠杆（§8）"><a href="#4-5-支撑性结果：Transformer-的-INT8-崩塌与粒度杠杆（§8）" class="headerlink" title="4.5 支撑性结果：Transformer 的 INT8 崩塌与粒度杠杆（§8）"></a>4.5 支撑性结果：Transformer 的 INT8 崩塌与粒度杠杆（§8）</h3><p><strong>崩塌。</strong> DETR INT8 可复现地崩塌：独立 GPU 上（ORT <code>quantize_static</code>，QDQ 格式，权重逐通道 QInt8、激活逐张量 QInt8，100 张图 MinMax 校准，CUDA EP，COCO val2017 全部 5,000 张）mAP 从 0.4207 跌到 0.2402（−42.9%），Jetson 上用对称重新量化交叉确认为 0.4237 → 0.2383（−43.8%），小目标 mAP 下降 77–85%。</p>
+<p><strong>算子选择不是杠杆。</strong> 把全部 36 个注意力打分矩阵乘留在浮点，结果几乎不动（0.2402 → 0.2438，+0.0036）。Transformer PTQ 中常被推荐排除的四类算子里有三类在这张图上根本不适用：DETR 没有 GELU，而 ORT 的 QDQ 量化器本来就不碰 Softmax 与 LayerNorm。</p>
+<p><strong>损伤是分布式的。</strong> 两两消融（表 6）：只把骨干（53 个卷积）量化成 INT8，mAP 0.2653（−36.9%）；只把 transformer（137 个节点）量化，0.2391（−43.2%）；全部 190 个节点量化，0.2402（−42.9%）。两半各自的损失强烈次可加——任一半单独就能复现大部分崩塌。它们共享的不是算子类型，而是量化器对激活的处理方式：每个激活张量一个逐张量 MinMax scale。</p>
+<p><strong>粒度杠杆的真实收益。</strong> SmoothQuant 式的激活粒度杠杆在 torch 伪量化环境里能挽回 59.9% 的差距，在设备上却只能挽回约 9%——因为设备上唯一能构建的 INT8 路径只量化 Gemm（注意力 &#x2F; LayerNorm &#x2F; Softmax 保持 FP16），杠杆够不到主导的残差。</p>
+<p><strong>拒绝崩塌的工具链。</strong> DEEPX 编译器对同一模型没有 transformer INT8 崩塌（mAP 0.4377 → 0.4385，+0.0008，噪声内）。原因不是量化更好，而是编译器自动切分 708 节点的图，只把 CNN 骨干和第一个编码器自注意力块以 INT8 放上 NPU，其余编码器层、全部六个解码器层、FFN 与检测头留在主机 CPU 上跑 FP32；每帧有 23.99 MB 的 FP32 注意力状态跨回主机。”没有崩塌”与”崩塌”是一件事的两面：transformer 激活撑不过 INT8，工具链要么回避（无损失、无加速，流水线被主机 CPU 卡在 1.04 秒），要么硬上（有加速、大损失）。</p>
+<p><strong>量化器本身也不可移植（§8.3，表 7）。</strong> 两条工具链名义上被要求执行同一配方——“骨干 INT8，transformer 保持 FP32”——结果相差 37.1 个相对 mAP 百分点：ORT 一侧 −36.9%，DEEPX dx_com 2.4.0 一侧 +0.2%（噪声内）。显然的解释都站不住：DEEPX 量化的范围<strong>更大</strong>（含输入投影与一整个注意力块），损失却更小；评测子集（5,000 vs 500）与固定 &#x2F; 动态分辨率只会带来百分之几的差异。剩下的是激活校准器：逐张量 MinMax scale 由校准中观察到的单个最大激活决定，一张离群图像就会撑大范围、让其他所有激活被粗量化；EMA 校准器恰好抑制这一点。ORT 路径还在动态输入 shape 上校准，100 张校准图像甚至不共享同一激活几何。论文称之为”第四条可移植性轴，也是实践中最锋利的一条”：当你无法固定 scale（§6 表明这在厂商 NPU 上是常态）时，即便名义相同的配方，其精度也变成厂商校准器的属性，而不是你的模型的属性。</p>
+<p><strong>NVDLA 侧注。</strong> 在 Jetson 的 NVDLA v2 上 INT8 不仅是首选而且是强制：DLA 是 INT8-only 数据通路（FP16 慢 13.87×），是 CNN 的能效领先者（51.29 inf&#x2F;s&#x2F;W，约为 iGPU 的 1.55×，功耗约一半），但在 transformer 上碎片化——给 ResNet-50 干净地做两层回退卸载的同一套 recipe，在 DETR 上产生 326 个 DLA 层、404 个 GPU 回退层与 16 个 ForeignNode，耗时 398.64 ms，而同一模型 FP16 在 iGPU 上只要 13.28 ms（FP16 对 FP16 慢 30×）。加速器的”首选精度”本身就是非移植、依赖模型的属性。</p>
+<h3 id="4-6-C8：方法论陷阱与静默失败（§9）"><a href="#4-6-C8：方法论陷阱与静默失败（§9）" class="headerlink" title="4.6 C8：方法论陷阱与静默失败（§9）"></a>4.6 C8：方法论陷阱与静默失败（§9）</h3><ul>
+<li><strong>子集评测抬高精度</strong>：1,000 张 ImageNet 子集相对完整 50k 验证集平均高估 top-1 9.77 个百分点（八种配置的均值，范围 +8.41 到 +10.39），无法用常数偏移校正，还翻转了三个量化 delta 的符号与 13 个显著性判定中的 5 个。</li>
+<li><strong>预处理主导量化 delta</strong>：resize &#x2F; crop 方式（squash vs. torchvision）改变 top-1 −1.07 pp，约为量化本身代价（−0.12 pp）的 9 倍。</li>
+<li><strong>SQNR 不预测精度</strong>：逐层 SQNR 与 top-1 变化基本没有秩相关（21 层、50k 验证集，Spearman $\rho&#x3D;-0.030$），按 SQNR 排层做混合精度的常见做法在此不受支持。</li>
+<li><strong>静默回退无处不在</strong>：外部 QDQ 静默回退到 CPU &#x2F; FP32；<code>TensorrtExecutionProvider</code> 列为可用却因为 <code>libnvinfer.so.10</code> 不在加载路径上悄悄跑在 CPU 上（p50 11.83 ms，修好后 0.41 ms）；一个零拷贝输出缓冲区别名 bug 把 top-1 打到 0.0014 却不报错；opset 降转换”成功”（exit 0）却产出无效图；pip 安装的 TensorRT wheel 不带教程假设的 <code>trtexec</code>。每一个都会产出一个看起来合理、实际错误的数字。</li>
+</ul>
+<h3 id="4-7-实验的局限（§10）"><a href="#4-7-实验的局限（§10）" class="headerlink" title="4.7 实验的局限（§10）"></a>4.7 实验的局限（§10）</h3><p>论文自己列得很坦诚：大多数延迟为单次或 p50、无置信区间，不声称几个百分点以内的差异；若干精度与一致性数字基于 200–1000 张的子集；每类硬件 $n&#x3D;1$；运行时版本无法统一（四颗 CPU 分别跑 ONNX Runtime 1.17.1、1.23.2、1.28.0），但两个对照限制了版本能解释的范围——FP32 预测在三个 ORT 版本上都是 1000&#x2F;1000，而完全一致的那对 INT8 本身就跨版本；各节的 batch、分辨率、子集不同，只做相对比较；部分能效数字使用主机侧功耗边界；BEV 模型与 §7 的扫描使用初始化 &#x2F; 随机权重，只用于延迟与 regime；两个转变阈值是外推、特定于 Gen2 × 1 链路；厂商 NPU 只覆盖 Qualcomm 与 DEEPX；二次幂 scale 的否定结果只在一个模型、两种舍入模式、一条物理边界上测得，不排除其他边界或实现精确移位的 kernel 对表现不同。</p>
+<h2 id="5-对端侧编译器-Depth-First-融合的启示"><a href="#5-对端侧编译器-Depth-First-融合的启示" class="headerlink" title="5. 对端侧编译器 &#x2F; Depth-First 融合的启示"></a>5. 对端侧编译器 &#x2F; Depth-First 融合的启示</h2><h3 id="5-1-把-requant-epilogue-当作一份显式契约来写、来测"><a href="#5-1-把-requant-epilogue-当作一份显式契约来写、来测" class="headerlink" title="5.1 把 requant epilogue 当作一份显式契约来写、来测"></a>5.1 把 requant epilogue 当作一份显式契约来写、来测</h3><p>论文的核心证据链是：INT32 累加精确 → 分歧全部来自 $M$ 的施加与输出舍入 → 同 scale 不同 kernel 翻转约 4% 的输入。对昇腾 &#x2F; 麒麟上的 INT8 算子，这意味着：</p>
+<ol>
+<li><strong>在算子文档里写清楚 epilogue 的舍入模式与饱和顺序</strong>（四舍六入五成双、远离零舍入、先舍入再饱和还是先饱和再舍入），把 <code>deq_scale</code> &#x2F; <code>requant_scale</code> 的施加点固定下来；</li>
+<li><strong>增加跨 kernel 的一致性测试</strong>：同一个 INT8 矩阵乘，用 Cube 路径与 Vector 路径、不同 tiling、不同核数各跑一遍，与 PyTorch 的整数参考比对 top-1 翻转率，而不是只比”精度在容差内”。本篇 §5 的”精度报告看不见”说明容差式的精度比对会漏掉这类问题；</li>
+<li>融合 pass 若改变了 requant 的位置（例如把 requant 从 MatMul epilogue 推到后续的 Elementwise 里、或者用 Ascend C 的融合算子把两层 requant 合并成一次），要把”数值是否与未融合版本逐输入一致”纳入回归——Depth-First 融合天然会移动这些边界。</li>
+</ol>
+<h3 id="5-2-对外部量化参数：要么严格遵循，要么大声拒绝"><a href="#5-2-对外部量化参数：要么严格遵循，要么大声拒绝" class="headerlink" title="5.2 对外部量化参数：要么严格遵循，要么大声拒绝"></a>5.2 对外部量化参数：要么严格遵循，要么大声拒绝</h3><p>Hexagon HTP 的静默失败（0.75 → 0.005，编译、profiling、运行全部无错）是每一个厂商编译器都应引以为戒的反面案例。在 ATC &#x2F; om 转换流程里，可以落地的做法：</p>
+<ol>
+<li>转换器在遇到外部 QDQ 节点时<strong>校验其 scale 是否被原样采纳</strong>，若编译器需要重算或重校准，必须显式报错或至少打警告并要求用户确认；</li>
+<li>提供”量化来源”（quant provenance）元数据写入离线模型，让设备侧运行与部署脚本能核对模型是否经过用户预期的量化路径；</li>
+<li>对用户而言，论文的建议是”把厂商原生量化当作强制项而非可选项”，并在<strong>每个目标上</strong>重新验证 INT8，而不是验证一次。</li>
+</ol>
+<h3 id="5-3-需要逐输入确定性的场景，只能靠共享整数-kernel"><a href="#5-3-需要逐输入确定性的场景，只能靠共享整数-kernel" class="headerlink" title="5.3 需要逐输入确定性的场景，只能靠共享整数 kernel"></a>5.3 需要逐输入确定性的场景，只能靠共享整数 kernel</h3><p>对车规冗余、双计算架构，论文的不变律给出了一个非常硬的约束：两个单元要逐输入一致，必须运行同一整数 kernel；”选一个更接近的第二目标”买不回确定性，二次幂 scale 在 x86 ↔ A76 边界上也不买账。可操作的含义是：在同一芯片家族内维持一份<strong>规范化的整数 kernel 参考实现</strong>（哪怕牺牲一点性能），让不同代际、不同核数下的 epilogue 行为完全一致；并在芯片手册里把”跨代 INT8 结果不保证逐输入一致”写成明确条款，而不是留给用户从 issue tracker 里发现。</p>
+<h3 id="5-4-按数据搬运而不是按-TOPS-切分与放置"><a href="#5-4-按数据搬运而不是按-TOPS-切分与放置" class="headerlink" title="5.4 按数据搬运而不是按 TOPS 切分与放置"></a>5.4 按数据搬运而不是按 TOPS 切分与放置</h3><p>对 PCIe 挂接的加速卡（Atlas 扩展形态、M.2 NPU），论文的闭式规则——输出超过约 (计算时间 × 链路带宽)$&#x2F;N$ 后多核不再扩展——可以直接放进编译器的代价模型。具体的编译期动作包括：</p>
+<ol>
+<li><strong>把后处理留在设备侧</strong>：NMS、decode、top-k 这类产生大体积原始输出的算子若被切回主机，就把模型推进 D2H 受限区；切分 pass 应当把输出字节数作为切分点的代价项；</li>
+<li>对检测头这种”计算轻、输出大”的结构，优先在设备侧做压缩（例如只回传阈值以上的框）；</li>
+<li>用论文的固定计算量扫描方法评估自家板卡：固定主干、只扫输出，读出带宽 &#x3D; 核数的转变带，为工具链提供可解释的性能预期。</li>
+</ol>
+<h3 id="5-5-精度验收流程的三条修正"><a href="#5-5-精度验收流程的三条修正" class="headerlink" title="5.5 精度验收流程的三条修正"></a>5.5 精度验收流程的三条修正</h3><p>§9 的三个数字可以直接改写我们的精度比对口径：子集评测平均抬高 9.77 pp 且不可用常数校正——<strong>精度结论要么在全集上做，要么明确标注为子集相对值</strong>；预处理差异是量化代价的 9 倍——<strong>比对前先固定 resize &#x2F; crop 与归一化口径</strong>（这与昇腾精度定位强调的”口径确认”完全一致）；SQNR 与精度变化无秩相关——<strong>不要用逐层 SQNR 单独决定混合精度</strong>，要在设备上做端到端验证。</p>
+<h2 id="6-局限与开放问题"><a href="#6-局限与开放问题" class="headerlink" title="6. 局限与开放问题"></a>6. 局限与开放问题</h2><ol>
+<li><strong>每类硬件一台、多数延迟单次运行</strong>：结论限于”这台代表性设备”的相对比较，不能外推为 ISA 总体结论。</li>
+<li><strong>版本混杂</strong>：ORT 版本无法统一，虽然 FP32 对照与跨版本一致对限制了版本的解释力，但绝对延迟仍可能受版本影响。</li>
+<li><strong>机制归因是黑盒的</strong>：论文没有读 kernel 源码，”网格粗化放大分歧、平局拆分被否定”依赖 $|\Delta\mathrm{logit}|$、权重饱和计数与决策裕度分布的相互一致性。</li>
+<li><strong>厂商 NPU 覆盖有限</strong>：只有 Qualcomm 与 DEEPX，TI、Renesas 等车载 NPU 未测；Hexagon 静默失败的具体内部路径（外部 scale 被忽略后用了什么 scale）论文未说明。</li>
+<li><strong>二次幂否定结果的范围</strong>：一条物理边界、一个模型、两种舍入；在 CPU↔加速器、CPU↔厂商 NPU 边界或实现精确移位的 kernel 对上是否成立仍开放。</li>
+<li><strong>输出尺寸规则的普适性</strong>：阈值是 Gen2 × 1 链路上的线性外推；更宽带宽、片上统一内存或 NPU 内部多核共享其他资源时，转变带的位置与成因需重测。</li>
+<li><strong>未回答的问题</strong>：如何构造跨核数、跨代际仍逐输入一致的整数 kernel 规范；厂商编译器能否提供”遵循外部 scale”的可验证模式。</li>
+</ol>
+<h2 id="7-面试与工作中怎么讲这篇"><a href="#7-面试与工作中怎么讲这篇" class="headerlink" title="7. 面试与工作中怎么讲这篇"></a>7. 面试与工作中怎么讲这篇</h2><p><strong>Q：这篇论文的实验设计妙在哪里？</strong></p>
+<p>A：它把”量化”这个变量彻底钉死：同一个 ONNX 文件、同一组内嵌 scale，既在各 CPU 执行提供器上跑，又用它构建 TensorRT engine，所以 GPU 与 CPU 的整数 kernel 消费的 scale 比特级相同，唯一自由变量是 kernel 本身。再加上 FP32 在所有配对上 1000&#x2F;1000 一致作为对照，就能把 INT8 的分歧归因到整数路径的 epilogue，而不是浮点归约顺序或校准差异。</p>
+<p><strong>Q：”不变律”是什么意思？为什么说它比”渐变”更麻烦？</strong></p>
+<p>A：一致性只取两个值——两个目标共享整数 kernel 就是 1000&#x2F;1000，不共享就是 958–965&#x2F;1000，与边界是 CPU↔CPU 还是 CPU↔加速器无关，与两块板卡、两个 ORT 版本也无关。说它更麻烦，是因为确定性不会随”硬件距离”逐渐退化，所以不能靠选一个”更接近”的第二目标来买回确定性；它对整数 kernel 是二值的。对车规冗余架构来说，这意味着两个异构单元只有在运行同一整数 kernel 时才逐输入一致——而这恰恰是异构冗余刻意避开的事。</p>
+<p><strong>Q：为什么强制二次幂 scale 反而更糟？</strong></p>
+<p>A：Chen 在单 GPU 上发现二次幂 scale 能让两个 kernel 比特一致，因为 $M&#x3D;2^k$ 应当是纯移位。但论文在 x86 ↔ A76 这条边界上实测，MLAS 并不把 $M&#x3D;2^k$ 特判为共享的精确移位；强制二次幂反而把重新量化的网格变粗，跨 kernel 的 $|\Delta\mathrm{logit}|$ 放大到 2.35–4.34 倍，一致数从 958 掉到 869 或 919。结论是单 GPU 上的缓解不跨物理边界转移，可靠的办法仍是逐目标重新验证。</p>
+<p><strong>Q：厂商 NPU “拥有量化”该怎么理解？编译器设计上应吸取什么？</strong></p>
+<p>A：HTP 对外部 QDQ 图编译、profiling、运行全部无错，却忽略外部 scale，top-1 从 0.75 跌到 0.005——失效开放；DX-M1 则直接报 <code>GraphStructureError</code> 拒绝编译——失效关闭。两者都说明加速器而非用户工具链定义了数值。设计上应当学 DEEPX：若不能严格遵循用户提供的 scale，就大声拒绝；至少要把量化来源写进离线模型并在运行时可核对。</p>
+<p><strong>Q：边缘 NPU 的延迟由输出尺寸决定，这条结论怎么用到编译器里？</strong></p>
+<p>A：在 DX-M1 上，输出 4 KB 的 ResNet-50 是计算受限、三核扩展 2.19×；输出 5.48 MB 的 YOLOv5s 计算量最轻却最慢、三核扩展 1.02×。固定计算量只扫输出的实验显示，转变带从”D2H &#x3D; 计算$&#x2F;N$”（约 319 KB）延伸到”D2H &#x3D; 计算”（约 1.05 MB），带宽 3.36× 等于三核。编译器可以把输出字节数作为图切分的代价项，把 NMS &#x2F; decode 留在设备侧，避免把模型推进 D2H 受限区；配置硬件时用 (计算时间 × 链路带宽)$&#x2F;N$ 估计多核失效的阈值。</p>
+<p><strong>Q：做 INT8 精度验收时，这篇论文有哪些直接可用的提醒？</strong></p>
+<p>A：三件事。第一，1,000 张子集平均把 top-1 抬高 9.77 pp，而且不能用常数校正，精度结论要在全集上下或明确标注相对值；第二，预处理差异（−1.07 pp）是量化本身代价（−0.12 pp）的 9 倍，比对前先统一口径；第三，逐层 SQNR 与精度变化没有秩相关（$\rho&#x3D;-0.030$），不要单凭 SQNR 决定混合精度。另外还要提防静默回退：TensorRT EP 因为动态库路径问题悄悄跑在 CPU 上、零拷贝缓冲区别名把 top-1 打到 0.0014 却不报错，这些都会给出看似合理的错误数字。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.16085">arXiv:2609.16085</a>（v1，2026-09-14）；复现产物：<a target="_blank" rel="noopener" href="https://github.com/yyshin-katech/embedded-ai-quantization-guide/tree/paper1-v1">embedded-ai-quantization-guide（paper1-v1 分支）</a>（脚本与 32 份 HTML 报告）</li>
+<li>量化基础：Jacob et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/1712.05877">arXiv:1712.05877</a>；Krishnamoorthi, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/1806.08342">arXiv:1806.08342</a>；Nagel et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2106.08295">arXiv:2106.08295</a>；Gholami et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2103.13630">arXiv:2103.13630</a>；Wu et al.（NVIDIA）, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2004.09602">arXiv:2004.09602</a>；AdaRound, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2004.10568">arXiv:2004.10568</a></li>
+<li>跨 kernel 分歧的并发工作：Chen, <em>The Integer Alibi</em>, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2608.13756">arXiv:2608.13756</a>；<em>Deterministic LLM Inference across GPU Kernels</em>, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2609.00363">arXiv:2609.00363</a></li>
+<li>基准与可部署性：MLPerf Inference, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/1911.02549">arXiv:1911.02549</a>；MQBench, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2111.03759">arXiv:2111.03759</a>；Masoudian et al., <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2608.04714">arXiv:2608.04714</a></li>
+<li>Transformer 量化：SmoothQuant, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2211.10438">arXiv:2211.10438</a>；AWQ, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2306.00978">arXiv:2306.00978</a>；GPTQ, <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2210.17323">arXiv:2210.17323</a></li>
+<li>低精度 GEMM 库：<a target="_blank" rel="noopener" href="https://github.com/google/gemmlowp">gemmlowp</a>、<a target="_blank" rel="noopener" href="https://github.com/google/XNNPACK">XNNPACK</a>、FBGEMM（<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2101.05615">arXiv:2101.05615</a>）、<a target="_blank" rel="noopener" href="https://github.com/microsoft/onnxruntime">MLAS（ONNX Runtime）</a></li>
+<li>厂商工具链：<a target="_blank" rel="noopener" href="https://docs.qualcomm.com/doc/80-63442-10/topic/htp_backend.html">Qualcomm AI Hub &#x2F; QNN</a>、<a target="_blank" rel="noopener" href="https://developer.apple.com/documentation/coreml">Core ML 文档</a>、<a target="_blank" rel="noopener" href="https://neuropilot-developer.mediatek.com/sphinx/neuropilot-8-public/html/">MediaTek NeuroPilot</a></li>
+<li>本系列第 21 篇：<em>How Weight Encoding Affects Language Model Placement and Performance on the Apple Neural Engine</em>，<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2608.22110">arXiv:2608.22110</a></li>
+</ul>
+<!-- 事实核对记录
+1. 表 2–表 7 的全部数字、§5 的二次幂实验（958 → 869 / 919、×2.35 / ×4.34、41 / 36 / 45、30 次重复）、§7 的扫描（2.70 ms、4.9%、1020×、63 KB、1.05 MB、326,377 B、1,095,949 B、3.36×、2.456 ms/MB）、§9 的数字（+9.77 pp、−1.07 pp、−0.12 pp、ρ = −0.030、11.83 ms → 0.41 ms、0.0014）均来自抓取到的 arXiv HTML 全文 v1 的对应章节。
+2. 摘要中的"最高 2.1× / 慢 1.7×"是表 2 中 2.11× 与 1.65–1.76× 的概括。
+3. 公式 $M = s_a s_w / s_{out}$ 为按论文 §5 描述（"requant multiplier M = (s_a·s_w)/s_out"）整理，原文未单独编号。
+4. DEEPX 的 "dx_com 2.4.0" 版本号来自表 7；Qualcomm AI Hub 的 submit_quantize_job 名称来自 §6。
+5. 论文将 §9 标为 C8，但 C5–C7 的编号未在正文中出现（附录 A 的 claim 映射亦只引用 C1–C4 与 C8），本文未对此编号缺口作解释。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E9%87%8F%E5%8C%96%E4%B8%8E%E5%AE%9E%E6%B5%8B/" class="category-chain-item">量化与实测</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/edge-compiler-papers/" class="print-no-link">#edge-compiler-papers</a>
+      
+        <a href="/tags/NPU/" class="print-no-link">#NPU</a>
+      
+        <a href="/tags/%E5%AE%9E%E6%B5%8B/" class="print-no-link">#实测</a>
+      
+        <a href="/tags/%E9%87%8F%E5%8C%96/" class="print-no-link">#量化</a>
+      
+        <a href="/tags/INT8/" class="print-no-link">#INT8</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>端侧编译器论文精读（20）：INT8 可移植吗？——七类硬件上的量化推理实测</div>
+      <div>https://jonusa4.github.io/2026/12/23/edge-compiler-papers-20-is-int8-portable-cross-platform/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-21-weight-encoding-ane-placement/" title="端侧编译器论文精读（21）：权重编码方式会改变模型落在哪个设备——Apple Neural Engine 上的放置与性能">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">端侧编译器论文精读（21）：权重编码方式会改变模型落在哪个设备——Apple Neural Engine 上的放置与性能</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-19-engineagent-on-device-llm-enablement/" title="端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配">
+                        <span class="hidden-mobile">端侧编译器论文精读（19）：EngineAgent——用 Agent 自动完成端侧 LLM 引擎的模型适配</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

@@ -1,0 +1,1238 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：LoopTree: Exploring the Fused-layer Dataflow Accelerator Design Space（Michael Gilbert, Yannan Nellie Wu, Joel S. Emer, Vivienne Sze，MIT &#x2F; NVIDIA &#x2F; Google；IEEE TCAS-AI 2024，arXiv v4 2024-">
+<meta property="og:type" content="article">
+<meta property="og:title" content="端侧编译器论文精读（01）：LoopTree——把 Fused-Layer 数据流变成一个可系统探索的设计空间">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/edge-compiler-papers-01-looptree-fused-layer-design-space/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：LoopTree: Exploring the Fused-layer Dataflow Accelerator Design Space（Michael Gilbert, Yannan Nellie Wu, Joel S. Emer, Vivienne Sze，MIT &#x2F; NVIDIA &#x2F; Google；IEEE TCAS-AI 2024，arXiv v4 2024-">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T01:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T04:16:19.119Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="edge-compiler-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>端侧编译器论文精读（01）：LoopTree——把 Fused-Layer 数据流变成一个可系统探索的设计空间 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="端侧编译器论文精读（01）：LoopTree——把 Fused-Layer 数据流变成一个可系统探索的设计空间"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 09:00" pubdate>
+          2026年12月23日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          15k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          128 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">端侧编译器论文精读（01）：LoopTree——把 Fused-Layer 数据流变成一个可系统探索的设计空间</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：LoopTree: Exploring the Fused-layer Dataflow Accelerator Design Space（Michael Gilbert, Yannan Nellie Wu, Joel S. Emer, Vivienne Sze，MIT &#x2F; NVIDIA &#x2F; Google；IEEE TCAS-AI 2024，arXiv v4 2024-10）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2409.13625">arXiv:2409.13625</a> · 全文约 1.0 万英文词，阅读约 25 分钟。本文基于 arXiv 全文 v4 整理，章节号与原文对应。</p>
+</blockquote>
+<h2 id="0-一句话总结-为什么读它"><a href="#0-一句话总结-为什么读它" class="headerlink" title="0. 一句话总结 &amp; 为什么读它"></a>0. 一句话总结 &amp; 为什么读它</h2><p><strong>一句话</strong>：LoopTree 用”扩展 Einsum + 对最后一层做 rank 切分”的方式，把 fused-layer（层融合）数据流里的 <strong>tiling（怎么切块）、数据保留（留什么、留多大）、重计算（什么不留、重算多少）</strong> 三个维度写成了一个统一、可组合的映射空间（mapspace），再配一个基于多面体（polyhedral）集合运算的解析模型，一次性算出延迟、能耗、片上 buffer 占用和片外传输量；模型对 5 个已发表加速器的复现误差最差 4%，案例研究则揭示了”切最大维度、完整复用最小张量””重计算让 2× buffer 换 10% 算力””per-tensor 保留可把 buffer 需求降一个数量级”等对编译器直接有用的结论。</p>
+<p>为什么端侧编译器 &#x2F; 算子融合的开发者要读它：</p>
+<ol>
+<li>它是 <strong>Depth-First 融合的”词典”</strong>：Alwani 等 MICRO’16 的 Fused-Layer CNN、DepFin、ISAAC、PipeLayer、FLAT 这些名字各异的加速器，在 LoopTree 的 taxonomy 下只是几个不同的 mapping choice 组合（Tab. V）。读懂数表就能看懂任何一篇 DF 论文在说”切哪个维度、留哪块、重算什么”。</li>
+<li>它把 <strong>重计算从”一个独立的设计选项”降格为”调度 + 保留选择的必然结果”</strong>（§III-D）：一个中间激活既不在片上也不在片外，那就只能重算——这和普通张量”没保留就重新取（refetch）”是同一件事。这个视角能直接简化编译器里 fusion pass 的搜索空间。</li>
+<li>它给出了 <strong>可以照抄的经验法则</strong>（Takeaway 1～5）：buffer 不够时先切最大的 rank；buffer 远小于”算法最少片外传输”所需时，层融合反而不如逐层执行；fc+fc 这类没有卷积重用的融合组不存在重计算选项。</li>
+</ol>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;">
+<b>要点</b>：LoopTree 不是又一台加速器，而是一个"加速器设计空间的坐标系"。它的价值在于把前人各自隐含的 tiling / 保留 / 重计算假设显式化，并证明这些选择<em>组合起来</em>探索才会得到更高效的设计——例如同样是达到算法最少的片外传输，不同的切分方式所需 buffer 容量相差可达 10×（§VI-B）。
+</div>
+
+<h2 id="1-背景与问题"><a href="#1-背景与问题" class="headerlink" title="1. 背景与问题"></a>1. 背景与问题</h2><h3 id="1-1-从逐层执行到-fused-layer-数据流"><a href="#1-1-从逐层执行到-fused-layer-数据流" class="headerlink" title="1.1 从逐层执行到 fused-layer 数据流"></a>1.1 从逐层执行到 fused-layer 数据流</h3><p>DNN 由层组成，每层读入输入特征图（fmap）和滤波器（filter），产出输出 fmap。若复用数据的运算属于同一层，称为 <strong>层内复用（intra-layer reuse）</strong>；若属于不同层——前一层的输出 fmap 成为后一层的输入 fmap（即 <strong>中间 fmap，intermediate fmap</strong>）——则称为 <strong>层间复用（inter-layer reuse）</strong>。</p>
+<p>大多数加速器采用 <strong>逐层（layer-by-layer）</strong> 执行：一层的所有运算做完再做下一层。这种方式对层内复用友好，但中间 fmap 必须<strong>整张</strong>产生之后才会被下一层消费，于是要么需要一个大到放不下的片上 buffer，要么把中间 fmap 写回片外再读回来。片外带宽有限、片外访问能耗高，这两点正是 fused-layer 数据流要解决的问题。</p>
+<p><strong>Fused-layer（层融合）数据流</strong>（Alwani 等，MICRO’16 [16]）对层做 <strong>层间 tiling（inter-layer tiling）</strong>：把中间 fmap 切成块，调度使得一个中间 fmap 块算完立刻被下一层消费，用完即释放，这样任一时刻只需保留一个块。论文把”整张保留中间 fmap”称为 <strong>untiled fusion</strong>，把”带层间 tiling 的融合”称为 <strong>tiled fusion</strong>。</p>
+<p>另一个事实是：在 DNN 加速器里片上 buffer 往往占很大面积 [11, 12, 20]，而计算单元相对充裕、每次运算的能耗比读 buffer 低。于是 fused-layer 加速器可以 <strong>用重计算换 buffer 容量</strong> [16, 21, 22]：重叠区域里的激活不留，下次需要时重算。</p>
+<h3 id="1-2-前人只探索了设计空间的一个子集"><a href="#1-2-前人只探索了设计空间的一个子集" class="headerlink" title="1.2 前人只探索了设计空间的一个子集"></a>1.2 前人只探索了设计空间的一个子集</h3><p>论文用 Tab. I 对照了 7 个代表性框架 &#x2F; 加速器在四个维度上的能力，这张表是理解”为什么要 LoopTree”的核心：</p>
+<table>
+<thead>
+<tr>
+<th>框架</th>
+<th>可切分的 rank（Partitioned ranks）</th>
+<th>重计算（Recomputation）</th>
+<th>逐中间 fmap 的重计算</th>
+<th>Per-tensor 保留</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>TANGRAM [19]</td>
+<td>Channel</td>
+<td>否</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>DeFiNES [21]</td>
+<td>Row, column</td>
+<td>全部</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>ConvFusion [22]</td>
+<td>Row, column, channel</td>
+<td>有限</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>Optimus [28]</td>
+<td>Row, column</td>
+<td>否</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>SET [29]</td>
+<td>Batch</td>
+<td>否</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>FLAT [30]</td>
+<td>Batch, Head, Token</td>
+<td>否</td>
+<td>否</td>
+<td>是</td>
+</tr>
+<tr>
+<td>TileFlow [31]</td>
+<td>任意</td>
+<td>有限</td>
+<td>否</td>
+<td>否</td>
+</tr>
+<tr>
+<td><strong>本文（LoopTree）</strong></td>
+<td><strong>任意</strong></td>
+<td><strong>全部</strong></td>
+<td><strong>是</strong></td>
+<td><strong>是</strong></td>
+</tr>
+</tbody></table>
+<p>（来源：原文 Tab. I，§I。）</p>
+<p>论文在 §II-D 把局限归纳成四条：</p>
+<ul>
+<li><strong>Limitation 1：tiling 选择受限。</strong> 切哪个 rank 决定了 Input &#x2F; Output &#x2F; Filter 三个张量各自的复用模式（Tab. III），而层的形状多种多样（ResNet-18 与 MobileNetv2 的宽度和通道数相差若干数量级，Fig. 4），所以没有一种切分对所有层形状都最优。§VI 会展示不同切分方式所需 buffer 容量可相差 10×。此前只有 TileFlow 支持任意 rank 切分。</li>
+<li><strong>Limitation 2：重计算支持不足。</strong> 重计算可以减少 buffer 容量——论文称可减 2× 而只增加 10% 计算——但此前模型要么切分 rank 受限，要么根本不支持重计算。</li>
+<li><strong>Limitation 3：不能逐中间 fmap 做重计算决策。</strong> 此前所有中间 fmap 必须用同一个保留&#x2F;重计算策略。</li>
+<li><strong>Limitation 4：不能逐张量做保留决策。</strong> 已有工作 [27] 表明按每个张量的复用模式分别决定保留多大块能显著提升效率，但解决前两条局限的工作都不支持 per-tensor 保留。</li>
+</ul>
+<h3 id="1-3-它和-Alwani-的-Fused-Layer-CNN、Cocco-是什么关系"><a href="#1-3-它和-Alwani-的-Fused-Layer-CNN、Cocco-是什么关系" class="headerlink" title="1.3 它和 Alwani 的 Fused-Layer CNN、Cocco 是什么关系"></a>1.3 它和 Alwani 的 Fused-Layer CNN、Cocco 是什么关系</h3><p><strong>与 Alwani 等 Fused-Layer CNN Accelerators（MICRO’16）</strong>：这篇是 fused-layer 数据流的开山之作，也是 LoopTree 的验证对象之一（§V-C2，”Fused-layer CNN [16]”）。Alwani 的方案切分 P、Q（输出行、列），按 $P,Q$ 顺序处理块，层间以流水方式并行，对重叠区域的激活要么保留、要么重计算。在 LoopTree 的 Tab. I 之外，它对应 §V Tab. V 的一行：Partitioned ranks &#x3D; Row, column；Retain-recompute &#x3D; Fully retain（验证时按全保留建模）；Parallelism &#x3D; parallel（p）。LoopTree 把它的”保留或重算重叠区”推广成了”逐中间 fmap、逐张量”的选择。</p>
+<p><strong>与 Cocco</strong>：Cocco（Tan, Zhu, Ma，ASPLOS’24）是清华马恺声组在 SET（Cai 等，ISCA’23）之后的层融合调度框架，SoMa 论文（本系列第 02 篇）以它为基线。LoopTree 本身<strong>没有引用 Cocco</strong>，Tab. I 里与之间接对应的是同一课题组的 <strong>SET [29]</strong>（Batch 维切分、无重计算、支持 per-tensor 保留）。LoopTree 与 SET&#x2F;Cocco 的分工是正交的：SET &#x2F; Cocco &#x2F; Optimus &#x2F; ConvFusion 解决”<strong>融合哪些层</strong>（fusion set）”，LoopTree 解决”<strong>给定一个融合集，怎样切、怎样留、怎样重算</strong>“，论文 §VII-B 明确说 LoopTree 可以与这些方法配合使用。</p>
+<h3 id="1-4-论文要回答的问题"><a href="#1-4-论文要回答的问题" class="headerlink" title="1.4 论文要回答的问题"></a>1.4 论文要回答的问题</h3><p>给定一个融合集（若干层）和一个由若干 buffer 与计算单元组成的架构，如何<strong>系统地、组合地</strong>描述并评估 fused-layer 数据流的全部设计选择，使得更高效的设计不会被搜索空间遗漏？</p>
+<h2 id="2-核心思想"><a href="#2-核心思想" class="headerlink" title="2. 核心思想"></a>2. 核心思想</h2><p>把 fused-layer 数据流的全部选择写成 6 个 mapping choice（Tab. IV）：</p>
+<table>
+<thead>
+<tr>
+<th>Mapping choice</th>
+<th>取值空间</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Partitioned ranks</td>
+<td>融合集<strong>最后一层</strong>的 rank 的一个子集</td>
+</tr>
+<tr>
+<td>Tile shape</td>
+<td>每个被切分 rank 上的一个整数（块长）</td>
+</tr>
+<tr>
+<td>Tile processing schedule</td>
+<td>被切分 rank 的一个排列（循环顺序）</td>
+</tr>
+<tr>
+<td>Retain-recompute</td>
+<td>对每个中间 fmap，选一个被切分的 rank（或不保留）</td>
+</tr>
+<tr>
+<td>Retain-refetch</td>
+<td>对每个非中间 fmap 张量，选一个被切分的 rank（或不保留）</td>
+</tr>
+<tr>
+<td>Parallelism</td>
+<td>“Sequential” 或 “Pipeline”</td>
+</tr>
+</tbody></table>
+<p>三个关键设计决定：</p>
+<p><strong>（1）只需指定最后一层的 tiling。</strong> 用户用扩展 Einsum 描述每一层，例如 1D 卷积（原文 Eq. 2）：</p>
+<p>$$\text{Output}<em>{m,p}^{M&#x3D;4,P&#x3D;6}&#x3D;\text{Input}</em>{c,p+r}^{C&#x3D;3,H&#x3D;8},\text{Filter}_{m,c,r}^{M&#x3D;4,C&#x3D;3,R&#x3D;3}$$</p>
+<p>切分 Output 的某个 rank（如 $P$）就定义了最后一层的运算块；通过数据依赖可以<strong>反推</strong>出 Input &#x2F; Filter 的数据块，再反推前一层的运算块……直到融合集第一层（Fig. 5、Fig. 10）。所以 mapping 里只写最后一层的 rank 切分，前面所有层的块形状都由模型推断。</p>
+<p><strong>（2）重计算 &#x3D; 不保留。</strong> 给定调度和保留选择，若某运算需要访问一个既未保留在片上、也不在片外（中间 fmap 不会写回片外）的激活，就只能重算它。这与非中间张量”没保留就重新取”完全同构，因此两类张量可以用同一种表示：<strong>“以最后一个被切分的 rank 为边界形成的块”</strong>——可以是整张张量、按某个 rank 切出的块，或者不保留（Fig. 8）。</p>
+<p><strong>（3）解析模型而非模拟器。</strong> 运算块与数据访问被表示为带仿射表达式约束的整数集合（多面体），集合运算（交、并、依赖推导）用 ISL 库完成，存储与计算量正比于 tiling 步数和 rank 数，而不是 DNN 规模；每个独特形状的块只分析一次，硬件动作计数乘以 Accelergy 给出的单位能耗即得总能耗。论文引用前人结论，称解析模型可比模拟器快至多 1000× [36]。</p>
+<p>下面是把 §III 的 taxonomy 压缩成伪代码的样子（本文根据论文描述整理，非原文）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs text">输入: 融合集 layers[1..L]（每层一个 Einsum）, 架构 (buffers, compute units)<br>选择: ranks ⊆ ranks(layers[L])          # 切哪些 rank<br>      shape[r]  ∈ Z+        for r in ranks   # 每个 rank 的块长<br>      sched     = ranks 的一个排列            # 块处理顺序<br>      for 每个中间 fmap f:  retain(f) ∈ ranks ∪ &#123;none&#125;   # none ⇒ 重算<br>      for 每个其他张量 t:  retain(t) ∈ 所有被切分 rank ∪ &#123;none&#125;  # none ⇒ 重取<br>      parallel ∈ &#123;Sequential, Pipeline&#125;<br><br>分析:<br>  1. 由 layers[L] 的运算块出发, 沿依赖反推 layers[L-1..1] 的运算块与数据块<br>     (减去上一轮迭代已保留的部分 ⇒ 需重算的部分)<br>  2. 对每个独特块形状, 用类 Timeloop 的分析统计读写/计算/NoC 跳数<br>  3. 汇总: 延迟(顺序求和 或 流水减去隐藏延迟), 能耗, 最大 buffer 占用, 片外传输<br></code></pre></td></tr></table></figure>
+
+<h2 id="3-方法拆解"><a href="#3-方法拆解" class="headerlink" title="3. 方法拆解"></a>3. 方法拆解</h2><h3 id="3-1-扩展-Einsum-与”切哪个-rank-决定谁的复用”"><a href="#3-1-扩展-Einsum-与”切哪个-rank-决定谁的复用”" class="headerlink" title="3.1 扩展 Einsum 与”切哪个 rank 决定谁的复用”"></a>3.1 扩展 Einsum 与”切哪个 rank 决定谁的复用”</h3><p>原文 §II-B 用 1D 卷积说明记号。Eq. 1 是显式求和式，Eq. 2 是等价的 Einsum：张量名大写、rank 大写、索引小写，上标写各 rank 的形状。这个记号在原 Einsum [32] 基础上由 Hegde 等（ExTensor [23]）扩展允许索引中出现仿射表达式（如 $p+r$），LoopTree 进一步把形状写进上标。Tab. II 列出了卷积层与 Transformer 层常用的 rank：卷积层用 $B$（batch）、$P&#x2F;Q$（输出高&#x2F;宽）、$M$（输出通道）、$C$（输入通道）、$H&#x2F;W$（输入高&#x2F;宽）、$R&#x2F;S$（核高&#x2F;宽）；Transformer 层用 $B$、$H$（heads）、$M$（tokens）、$E&#x2F;D$（输出&#x2F;输入 embedding）。</p>
+<p>有了 Einsum，<strong>复用模式可以直接从索引表达式读出</strong>（Tab. III）：</p>
+<table>
+<thead>
+<tr>
+<th>被切分的 rank</th>
+<th>Input 复用</th>
+<th>Output 复用</th>
+<th>Filter 复用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>行、列（$P,Q$）</td>
+<td>卷积复用（块部分重叠）</td>
+<td>无（块不重叠）</td>
+<td>完全复用（每块都要整张 Filter）</td>
+</tr>
+<tr>
+<td>输入通道（$C$）</td>
+<td>完全复用</td>
+<td>完全复用</td>
+<td>无</td>
+</tr>
+<tr>
+<td>Token（$M$）</td>
+<td>无</td>
+<td>无</td>
+<td>完全复用</td>
+</tr>
+</tbody></table>
+<p>以切 $P$ 为例：$P$ 在 Input 中以 $p+r$ 出现，所以 Input 块是滑窗、部分重叠（卷积复用）；$P$ 在 Output 中单独出现，所以 Output 块不重叠；$P$ 不在 Filter 中出现，所以每个运算块都要访问整张 Filter。这张表是后面所有经验法则的源头：<strong>切某个 rank，意味着不含该 rank 的张量必须整张保留才能避免重复取数</strong>。</p>
+<p>用案例研究里的 conv+conv 融合集（Tab. X）把这套推理走一遍。两层 3×3 卷积写成：</p>
+<p>$$<br>\begin{aligned}<br>\text{Fmap2}<em>{m1,p1,q1}^{M1,P1,Q1}&amp;&#x3D;\text{Fmap1}</em>{c1,,p1+r1,,q1+s1}^{C1,P1,Q1},\text{Filter1}<em>{c1,m1,r1,s1}^{C1,M1,R1&#x3D;3,S1&#x3D;3}\<br>\text{Fmap3}</em>{m2,p2,q2}^{M2,P2,Q2}&amp;&#x3D;\text{Fmap2}<em>{c2,,p2+r2,,q2+s2}^{C2,P2,Q2},\text{Filter2}</em>{c2,m2,r2,s2}^{C2,M2,R2,S2}<br>\end{aligned}<br>$$</p>
+<p>若只切最后一层的 $P2$，则 Fmap3 沿行分块、互不重叠；Fmap2 作为第二层的输入，其块是带 halo 的滑窗，相邻迭代在重叠区复用——这就是 Fmap2 存在”保留还是重算”选择的原因；Filter2 不含 $P2$，每个 Fmap3 块都要整张 Filter2，于是要避免反复取数就得把 Filter2 整张留在片上。再往回推一层，Fmap2 的每个块又需要 Fmap1 的一个更大的滑窗区域与整张 Filter1。于是”切 $P2$”的代价是 <strong>Filter1 与 Filter2 整张驻留</strong>，收益是 Fmap1、Fmap2 只保留块。Tab. X 的形状约束里 $C1&#x3D;M1&#x3D;C2&#x3D;M2$，通道数越多 filter 越大，这正是 §VI-B 说”$P2$ 调度在通道多时需要大 buffer”的来源。相比之下，pwise+dwise+pwise 融合集里第一层 Fmap1 的索引是 $p1,q1$（没有 $p1+r1$），逐点卷积没有卷积复用，Fmap2 的块不会重叠，也就没有保留—重算的选择；深度卷积层的 $M2$ 同时出现在 Fmap2、Fmap3 与 Filter2 上，意味着切 $M2$ 时 Filter2 不再被完整复用——MobileNet 风格的层在 LoopTree 的眼里与标准卷积截然不同。</p>
+<h3 id="3-2-块处理调度与并行度"><a href="#3-2-块处理调度与并行度" class="headerlink" title="3.2 块处理调度与并行度"></a>3.2 块处理调度与并行度</h3><p>§III-B 规定调度必须满足”一层输出立即被下一层消费”：若 Conv1 的 Tile0 先于 Tile1 处理，则产出 Fmap2 Tile0 先于 Tile1，于是消费它们的 Conv2 Tile0 也必须先于 Conv2 Tile1。块的遍历顺序由被切分 rank 的排列给出，类似循环嵌套从外到内：$P2,Q2$ 表示先沿行内 $Q2$ 遍历再换行（光栅扫描），$Q2,P2$ 则先沿列遍历。</p>
+<p>§III-C 的并行度选择描述相邻层块之间的相对时序：顺序（Fig. 7b）或流水（Fig. 7a）。论文承认这一项不解决 §II-D 的任何局限，加入它只是为了能完整复现已有加速器。</p>
+<h3 id="3-3-数据保留：统一”保留—重算”与”保留—重取”"><a href="#3-3-数据保留：统一”保留—重算”与”保留—重取”" class="headerlink" title="3.3 数据保留：统一”保留—重算”与”保留—重取”"></a>3.3 数据保留：统一”保留—重算”与”保留—重取”</h3><p>§III-D 先给出一个重要观察：前人把重计算当作独立设计选项 [16, 21]，但它其实是调度与保留选择的<strong>后果</strong>。于是两类决策可以用同一机制表达：</p>
+<ul>
+<li>对每个张量，选”<strong>最后一个被切分以形成保留块的 rank</strong>“（可以是某个被切分 rank，或不保留）以及保留它的 buffer。以切 $P2,Q2$ 为例，Fmap2 可以整张保留、按 $P2$ 切块保留、或按 $P2+Q2$ 切块保留。</li>
+<li>保留块越大复用越多。按 $P2$ 保留时，$Q2$ 迭代之间和 $P2$ 迭代之间都有复用（Fig. 8b、8c）；按 $P2,Q2$ 保留时，只有 $Q2$ 迭代之间有复用，因为跨 $P2$ 迭代时重叠区的数据不保证还在 buffer 里。</li>
+<li>约束：<strong>中间 fmap 的保留块必须不小于层间实际产出的中间块</strong>，所以中间 fmap 的保留选择只能在层间 tiling 所切分的 rank 中选；而非中间张量（输入 fmap、filter）的保留选择可以来自包括层内 mapping 在内的任何被切分 rank。</li>
+</ul>
+<h3 id="3-4-层内-mapping"><a href="#3-4-层内-mapping" class="headerlink" title="3.4 层内 mapping"></a>3.4 层内 mapping</h3><p>§III-E 说明块内元素的处理顺序不是本文重点，LoopTree 直接继承了前人 [33, 27, 35–37] 的能力：逐层独立的层内 tiling、多级存储层次映射、块串行或并行、非完美因式分块（imperfect factorization [37]）、per-tensor 保留（Zigzag [27] 称之为 uneven mapping）。</p>
+<h3 id="3-5-LoopTree-模型的三步分析"><a href="#3-5-LoopTree-模型的三步分析" class="headerlink" title="3.5 LoopTree 模型的三步分析"></a>3.5 LoopTree 模型的三步分析</h3><p><strong>第一步：块形状分析（§IV-A，Fig. 10）</strong>。从最后一层运算块出发：(1) 已知最后一层运算块；(2) 由依赖算出其输入 fmap 的数据块；(3) 减去上一迭代已保留的部分，得到真正需要新产出的部分；(4) 为产出这部分所需的倒数第二层运算块（可能包含重算）；(5) 回到步骤 (1) 处理更前一层，直到第一层。实现上，运算块和数据访问关系都用等式&#x2F;不等式约束的仿射集合表示（Fig. 11），依赖推导和集合运算交给 ISL [39]。</p>
+<p><strong>第二步：逐块硬件动作计数（§IV-B）</strong>。因为逐层独立分析，方法与逐层框架 [33, 35, 36, 27, 37] 类似（LoopTree 的分析基于 Timeloop [33]），但用集合&#x2F;关系运算实现以兼容第一步结果。两个值得注意的能力：分析<strong>时间上的数据复用</strong>对 buffer 层级间传输次数的影响（同一数据在两次迭代间被同一 buffer 需要，则不从父 buffer 重取）；分析<strong>空间上的复用</strong>（多个计算单元同时需要同一数据）对读次数的影响（检测组播，只计一次父 buffer 读，并计算 NoC 跳数）。输出是每个 buffer 的读写次数、每个网络的跳数、计算单元处理所有运算的延迟。<strong>相同形状的块行为相同，只分析一次。</strong></p>
+<p><strong>第三步：最终指标（§IV-C）</strong>。</p>
+<ul>
+<li><em>延迟</em>：顺序处理时为各块延迟之和。流水时更复杂——因为复用部分不需重算，不同迭代的块运算量不同（Fig. 10 中 Tile0 与 Tile1 的 Conv2 运算数不同）。LoopTree 的算法先把各阶段按无并行的顺序排开（Fig. 12b），找出可被流水隐藏的延迟 HiddenLatency₁～₃，取<strong>最小值</strong>作为实际隐藏量，总流水延迟 &#x3D; 顺序延迟 − 隐藏延迟。此前算出的只是计算延迟；再把各 buffer 读写次数除以带宽得到访存延迟，取二者较大者为最终延迟。模型假设处理过程中做数据布局重排且不增加延迟（引用 Tong 等 Feather [40]），并假设采用 Buffets [41] 式显式数据编排、流水停顿可忽略。</li>
+<li><em>能耗</em>：各动作计数乘以 Accelergy [42] 从架构描述生成的单位能耗。</li>
+<li><em>buffer 占用</em>：由块形状推断每个 buffer 必须容纳的数据，报告<strong>最大</strong>占用。</li>
+<li><em>片外传输</em>：按块累加，也可报告其他 buffer 间传输。</li>
+</ul>
+<h3 id="3-6-验证方法：5-个加速器、最差-4"><a href="#3-6-验证方法：5-个加速器、最差-4" class="headerlink" title="3.6 验证方法：5 个加速器、最差 4%"></a>3.6 验证方法：5 个加速器、最差 4%</h3><p>§V 用 C++ 实现 LoopTree，作为 Timeloop [33] 的扩展，集合运算用 ISL [39]，能耗后端用 Accelergy [42]。验证对象覆盖 CNN 与 Transformer、不同切分 rank、顺序与流水并行（Tab. V）：</p>
+<table>
+<thead>
+<tr>
+<th>设计</th>
+<th>DNN 类型</th>
+<th>层类型</th>
+<th>切分 rank</th>
+<th>保留-重算</th>
+<th>并行</th>
+<th>对比指标</th>
+<th>最大误差</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DepFin [43]</td>
+<td>CNN（MC-CNN、FSRCNN 等 [44, 45]）</td>
+<td>conv, dwise, pwise</td>
+<td>Row, column</td>
+<td>全保留</td>
+<td>顺序</td>
+<td>能耗、容量、片外传输</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>Fused-layer CNN [16]</td>
+<td>CNN（AlexNet、VGG）[4, 3]</td>
+<td>conv</td>
+<td>Row, column</td>
+<td>全保留</td>
+<td>流水</td>
+<td>延迟、容量、片外传输</td>
+<td>1.2%</td>
+</tr>
+<tr>
+<td>ISAAC [17]</td>
+<td>CNN（VGG）[3]</td>
+<td>conv</td>
+<td>Column</td>
+<td>全保留</td>
+<td>流水</td>
+<td>能耗、容量</td>
+<td>4%</td>
+</tr>
+<tr>
+<td>PipeLayer [18]</td>
+<td>CNN [4, 3]</td>
+<td>conv</td>
+<td>Batch</td>
+<td>全保留</td>
+<td>流水</td>
+<td>延迟</td>
+<td>3.3%</td>
+</tr>
+<tr>
+<td>FLAT [30]</td>
+<td>Transformer（BERT）[6]</td>
+<td>self-attention</td>
+<td>Heads, tokens, batch</td>
+<td>全保留</td>
+<td>顺序</td>
+<td>延迟、容量、片外传输</td>
+<td>3.4%</td>
+</tr>
+</tbody></table>
+<p>（来源：原文 Tab. V。）</p>
+<p>几个细节（§V-C）：对 DepFin，能耗和片外传输量与论文<strong>完全一致</strong>；对 Fused-layer CNN，因为原文只报告 BRAM 数量，作者按架构描述做了仿真作参考，延迟 422 vs 综合 427 kcycles，片外传输 611 KB（模型&#x2F;参考）vs 688 KB（综合后），误差均在 1.2% 内，原文未报告能耗（Tab. VI）；对 ISAAC，buffer 容量与原文一致（VGG-1 的 conv1 为 1.96 KB，conv2&#x2F;3&#x2F;5 各 21 KB，Tab. VII），能效误差至多 4%，作者归因于 LoopTree 的”动作计数”建模与 ISAAC 的”功率—吞吐”模型之间的细微差异；对 PipeLayer，流水加速比 AlexNet 4.8&#x2F;4.8、VGG-A 7.9&#x2F;8.0、MNIST-A 2.0&#x2F;2.0、MNIST-B 2.9&#x2F;3.0（Tab. VIII，LoopTree&#x2F;原文），差异可能来自未建模的 ReRAM 加载权重延迟；对 FLAT，所有实验误差不超过 3.4%，延迟差异最大，源于 FLAT 仿真器中未建模的权重加载与脉动阵列启动。</p>
+<h2 id="4-实验与结果"><a href="#4-实验与结果" class="headerlink" title="4. 实验与结果"></a>4. 实验与结果</h2><h3 id="4-1-案例研究设置"><a href="#4-1-案例研究设置" class="headerlink" title="4.1 案例研究设置"></a>4.1 案例研究设置</h3><p>§VI 用三个融合集（Tab. X）做案例研究，每个案例把某些选择设为自变量、其余搜索以优化某个指标（Tab. IX）：</p>
+<table>
+<thead>
+<tr>
+<th>融合集</th>
+<th>Einsum 特征</th>
+<th>形状约束</th>
+<th>模仿对象</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>conv+conv</td>
+<td>两层 3×3 卷积，Input 索引含 $p+r$（卷积复用）</td>
+<td>行数 $P1&#x3D;Q1&#x3D;P2&#x3D;Q2$；通道 $C1&#x3D;M1&#x3D;C2&#x3D;M2$（加粗者为变量）</td>
+<td>ResNet block [34]</td>
+</tr>
+<tr>
+<td>pwise+dwise+pwise</td>
+<td>逐点层无卷积复用（索引为 $p1$ 而非 $p1+r1$）；深度层无通道复用（$M2$ 被 Fmap2&#x2F;Fmap3&#x2F;Filter2 共享）</td>
+<td>$P1&#x3D;Q1&#x3D;P2&#x3D;Q2$；$C1&#x3D;M3$；$C1&#x3D;\frac{M1}{6}&#x3D;\frac{M2}{6}&#x3D;\frac{C3}{6}$</td>
+<td>MobileNetv2 block [1]</td>
+</tr>
+<tr>
+<td>fc+fc</td>
+<td>两层全连接，只有完全复用与不复用</td>
+<td>$M1&#x3D;M2$；$E1&#x3D;D2$；$D1&#x3D;E2&#x3D;1024$</td>
+<td>Transformer FFN [8]</td>
+</tr>
+</tbody></table>
+<p>案例 D（§VI-D）只用 conv+conv 且不考虑重计算；案例 E（§VI-E）额外用了一个三层卷积融合集 conv+conv+conv（它有两个中间 fmap，可分别决策）。Tab. IX 给出了每个案例中哪些选择是自变量、哪些交给搜索：案例 B 把切分 rank 与调度设为自变量、tile 形状与保留策略搜索、重算策略在”不允许重算”的约束下确定；案例 C 同样以切分 rank 与调度为自变量，但允许搜索保留—重算；案例 D 以保留策略（非中间张量 per-tensor 还是统一）为自变量，搜索其余；案例 E 以中间 fmap 的保留—重算是否逐张量为自变量；案例 F 全部交给搜索，比较 tiled fusion 与基线。这种”控制变量 + 搜索其余维度”的做法，是案例研究能给出干净结论的原因。</p>
+<h3 id="4-2-五条-Takeaway-与对应数据"><a href="#4-2-五条-Takeaway-与对应数据" class="headerlink" title="4.2 五条 Takeaway 与对应数据"></a>4.2 五条 Takeaway 与对应数据</h3><p><strong>Takeaway 1（§VI-B）：所需片上 buffer 容量最小的切分与调度，往往是”完整复用最小张量”的那个。</strong> 实验在”达到算法最少片外传输（假设无限片上容量）且不重算”的前提下比较不同切分&#x2F;调度所需的 buffer 容量（Fig. 14）。切分与调度的影响巨大：$P2$ 与 $C2$ 调度所需容量可相差 <strong>10×</strong>。原因是切分方式决定哪个张量必须整张保留——conv+conv 用 $P2$ 调度时 Filter1、Filter2 被每个运算块完整复用，通道多时它们很大；而含 $P2$ 的张量（如 Fmap1）随 $P2$ 增大而增大、Filter 不随之增大，所以 $P2$ 大时切 $P2$ 反而更省。推论：<strong>最优选择倾向于对应最大的 rank</strong>。pwise+dwise+pwise 趋势类似，但 MobileNet 的 filter 总量小，于是 $P3$ 调度在更多形状下最优。fc+fc 同理：$M2$ 调度要整张保留 filter，$D2$ 调度要整张保留 Fmap1 和 Fmap3。</p>
+<p><strong>Takeaway 2（§VI-C）：保留—重算、切分 rank、调度必须一起探索。</strong> Fig. 15 画 pwise+dwise+pwise 的”重计算量—容量”Pareto 前沿：(a) 无重算时最优是 $P3$，允许重算后变为 $P3,C3,Q3$（Fig. 15b）或 $P3,Q3$（Fig. 15c）；(b) 不同形状下最优不同，所以必须从广泛的切分集合中搜索；(c) Pareto 前沿斜率不同——$C3,P3,Q3$ 调度下 Fmap1、Fmap4 必须整张保留，缩小 Fmap2&#x2F;Fmap3 块对总容量贡献小，前沿陡峭；$P3,Q3$ 下 fmap 占大头，缩小 fmap 块收益大。此外 <strong>fc+fc 融合集没有任何保留—重算选择</strong>，因为所有切分方式下中间 fmap 块都不重叠。</p>
+<p><strong>Takeaway 3（§VI-D）：per-tensor 保留能显著降低所需容量，因为它让保留块匹配每个张量各自的最小形状。</strong> 对比”所有张量同一保留策略”与”逐张量策略”（conv+conv，不重算，Fig. 16）：正文称 per-tensor 保留最多可降 <strong>9×</strong>，Fig. 16 图注则写”最多 40%”（两处数字不一致，见文末核对记录）。机制见 Fig. 16b 的容量分解：统一保留时 Filter1、Filter2 不得不保留比”避免重复取数”所需更大的块；逐张量保留后它们的占用大幅缩小。</p>
+<p><strong>Takeaway 4（§VI-E）：逐中间 fmap 的保留—重算决策能减少重算的”复合效应”。</strong> conv+conv+conv、$P3,Q3$ 调度下，Fmap2、Fmap3 各自可选”跨 $P3$ 保留”或”跨 $Q3$ 保留”。混合策略在同等重算量下容量更小；而且 <strong>重算 Fmap2、保留 Fmap3</strong> 优于反过来——重算 Fmap3 需要保留更多 Fmap2 作为输入，或者让 Fmap2 的重算量增加。前人 [16] 称之为重计算的复合效应（compounding effect）。</p>
+<p><strong>Takeaway 5（§VI-F）：当 buffer 容量远低于达到算法最少片外传输所需时，fused-layer 数据流往往不如逐层执行。</strong> Fig. 18 在 conv+conv（$P2,Q2$ 最优的形状）上比较”tiled fusion”与”逐层或 untiled fusion 中取优”的基线（不重算）。两个原因：中间 fmap 的层间复用每个激活只省一次读、一次写；而层内复用丰富得多——64 通道时一个激活被 $3\times3\times64&#x3D;576$ 个运算读取（边界除外）。容量受限时先榨取层内复用更划算。但 tiled fusion 达到算法最少传输所需容量远小于必须整张保留的基线，这是层间 tiling 的优势。论文也指出例外：逐元素运算几乎没有层内复用，或计算单元特别高效使重算便宜时，融合可能仍然占优。</p>
+<h3 id="4-3-“10×-buffer-容量降低”到底是什么案例"><a href="#4-3-“10×-buffer-容量降低”到底是什么案例" class="headerlink" title="4.3 “10× buffer 容量降低”到底是什么案例"></a>4.3 “10× buffer 容量降低”到底是什么案例</h3><p>摘要里的”up to a 10× buffer capacity reduction to achieve the same off-chip transfers”对应 §VI-D 的 <strong>per-tensor 保留 vs 统一保留</strong>案例（§II-D Limitation 4 也写”per-tensor retention may reduce buffer capacity by 10×”），具体场景是 conv+conv 融合集、不重算、以片外传输最少为目标。注意同一实验正文写 9×、图注写 40%，读者引用时应以”最多约一个数量级”为稳妥表述。另一处 10× 出现在 §VI-B（$P2$ 与 $C2$ 调度之间的容量差），两者不要混用。</p>
+<h3 id="4-4-实验设置的局限"><a href="#4-4-实验设置的局限" class="headerlink" title="4.4 实验设置的局限"></a>4.4 实验设置的局限</h3><ul>
+<li>所有 5 个验证对象在 Tab. V 中都是”全保留、不重算”，也就是说<strong>重计算路径的准确性没有经过硬件数据验证</strong>，只在案例研究中使用。</li>
+<li>验证依赖原文公开数据：Fused-layer CNN 原文没有能耗，作者只好自建仿真器做参考；片外传输 688 vs 611 KB 的差异被归因于理想内存布局假设。</li>
+<li>案例研究的融合集是人为构造的小组合（2～3 层），不是整网；论文没有报告搜索耗时。</li>
+<li>延迟模型假设数据重排零开销与 Buffets 式显式编排，这两点在通用商业 NPU 上未必成立。</li>
+</ul>
+<h2 id="5-对端侧编译器-Depth-First-融合的启示"><a href="#5-对端侧编译器-Depth-First-融合的启示" class="headerlink" title="5. 对端侧编译器 &#x2F; Depth-First 融合的启示"></a>5. 对端侧编译器 &#x2F; Depth-First 融合的启示</h2><p>这篇论文虽然面向加速器设计者，但它的 taxonomy 几乎可以逐条映射到图编译器的融合 pass 上。以下是可操作的建议：</p>
+<ol>
+<li><p><strong>用”最后一层切 rank + 块形状 + 循环顺序”三元组来表达一个融合组的 tiling，而不是为每个融合模板手写 shape 推导。</strong> 在 Ascend &#x2F; Kirin 这类有 UB、L1 分级存储的 NPU 上，做 Conv+BN+ReLU 或多卷积 LBDF 式融合时，编译器真正需要决定的正是”对融合组最末层切哪个维度、块多大、按什么顺序遍历”；前面各层的 tile 形状与 halo 都可以沿数据依赖反推（§IV-A 的五步法）。把这一步做成通用的依赖反推器（论文用 ISL 多面体实现），新增一种融合模式只需提供 Einsum 描述。</p>
+</li>
+<li><p><strong>把”保留还是重算”做成逐张量、逐中间 fmap 的决策变量，而不是融合模板里的硬编码。</strong> 具体做法：对每个中间 fmap，候选集是”跨哪个被切分 rank 保留 &#x2F; 不保留（即重算）”；对权重和输入 fmap，候选集是”整张 &#x2F; 按 rank 分块 &#x2F; 不保留（重取）”。搜索时用 Takeaway 1 作剪枝初值（切最大 rank、整张复用最小张量），再用 Takeaway 2 校正（允许重算后最优切分会改变）。Takeaway 4 告诉我们优先级：<strong>重算靠前的中间 fmap、保留靠后的</strong>，复合效应更小。</p>
+</li>
+<li><p><strong>在融合搜索里保留”不融合”作为候选，并用容量阈值判断。</strong> Takeaway 5 说明当可用片上容量远低于达到最少片外传输所需时，逐层执行更优。编译器可以对每个候选融合组先用 LoopTree 式解析模型估一下”算法最少传输所需容量”，若 L1&#x2F;UB 容量远低于此，就回退到逐层 + 层内复用优化，而不是硬融合后让片外传输反弹。</p>
+</li>
+<li><p><strong>注意 fc+fc（以及更一般地，中间块不重叠的融合）不存在重计算选项。</strong> 对 Transformer FFN 的两层 MatMul 融合，不要浪费搜索预算去枚举保留—重算策略；真正决定容量的是切 token 维还是 embedding 维（§VI-B 对 $M2$ 与 $D2$ 调度的分析）。</p>
+</li>
+<li><p><strong>优先用解析模型做搜索、用仿真做验证。</strong> LoopTree 的三步分析（块形状 → 动作计数 → 指标）和”独特块形状只分析一次”的去重，是把 DSE 做快的关键；在编译器里可以对应为”按 tile 形状缓存代价”的 memoization。</p>
+</li>
+</ol>
+<h2 id="6-局限与开放问题"><a href="#6-局限与开放问题" class="headerlink" title="6. 局限与开放问题"></a>6. 局限与开放问题</h2><ul>
+<li><strong>融合集是给定的。</strong> LoopTree 不决定融合哪些层，需要与 Optimus、SET、ConvFusion 等配合（§VII-B）。</li>
+<li><strong>重计算路径缺乏硬件级验证</strong>（见 §4.4）。</li>
+<li><strong>延迟模型的理想化假设</strong>：数据布局重排零开销、显式数据编排、流水停顿可忽略；对带有复杂 NoC 或软件调度开销的真实芯片需要修正。</li>
+<li><strong>层内 mapping 沿用 Timeloop 体系</strong>，对脉动阵列等空间架构的建模粒度受限于前人框架。</li>
+<li><strong>数字不一致</strong>：per-tensor 保留的收益在摘要&#x2F;§II-D 写 10×、§VI-D 正文写 9×、Fig. 16 图注写 40%，论文未解释差异。</li>
+<li><strong>开放问题</strong>：如何把 LoopTree 与融合集搜索、与多核&#x2F;多 cluster 的并行调度结合；fc+fc 之外，注意力层（FLAT 已验证）在更大融合集下的重计算收益如何；模型能否扩展到稀疏与量化带来的不规则访问。</li>
+</ul>
+<h2 id="7-面试与工作中怎么讲这篇"><a href="#7-面试与工作中怎么讲这篇" class="headerlink" title="7. 面试与工作中怎么讲这篇"></a>7. 面试与工作中怎么讲这篇</h2><p><strong>Q：LoopTree 相比 Timeloop &#x2F; Zigzag &#x2F; DeFiNES 的核心增量是什么？</strong><br>A：三点。（1）层间 tiling 由最后一层的 rank 切分定义、前面层靠依赖反推，而 Timeloop 类工具只做单层；（2）重计算被统一进”保留选择”——不保留即重算，与普通张量的”不保留即重取”同构，从而支持逐中间 fmap 的重计算决策，这是 DeFiNES（全部中间 fmap 同一策略）不具备的；（3）支持 per-tensor 保留并同时支持任意 rank 切分，Tab. I 里此前没有一个框架同时做到。</p>
+<p><strong>Q：为什么”切最大的 rank”通常最省 buffer？什么时候会反转？</strong><br>A：切某个 rank 后，不含该 rank 的张量会被每个运算块完整复用，要避免重复取数就得整张保留；含该 rank 的张量只保留一块。所以让最大的张量被切块、最小的张量整张保留，总容量最小——而含最大 rank 的通常就是最大的张量。反转发生在允许重计算时（Takeaway 2）：最优切分可能从 $P3$ 变成 $P3,C3,Q3$；以及 filter 比 fmap 大的形状下，以 $P$ 开头的调度必须整张保留大 filter，不再占优。</p>
+<p><strong>Q：LoopTree 的 4% 误差是怎么验证出来的？可信吗？</strong><br>A：用 5 个已发表加速器各自论文里的 DNN 和公开数据，对比延迟、能耗、容量、片外传输（Tab. V）：DepFin 0%、Fused-layer CNN 1.2%、ISAAC 4%、PipeLayer 3.3%、FLAT 3.4%。要注意每个设计只对比了原文公开的指标，而且 5 个都是全保留、不重算的设计，所以 4% 说明的是”层间 tiling + 流水延迟”这部分建模准确，不能直接外推到重计算场景。</p>
+<p><strong>Q：如果让你在手机 NPU 的编译器里落地一条结论，你选哪条？</strong><br>A：Takeaway 5 的”容量阈值”判断：先估达到最少片外传输所需的容量，若远大于可用 L1&#x2F;UB 就不要融合，走逐层 + 层内复用。它最容易被忽略——很多融合 pass 默认”能融就融”，结果在小 buffer 上片外传输反而增加。</p>
+<p><strong>Q：fc+fc 为什么没有重计算选项？</strong><br>A：重计算的前提是不同迭代的中间 fmap 块有重叠。全连接层的中间 fmap 索引只有 $m$ 和 $d&#x2F;e$，按 token 或 embedding 切分后各块互不重叠，所以”不保留”只会导致需要重取，而不是重算——而中间 fmap 又不会写回片外，于是唯一选择就是保留。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2409.13625">arXiv:2409.13625</a>（v4，IEEE TCAS-AI 2024，DOI 10.1109&#x2F;TCASAI.2024.3461716）</li>
+<li>LoopTree 教程仓库：<a target="_blank" rel="noopener" href="https://github.com/Accelergy-Project/looptree-tutorial">Accelergy-Project&#x2F;looptree-tutorial</a></li>
+<li>前作与被验证对象：<ul>
+<li>Alwani et al., Fused-Layer CNN Accelerators, MICRO’16（<a target="_blank" rel="noopener" href="https://doi.org/10.1109/MICRO.2016.7783725">DOI</a>）</li>
+<li>Parashar et al., Timeloop, ISPASS’19；Wu et al., Accelergy, ICCAD’19；Verdoolaege, ISL, ICMS 2010</li>
+<li>Mei et al., DeFiNES, HPCA’23；Mei et al., Zigzag, IEEE TC 2021</li>
+<li>Zheng et al., TileFlow, MICRO’23</li>
+<li>Cai et al., SET: Inter-layer scheduling space definition and exploration for tiled accelerators, ISCA’23（<a target="_blank" rel="noopener" href="https://doi.org/10.1145/3579371.3589048">DOI</a>）；Tan, Zhu, Ma, Cocco, ASPLOS’24（<a target="_blank" rel="noopener" href="https://doi.org/10.1145/3617232.3624865">DOI</a>，LoopTree 未引用，与本系列第 02 篇 SoMa 对比时使用）</li>
+<li>Kao et al., FLAT, ASPLOS’23（<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2107.06419">arXiv:2107.06419</a>）；Goetschalckx et al., DepFin, JSSC 2023；Shafiee et al., ISAAC, ISCA’16；Song et al., PipeLayer, HPCA’17</li>
+</ul>
+</li>
+<li>扩展 Einsum 相关：Hegde et al., ExTensor, MICRO’52；Nayak et al., FuseMax, MICRO’24；Odemuyiwa et al., EDGE, arXiv:2404.11591</li>
+</ul>
+<!-- 事实核对记录
+1. Tab. I / Tab. III / Tab. IV / Tab. V / Tab. VI / Tab. VII / Tab. VIII / Tab. X 的内容与数字均来自抓取到的 arXiv v4 HTML 对应表格；Tab. V 中 "Max. error" 列：DepFin 0、Fused-layer CNN 1.2、ISAAC 4、PipeLayer 3.3、FLAT 3.4。
+2. "10×"：摘要与 §II-D Limitation 4 指 per-tensor 保留；§VI-B 指 P2 与 C2 调度容量差。§VI-D 正文写 per-tensor 保留 "up to 9×"，Fig. 16 图注写 "up to 40%"，原文自身不一致，本文已标注。
+3. "重计算减 2× 容量、增 10% 计算"来自 §II-D Limitation 2。
+4. Takeaway 1～5 的措辞为对原文 Takeaway 段落的转述，数字来自对应小节正文。
+5. LoopTree 原文未引用 Cocco；本文关于 Cocco 的描述（作者、会议、"探索融合哪些层带来 1.89%～50.33% 提升"）来自 SoMa 论文（arXiv:2501.12634）的引言与参考文献 [49]。
+6. 全文约 1.0 万英文词为按 HTML 正文（不含参考文献）估算。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/edge-compiler-papers/" class="print-no-link">#edge-compiler-papers</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>端侧编译器论文精读（01）：LoopTree——把 Fused-Layer 数据流变成一个可系统探索的设计空间</div>
+      <div>https://jonusa4.github.io/2026/12/23/edge-compiler-papers-01-looptree-fused-layer-design-space/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-02-soma-dram-communication-scheduling/" title="端侧编译器论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">端侧编译器论文精读（02）：SoMa——多层融合之后，DRAM 通信时序才是新的优化空间</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/14/ops-transformer-00-overview-jd-skill-map/" title="ops-transformer 算子精读（00）：从岗位 JD 到算子技能地图——系列总览">
+                        <span class="hidden-mobile">ops-transformer 算子精读（00）：从岗位 JD 到算子技能地图——系列总览</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

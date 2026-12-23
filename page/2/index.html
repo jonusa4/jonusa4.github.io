@@ -333,15 +333,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-02-ffn/" target="_self">
-          ops-transformer 算子精读（02）：FFN——从 Vector 走向 Cube 的第一个 MatMul 算子
+        <a href="/2026/12/23/edge-compiler-papers-12-mobile-npu-fusion-power-bursts/" target="_self">
+          端侧编译器论文精读（12）：融合不是越多越好——移动 NPU 上编译器融合引发的功耗突发与 DVFS 余量
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-02-ffn/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-12-mobile-npu-fusion-power-bursts/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d）阅读源码整理。所有代码片段均直接摘自仓库，文中路径相对于仓库根目录；文中数字均按源码算法用 §1.3 的 shape 手算，算式随文给出。  0. 为什么讲这个算子（岗位视角）第 01 篇的 RoPE 是一个”纯 Vector”算子：数据 GM → UB
+          论文：Mitigating Compiler Fusion-Induced Power Bursts in Mobile NPU Inference as the Battery Depletes（Ryoga Yuzawa, Masayoshi Tomizuka，Sony &#x2F; UC Berkeley，arXiv 2026-07）· arXiv:2607.16555 · 全文约 7,50
         </div>
       </a>
 
@@ -349,8 +349,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 11:00" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 14:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -365,12 +365,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/%E7%AB%AF%E4%BE%A7%E7%BC%96%E8%AF%91%E5%99%A8%E4%B8%8E%E8%9E%8D%E5%90%88%E7%AD%96%E7%95%A5/" class="category-chain-item">端侧编译器与融合策略</a>
   
   
 
@@ -387,17 +387,23 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
             
-              <a href="/tags/FFN/">#FFN</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
             
-              <a href="/tags/MatMul/">#MatMul</a>
+              <a href="/tags/NPU/">#NPU</a>
             
-              <a href="/tags/Cube/">#Cube</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/Compiler/">#Compiler</a>
+            
+              <a href="/tags/%E5%8A%9F%E8%80%97/">#功耗</a>
+            
+              <a href="/tags/%E5%AE%9E%E6%B5%8B/">#实测</a>
             
           </div>
         
@@ -411,15 +417,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/14/ops-transformer-01-rotary-position-embedding/" target="_self">
-          ops-transformer 算子学习笔记（一）：从 RotaryPositionEmbedding 看 Ascend C 算子的工程结构
+        <a href="/2026/12/23/edge-compiler-papers-11-fpga-cnn-bilstm-depth-first-execution/" target="_self">
+          端侧编译器论文精读（11）：可穿戴睡眠分期 CNN-BiLSTM 加速器——FFT 快速卷积与 Depth-First 执行
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/14/ops-transformer-01-rotary-position-embedding/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-11-fpga-cnn-bilstm-depth-first-execution/" target="_self">
         <div>
-          基于 gitcode.com&#x2F;cann&#x2F;ops-transformer 分支 9.0.0（commit a138580d，2026-09-29）阅读源码整理。所有代码片段均直接摘自仓库，文中的文件路径相对于仓库根目录。  0. 写在前面ops-transformer 是 CANN 算子库里的 transformer 类大模型进阶算子库——注意它不是基础算子库（Add&#x2F
+          论文：FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution（Aaron Zhou et al., University of Toronto &#x2F; University of Pennsylvania，IEEE Ope
         </div>
       </a>
 
@@ -427,8 +433,8 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-14 10:30" pubdate>
-              2026-12-14
+            <time datetime="2026-12-23 14:00" pubdate>
+              2026-12-23
             </time>
           </div>
         
@@ -443,12 +449,12 @@
     
       <span class="category-chain">
         
-  <a href="/categories/Ascend/" class="category-chain-item">Ascend</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
   
   
     <span>></span>
     
-  <a href="/categories/Ascend/%E7%AE%97%E5%AD%90%E5%BC%80%E5%8F%91/" class="category-chain-item">算子开发</a>
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
   
   
 
@@ -465,15 +471,19 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
-              <a href="/tags/Ascend-C/">#Ascend C</a>
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
             
-              <a href="/tags/CANN/">#CANN</a>
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
             
-              <a href="/tags/ops-transformer/">#ops-transformer</a>
+              <a href="/tags/Depth-First/">#Depth-First</a>
             
-              <a href="/tags/RoPE/">#RoPE</a>
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
             
-              <a href="/tags/%E6%98%87%E8%85%BE/">#昇腾</a>
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+              <a href="/tags/FPGA/">#FPGA</a>
             
           </div>
         
@@ -487,15 +497,15 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
-        <a href="/2026/12/11/hello-world/" target="_self">
-          Hello World
+        <a href="/2026/12/23/edge-compiler-papers-10-flexvit-depth-first-tiling-fpga/" target="_self">
+          端侧编译器论文精读（10）：FlexViT——FPGA 上混合 ViT 的 Depth-First Tiling 与双模数据流
         </a>
       </h2>
 
       
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/11/hello-world/" target="_self">
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-10-flexvit-depth-first-tiling-fpga/" target="_self">
         <div>
-          Welcome to Hexo! This is your very first post. Check documentation for more info. If you get any problems when using Hexo, you can find the answer in troubleshooting or you can ask me on GitHub. Quick
+          论文：FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers（Hubert Dymarkowski et al., University of Glasgow，arXiv 2026 年 6 月，v1）· arXiv:2606.31938 · 全文约 6300 词（英文），阅读约 35 分钟。本文基于 arXi
         </div>
       </a>
 
@@ -503,12 +513,627 @@
         
           <div class="post-meta mr-3">
             <i class="iconfont icon-date"></i>
-            <time datetime="2026-12-11 11:03" pubdate>
-              2026-12-11
+            <time datetime="2026-12-23 13:30" pubdate>
+              2026-12-23
             </time>
           </div>
         
         
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/ViT/">#ViT</a>
+            
+              <a href="/tags/FPGA/">#FPGA</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-09-tiny-transformers-mcu-depth-first-tiling/" target="_self">
+          端侧编译器论文精读（09）：MCU 上的 Tiny Transformer——MHSA 的 Depth-First Tiling 与 Fused-Weight Self-Attention
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-09-tiny-transformers-mcu-depth-first-tiling/" target="_self">
+        <div>
+          论文：Optimizing the Deployment of Tiny Transformers on Low-Power MCUs（Victor J. B. Jung et al., ETH Zürich &#x2F; University of Bologna，arXiv 2024 年 4 月，v1）· arXiv:2404.02945 · 全文约 1.1 万词（英文），阅读约 60 分钟
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 13:00" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/MCU/">#MCU</a>
+            
+              <a href="/tags/Attention/">#Attention</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-08-isscc25-cnn-transformer-layer-fusion-scheduler/" target="_self">
+          端侧编译器论文精读（08）：ISSCC&#39;25 28nm CNN-Transformer 芯片——面向语义分割的层融合调度器
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-08-isscc25-cnn-transformer-layer-fusion-scheduler/" target="_self">
+        <div>
+          论文：A 28nm 0.22μJ&#x2F;token memory-compute-intensity-aware CNN-Transformer accelerator with hybrid-attention-based layer-fusion and cascaded pruning for semantic-segmentation（Pingcheng Dong, Yonghao
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 12:30" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+              <a href="/tags/ViT/">#ViT</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-07-hybrid-vit-edge-accelerator-layer-fusion/" target="_self">
+          端侧编译器论文精读（07）：边缘端 Hybrid ViT 加速器——层内循环重排与 Inverted Bottleneck 层间融合
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-07-hybrid-vit-edge-accelerator-layer-fusion/" target="_self">
+        <div>
+          论文：Enabling Efficient Hardware Acceleration of Hybrid Vision Transformer (ViT) Networks at the Edge（Joren Dumoulin et al.，KU Leuven MICAS，arXiv 2025 年 7 月）· arXiv:2507.14651 · 全文约 3000 词，阅读约 15 分钟。本文
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 12:00" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+              <a href="/tags/ViT/">#ViT</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-06-pimfused-fused-layer-pim/" target="_self">
+          端侧编译器论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-06-pimfused-fused-layer-pim/" target="_self">
+        <div>
+          论文：PIMfused: Near-Bank DRAM-PIM with Fused-layer Dataflow for CNN Data Transfer Optimization（Simei Yang et al.，arXiv 2025 年 11 月）· arXiv:2511.07985 · 全文约 5000 词，阅读约 25 分钟。本文基于 arXiv 全文 v1 整理，章节号与原文对应
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 11:30" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+              <a href="/tags/PIM/">#PIM</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-05-fadiff-fusion-aware-differentiable-scheduling/" target="_self">
+          端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-05-fadiff-fusion-aware-differentiable-scheduling/" target="_self">
+        <div>
+          论文：FADiff: Fusion-Aware Differentiable Optimization for DNN Scheduling on Tensor Accelerators（Shuao Jia et al.，北京邮电大学 &#x2F; 复旦大学 &#x2F; 香港中文大学，ASPDAC 2027）· arXiv:2511.22348 · 全文约 6500 词，阅读约 30 分钟。本
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 11:00" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/LLM/">#LLM</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-04-acco-depth-first-scheduling-st-cnn/" target="_self">
+          端侧编译器论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-04-acco-depth-first-scheduling-st-cnn/" target="_self">
+        <div>
+          论文：ACCO: Automated Causal CNN Scheduling Optimizer for Real-Time Edge Accelerators（Jun Yin, Linyan Mei, Marian Verhelst，KU Leuven；Andre Guntoro，Robert Bosch GmbH；ICCD 2023，arXiv v1 2024-06）· arXiv:24
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 10:30" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
+        <a href="/2026/12/23/edge-compiler-papers-03-graph-explanation-operator-fusion/" target="_self">
+          端侧编译器论文精读（03）：用图解释定位&#34;谁让融合组失效&#34;——Graph Explanation for Operator Fusion
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/23/edge-compiler-papers-03-graph-explanation-operator-fusion/" target="_self">
+        <div>
+          论文：Applying Graph Explanation to Operator Fusion（Keith G. Mills et al.，阿尔伯塔大学 &#x2F; 华为加拿大 &#x2F; 华为麒麟解决方案；DAC’23 WIP Poster，arXiv v1 2024-12）· arXiv:2501.00636 · 全文约 6400 英文词，阅读约 16 分钟。本文基于 arXiv 全文
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-23 10:00" pubdate>
+              2026-12-23
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/">#论文精读</a>
+            
+              <a href="/tags/edge-compiler-papers/">#edge-compiler-papers</a>
+            
+              <a href="/tags/Depth-First/">#Depth-First</a>
+            
+              <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/">#算子融合</a>
+            
+              <a href="/tags/%E7%AB%AF%E4%BE%A7/">#端侧</a>
+            
+              <a href="/tags/Fused-Layer/">#Fused-Layer</a>
+            
+              <a href="/tags/CNN/">#CNN</a>
+            
+          </div>
         
       </div>
     </article>
@@ -518,7 +1143,7 @@
 
   <nav aria-label="navigation">
     <span class="pagination" id="pagination">
-      <a class="extend prev" rel="prev" href="/"><i class="iconfont icon-arrowleft"></i></a><a class="page-number" href="/">1</a><span class="page-number current">2</span>
+      <a class="extend prev" rel="prev" href="/"><i class="iconfont icon-arrowleft"></i></a><a class="page-number" href="/">1</a><span class="page-number current">2</span><a class="page-number" href="/page/3/#board">3</a><a class="page-number" href="/page/4/#board">4</a><a class="extend next" rel="next" href="/page/3/#board"><i class="iconfont icon-arrowright"></i></a>
     </span>
   </nav>
 

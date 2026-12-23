@@ -1,0 +1,1293 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="jonusa4">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="论文：FADiff: Fusion-Aware Differentiable Optimization for DNN Scheduling on Tensor Accelerators（Shuao Jia et al.，北京邮电大学 &#x2F; 复旦大学 &#x2F; 香港中文大学，ASPDAC 2027）· arXiv:2511.22348 · 全文约 6500 词，阅读约 30 分钟。本">
+<meta property="og:type" content="article">
+<meta property="og:title" content="端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合">
+<meta property="og:url" content="https://jonusa4.github.io/2026/12/23/edge-compiler-papers-05-fadiff-fusion-aware-differentiable-scheduling/index.html">
+<meta property="og:site_name" content="jonusa4 的博客">
+<meta property="og:description" content="论文：FADiff: Fusion-Aware Differentiable Optimization for DNN Scheduling on Tensor Accelerators（Shuao Jia et al.，北京邮电大学 &#x2F; 复旦大学 &#x2F; 香港中文大学，ASPDAC 2027）· arXiv:2511.22348 · 全文约 6500 词，阅读约 30 分钟。本">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-23T03:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T04:07:54.037Z">
+<meta property="article:author" content="jonusa4">
+<meta property="article:tag" content="Depth-First">
+<meta property="article:tag" content="Fused-Layer">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="edge-compiler-papers">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="端侧">
+<meta property="article:tag" content="算子融合">
+<meta property="article:tag" content="论文精读">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合 - jonusa4 的博客</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"jonusa4.github.io","root":"/","version":"1.9.9","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"expand_all":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"openkounter":{"server_url":"https://open-kounter.mintimate.cn","path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 8.1.2"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>jonusa4 的博客</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content (desktop) -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<!-- Mobile grid menu overlay -->
+<div id="mobile-grid-menu" class="d-lg-none">
+  <div class="mobile-grid-menu-inner">
+    <div class="container">
+      <div class="row">
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-home-fill"></i>
+                  <span>首页</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/archives/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-archive-fill"></i>
+                  <span>归档</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/categories/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-category-fill"></i>
+                  <span>分类</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/tags/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-tags-fill"></i>
+                  <span>标签</span>
+                </div>
+              </a>
+            </div>
+          
+        
+          
+          
+          
+          
+            <div class="col-4 mobile-grid-cell">
+              <a href="/about/" target="_self">
+                <div class="mobile-grid-item">
+                  <i class="iconfont icon-user-fill"></i>
+                  <span>关于</span>
+                </div>
+              </a>
+            </div>
+          
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-search-btn">
+            <a href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-search"></i>
+                <span>搜索</span>
+              </div>
+            </a>
+          </div>
+        
+        
+          <div class="col-4 mobile-grid-cell" id="mobile-color-toggle-btn"
+               data-label-light="开灯"
+               data-label-dark="关灯">
+            <a href="javascript:;" aria-label="Color Toggle">
+              <div class="mobile-grid-item">
+                <i class="iconfont icon-dark" id="mobile-color-toggle-icon"></i>
+                <span id="mobile-color-toggle-label">关灯</span>
+              </div>
+            </a>
+          </div>
+        
+      </div>
+    </div>
+  </div>
+</div>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-23 11:00" pubdate>
+          2026年12月23日 上午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          14k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          114 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <blockquote>
+<p>论文：FADiff: Fusion-Aware Differentiable Optimization for DNN Scheduling on Tensor Accelerators（Shuao Jia et al.，北京邮电大学 &#x2F; 复旦大学 &#x2F; 香港中文大学，ASPDAC 2027）· <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2511.22348">arXiv:2511.22348</a> · 全文约 6500 词，阅读约 30 分钟。本文基于 arXiv 全文 v3 整理，章节号与原文对应。</p>
+</blockquote>
+<h2 id="0-一句话总结-为什么读它"><a href="#0-一句话总结-为什么读它" class="headerlink" title="0. 一句话总结 &amp; 为什么读它"></a>0. 一句话总结 &amp; 为什么读它</h2><p>FADiff 把”每一层怎么切（层内映射，intra-layer mapping）”和”哪些层合在一起算（层间融合，inter-layer fusion）”放进同一个可微的目标函数里，用梯度下降联合搜索：映射变量做连续松弛，并周期性地投影回 CP-SAT 预先枚举好的合法候选集；融合模板用 Gumbel-Softmax 加直通估计（Straight-Through Estimation, STE）来选择。在 Gemmini 大&#x2F;小两种配置 × 5 个网络（VGG16、VGG19、MobileNetV1、ResNet18、GPT-3 6.7B）共 10 个”负载 × 硬件”组合上，FADiff 的 EDP（Energy-Delay Product，能耗延迟积）全部最低，平均比最强的对比基线低 38.8%（§1、§4.3）。</p>
+<p>为什么值得端侧编译器 &#x2F; 算子融合的开发者读：</p>
+<ul>
+<li>它第一次把”融合”从编译器里写死的启发式 pass（或者独立的黑盒搜索）变成了代价模型里的<strong>可搜索变量</strong>。这正是 Depth-First 融合系列一直关心的问题——融合结构本身就是调度决策的一部分，而不是调度之前的固定预处理。</li>
+<li>它的可微代价模型用一组统一的 tiling 连乘积公式同时表达单层与融合配置的流量和能耗，并且用 Timeloop&#x2F;Accelergy 与 DeFiNES 做了秩相关性验证（§4.2）。这给”在图编译器里用一个轻量解析模型替代实测来做调度决策”提供了一个可信的范本。</li>
+<li>实验包含 GPT-3 6.7B 的 MHA 与 FFN 块，并且 GPT-3 在”扩大融合组候选集”时收益最大（§4.4），说明这套方法对 LLM 的 decoder block 同样适用，而且越是强耦合的负载越需要联合搜索。</li>
+</ul>
+<h2 id="1-背景与问题"><a href="#1-背景与问题" class="headerlink" title="1. 背景与问题"></a>1. 背景与问题</h2><h3 id="1-1-两个耦合的决策"><a href="#1-1-两个耦合的决策" class="headerlink" title="1.1 两个耦合的决策"></a>1.1 两个耦合的决策</h3><p>论文把 DNN 建模为有向无环图 $G&#x3D;(V,E)$，顶点是算子层，边是张量依赖，边的存在决定了融合是否合法（§2）。一个**部署策略（deployment strategy）**由两部分组成：</p>
+<ul>
+<li><strong>层内映射</strong>：对某一层，决定每个问题维度在每一级存储上切多大（时间切分因子 $T_{t,d,m}$），以及映射到多少个 PE 上并行（空间展开因子 $T_{s,d,m}$）。它决定了数据复用、每一级的访存量，进而决定延迟与能耗。</li>
+<li><strong>层间融合</strong>：决定哪些相邻层合并为一个 kernel 联合执行，中间张量留在片上而不写回 DRAM。</li>
+</ul>
+<p>关键在于两者<strong>不是独立的</strong>。融合一旦成立，组内所有层的 tile 必须对齐——生产者的输出 tile 形状必须逐维等于消费者的输入 tile 形状（§3.3 式 16）；权重与激活还必须同时放进片上缓冲（式 15）。这意味着融合组的映射空间是各层合法映射空间的<strong>交集</strong>，而不是笛卡尔积。反过来，映射决定了中间张量有多大、能不能留在片上，也就决定了某个融合是否合法、是否有收益。论文 §1 的 Figure 1 用一张示意图说明：传统启发式&#x2F;学习式方法只探索联合空间的一个局部子区域（A），逐层梯度方法只能在单一坐标轴上移动（B），而 FADiff 在整个联合空间中做可微搜索（C）。</p>
+<h3 id="1-2-前人怎么做"><a href="#1-2-前人怎么做" class="headerlink" title="1.2 前人怎么做"></a>1.2 前人怎么做</h3><p>论文 §1 把已有工作分成三类：</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>代表工作</th>
+<th>做法</th>
+<th>问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>启发式 &#x2F; 搜索式</td>
+<td>TVM（Chen et al., OSDI 2018）、DeFiNES（Mei et al., HPCA 2023）、SoMa（Cai et al., HPCA 2025）、Klotski（Bai et al., ICCAD 2023 &#x2F; TCAD 2025）</td>
+<td>组合搜索或经验规则遍历设计空间</td>
+<td>依赖迭代的代理评估与经验搜索，收敛慢、可解释性弱、缺乏理论依据</td>
+</tr>
+<tr>
+<td>学习式</td>
+<td>主动学习引导优化、深度高斯迁移学习（Sun et al., 2021）</td>
+<td>代理模型 + 经验迁移</td>
+<td>同样依赖迭代评估，高维空间下样本量爆炸</td>
+</tr>
+<tr>
+<td>梯度式</td>
+<td>DOSA（Hong et al., MICRO 2023）、Felix（Zhao et al., 2024）</td>
+<td>把能耗&#x2F;延迟模型写成可微函数，用解析梯度搜索</td>
+<td>只做逐层（layer-wise）优化，融合交给独立的启发式或学习式 pass</td>
+</tr>
+</tbody></table>
+<p>论文进一步给出两个”根本原因”：</p>
+<ol>
+<li><strong>黑盒搜索的扩展性瓶颈</strong>。以高斯过程贝叶斯优化（Bayesian Optimization, BO）为例，每步要对 $N\times N$ 的协方差矩阵求逆，代价 $O(N^3)$，$N$ 是已评估样本数；维度越高，$N$ 增长越快，BO 很快不可行。</li>
+<li><strong>融合决策天然离散</strong>。”合并哪几层”没有自然的梯度，这种不连续性破坏了反向传播的前提，于是现有梯度方法只能把每层当作独立对象分别优化，融合则被推给另外的 pass，无法做到全局协同。</li>
+</ol>
+<h3 id="1-3-论文要回答的问题"><a href="#1-3-论文要回答的问题" class="headerlink" title="1.3 论文要回答的问题"></a>1.3 论文要回答的问题</h3><p>能否构造一个统一的、对映射变量与融合变量<strong>都可微</strong>的解析代价模型，并用一套带约束的梯度搜索，在可接受的评估预算内找到比逐层梯度方法（DOSA）和黑盒方法（随机搜索 RD、遗传算法 GA、BO）更好的联合策略？目标是 EDP 最小，约束是片上缓冲容量与数据流合法性（§2）。</p>
+<h2 id="2-核心思想"><a href="#2-核心思想" class="headerlink" title="2. 核心思想"></a>2. 核心思想</h2><p>一句话概括：<strong>把离散空间”拆成两半”分别松弛——映射变量连续化后周期性投影回合法候选集，融合变量用 Gumbel-STE 在 CP-SAT 预生成的模板库中选择——然后让同一个解析代价模型对两组变量同时给出梯度。</strong></p>
+<p>原文 Figure 2 把框架分成左侧的硬件架构、负载、设计变量（a–c 区域）与右侧的可微优化引擎（d 区域）。设计变量 $\Theta$（式 2）是两组参数的并集：</p>
+<p>$$\Theta&#x3D;\bigl{T_{t,d,m}^{(l)},,T_{s,d,m}^{(l)}\bigr}\cup\bigl{l_{k,\tau}\mid k\in\mathcal{K},;\tau\in\mathcal{T}_{k}\bigr}$$</p>
+<p>前一半是每层 $l$ 在每个维度 $d$、每级存储 $m$ 上的时间 &#x2F; 空间切分因子；后一半是每个 kernel $k$ 对每个融合模板 $\tau$ 的 logit。两组变量联合优化：映射因子在连续松弛上做梯度下降，模板选择在 CP-SAT 预枚举的可行集合上做 Gumbel-STE，整个流程在一次可微的优化中完成（§3.1）。</p>
+<p>下面是整体流程的伪代码（按原文 Algorithm 1 改写）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs text">输入: 参数集 Θ, kernel 集合 K, 轨迹数 N, 步数 R, 投影间隔 Δ<br>输出: 最优部署策略 Θ*<br><br>1  &#123;Θ_n^(0)&#125; ← MaximinInit(N)            # 最大化最小距离的多样化初始化<br>2  Θ* ← ∅,  J* ← +∞<br>3  for n = 1 .. N:<br>4      Θ ← Θ_n^(0)<br>5      for r = 1 .. R:<br>6          用 STE 从 &#123;l_&#123;k,τ&#125;&#125; 为每个 kernel 采样模板 τ_k   # 前向硬选择<br>7          对连续映射因子做一步梯度下降                    # 反向走软松弛<br>8          if r mod Δ == 0:<br>9              把映射因子投影到最近的合法候选              # CP-SAT 预枚举集合<br>10             if 收敛: break<br>11     投影映射因子到合法候选, 离散化全部变量<br>12     if J(Θ) &lt; J*:  Θ* ← Θ,  J* ← J(Θ)<br>13 return Θ*<br></code></pre></td></tr></table></figure>
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：FADiff 并不是"端到端全程可微"，而是"连续松弛 + 周期投影"与"Gumbel-STE"的组合。映射变量用连续松弛，是因为候选空间极大（单层上限 1 万、融合组上限 3 万），直接在类别上做 Gumbel 会随 logit 空间增大而产生严重的梯度噪声（§4.4）；融合模板数量有限，用 Gumbel-STE 正合适。</div>
+
+<h2 id="3-方法拆解"><a href="#3-方法拆解" class="headerlink" title="3. 方法拆解"></a>3. 方法拆解</h2><h3 id="3-1-策略的连续化表示（§3-1）"><a href="#3-1-策略的连续化表示（§3-1）" class="headerlink" title="3.1 策略的连续化表示（§3.1）"></a>3.1 策略的连续化表示（§3.1）</h3><p><strong>映射表示。</strong> 问题空间采用 7 维 ${N,K,C,P,Q,R,S}$：批大小、输出 &#x2F; 输入通道数、输出的高与宽、卷积核的高与宽。GEMM 是 $P&#x3D;Q&#x3D;R&#x3D;S&#x3D;1$ 的特例，因此同一套公式同时覆盖 CONV 与 MatMul。切分面向 4 级存储层次：$L3$（DRAM）、$L2$（scratchpad）、$L1$（累加器）、$L0$（PE 寄存器）。</p>
+<p>梯度优化要求 $T$ 连续，但真实设计空间是离散的。FADiff 的处理方式是：除最外层之外，所有层级的因子都作为连续变量优化；最外层的因子由维度总大小反推，保证每一维上的乘积不超过总尺寸（这也让式 14 的”恰好铺满”约束自动成立）。$T_{d,m}\ge 1$ 由增广拉格朗日罚项保证。CP-SAT 求解器为每层预先枚举所有合法的映射候选；训练过程中每隔一段时间把连续因子投影到最近的合法候选上，使连续轨迹始终与离散空间保持一致。</p>
+<p><strong>基于 kernel 模板的融合表示。</strong> 这是论文最关键的新设计，目标是在”兼容逐层映射优化”的前提下表达跨层融合。原文 Figure 3 给出了一个五步流程：把模型的 ONNX 图编译成图级 IR；把轻量算子（ReLU、Clip 等）窥孔融合进前面计算密集的层；再把结果切分成可优化的子图，称为 kernel。论文列出四类有代表性的 kernel 拓扑：</p>
+<table>
+<thead>
+<tr>
+<th>kernel 拓扑</th>
+<th>结构</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>attention</td>
+<td>Q&#x2F;K 投影 → score MatMul → Softmax → V MatMul</td>
+</tr>
+<tr>
+<td>residual</td>
+<td>两条分支在 Add 处汇合</td>
+</tr>
+<tr>
+<td>fork-join</td>
+<td>一个共享祖先分叉出多条路径，在 Concat 或 Mul 处重新汇合</td>
+</tr>
+<tr>
+<td>chain</td>
+<td>Conv &#x2F; GEMM &#x2F; MatMul 的线性序列</td>
+</tr>
+</tbody></table>
+<p>对每个 kernel $k$ 构造一个有限的、尺寸可调的模板库 $\mathcal{T}<em>k$。每个模板 $\tau$ 编码三件事：(1) 融合算子组 $\mathcal{G}</em>{k,\tau}$，组的深度决定中间缓冲的占用；(2) 生产者与消费者之间的 tile 对齐约束；(3) 让中间张量留在片上的驻留约束。所有模板都由 CP-SAT 求解器生成，”构造即合法”。</p>
+<p>在融合组 $G$ 内部，各节点被<strong>联合映射</strong>：它们的切分共同决定缓冲 tile 的大小、生产者-消费者的对齐以及片上驻留，三者必须同时成立。于是层融合被归约为一个两级问题：每个 kernel 离散地选模板，然后每个融合组内部做连续的联合映射优化。</p>
+<p><strong>用 Gumbel-STE 让模板选择可微。</strong> 可学习的 logit $l_{k,\tau}$ 给出松弛后的类别分布（式 1）：</p>
+<p>$$p_{k,\tau}&#x3D;\frac{\exp!\big((l_{k,\tau}+g_{k,\tau})&#x2F;\lambda\big)}{\sum_{\tau’\in\mathcal{T}<em>k}\exp!\big((l</em>{k,\tau’}+g_{k,\tau’})&#x2F;\lambda\big)}$$</p>
+<p>其中 $g_{k,\tau}\sim\mathrm{Gumbel}(0,1)$，$\lambda$ 是温度。前向传播取硬选择（argmax），反向传播用软分布的梯度，这就是直通估计。</p>
+<h3 id="3-2-可微的能耗与延迟模型（§3-2）"><a href="#3-2-可微的能耗与延迟模型（§3-2）" class="headerlink" title="3.2 可微的能耗与延迟模型（§3.2）"></a>3.2 可微的能耗与延迟模型（§3.2）</h3><p>模型由三部分组成：数据流量、延迟、能耗。所有项都是切分因子的连乘积或乘除运算，因此天然可微，梯度可以直接通过自动微分得到。</p>
+<p><strong>(1) 填充流量（Fill Traffic）。</strong> 对张量 $T\in{I,W}$（激活或权重），填入存储级 $L_i$ 的数据量（式 3–5）为：</p>
+<p>$$\mathrm{Fill}(L_i,T)&#x3D;\mathrm{TileSize}(i,T)\cdot\mathrm{FetchCount}(i,T)$$</p>
+<p>$$\mathrm{TileSize}(i,T)&#x3D;\prod_{d\in\mathcal{D}(T)}\prod_{k&#x3D;0}^{i}T_{t,d,k}\cdot T_{s,d,k},\qquad \mathrm{FetchCount}(i,T)&#x3D;\prod_{d\in\mathcal{D}(T)}\prod_{k&#x3D;i+1}^{M}T_{t,d,k}$$</p>
+<p>其中 $\mathcal{D}(T)$ 是该张量所关联的问题维度集合（权重的 ${R,S,C,K}$），$L_M$ 是最外层 DRAM。直观解释：一个 tile 的大小等于该层级及其以内所有切分的乘积；需要取回多少次等于该层级以外所有时间切分的乘积。</p>
+<p><strong>(2) 读取流量（Read Traffic）。</strong> 分两类。存储级之间的读取（式 6）等于 tile 大小乘以取回次数，论文指出存储级之间不存在广播网络，所以没有广播复用。供给 PE 阵列的读取（式 7）等于该层总的 MAC 数除以空间广播因子：</p>
+<p>$$\mathrm{Read}(L_{\mathrm{i}},T)&#x3D;\frac{\mathrm{Ops}}{\mathrm{Bcast}<em>{T}},\qquad \mathrm{Bcast}</em>{T}&#x3D;\prod_{d\notin\mathcal{D}(T)}T_{s,d,m}$$</p>
+<p>广播因子是”该张量不索引的维度”上空间展开的乘积。举例来说，权重不索引输出的行维度 $P$，如果把 $P$ 方向展开到 16 个 PE 上，那么每个权重元素就被 16 个 PE 共享，读取量除以 16。</p>
+<p><strong>(3) 写回流量（Write-Back Traffic）。</strong> 输出张量与部分和只驻留在 $L1$ 累加器与 $L3$ DRAM，绕过 $L2$ 与 $L0$。已完成的输出 tile 从 $L1$ 排出到 DRAM（式 8，tile 大小 × 写回次数，写回次数由外层时间循环迭代数决定）；部分和在 PE 阵列内先做空间归约再写入 $L1$（式 9，$\mathrm{Ops}&#x2F;\mathrm{Reduce}_{T}$）。</p>
+<p><strong>延迟模型（式 10）。</strong> 采用 Roofline 风格，假设计算与访存完全重叠，每层的延迟取计算受限项与访存受限项中的较大者：</p>
+<p>$$\mathrm{Latency}(l)&#x3D;\max!\left(\frac{\mathrm{Ops}}{\mathrm{PEs}},;\max_{i}\frac{\mathrm{Access}(L_{i})}{BW_{i}}\right)$$</p>
+<p>$\mathrm{PEs}$ 是有效 PE 数（由 $T_{s,d,k}$ 决定），$\mathrm{Access}(L_i)$ 汇总该层在 $L_i$ 上的填充、读取、写回流量，$BW_i$ 是该级的有效带宽。总延迟为各层延迟之和。</p>
+<p><strong>能耗模型（式 11–12）。</strong> 计算能耗 $E_{\text{compute}}&#x3D;\mathrm{Ops}\cdot\mathrm{EnergyPerOp}$；搬运能耗 $E_{\text{datamove}}&#x3D;\sum_i\mathrm{Access}(L_{i})\cdot\mathrm{EPA}<em>{i}$，$\mathrm{EPA}</em>{i}$ 是第 $i$ 级每次访问的能耗。单位能耗与带宽参数列于原文 Figure 2(a)。</p>
+<p>优化目标是 EDP。论文没有单独给出”融合节省了多少流量”的闭式公式，而是让融合通过 kernel 模板表示进入模型：同一融合组内的节点共享联合映射，中间张量受驻留约束留在片上，不再产生 DRAM 层面的填充与写回；不同模板对应不同的分组方式，经由 Gumbel 权重进入目标函数。读者若要在自己的编译器里复现，需要把这一点补成显式的中间张量流量项。</p>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：这套模型之所以能"同时估计单层与融合配置"，是因为它没有为融合另写一套公式——融合只是改变了哪些节点共享同一组切分因子、哪些中间张量不再经过最外层存储。代价模型的统一性来自表示的统一性。</div>
+
+<h3 id="3-3-约束的可微建模（§3-3）"><a href="#3-3-约束的可微建模（§3-3）" class="headerlink" title="3.3 约束的可微建模（§3.3）"></a>3.3 约束的可微建模（§3.3）</h3><p>FADiff 用”双轨”策略处理约束。<strong>硬约束</strong>——映射合法性、存储容量、相邻 tile 对齐——嵌入 CP-SAT 求解器的预枚举过程，保证每个离散候选构造即可行。<strong>软约束</strong>——增广拉格朗日罚项——在两次投影之间提供可微的引导，抑制连续轨迹向不可行区域漂移。由于映射变量会被周期性地投影到最近的合法候选，并且最终解总是在投影之后评估，所以无论中间松弛到什么程度，可行性都有保证。</p>
+<p>三类约束的具体形式：</p>
+<table>
+<thead>
+<tr>
+<th>约束</th>
+<th>公式</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>映射合法性</td>
+<td>$T_{d,m}\ge 1$</td>
+<td>排除退化映射</td>
+</tr>
+<tr>
+<td>阵列大小</td>
+<td>$\prod_{d}T_{s,d,m}\le N_{\mathrm{PE}}$（式 13）</td>
+<td>空间并行度不超过 PE 阵列规模，$m$ 为挂接 PE 阵列的存储级</td>
+</tr>
+<tr>
+<td>恰好铺满</td>
+<td>$\prod_{m}T_{t,d,m}\cdot T_{s,d,m}&#x3D;D_{d},;\forall d$（式 14）</td>
+<td>时间与空间因子必须精确覆盖每一维</td>
+</tr>
+<tr>
+<td>存储容量</td>
+<td>$\mathrm{SizeReq}(G,i)&#x3D;\sum_{v\in G}\bigl(S_{W}(v,i)+S_{I}(v,i)\bigr)\le C_{i}$（式 15）</td>
+<td>融合组 $G$ 内所有节点的权重与激活必须在每一级共存</td>
+</tr>
+<tr>
+<td>相邻 tile 对齐</td>
+<td>$\mathbf{o}<em>{v</em>{i}}&#x3D;\mathbf{i}<em>{v</em>{i+1}}$（式 16）</td>
+<td>生产者输出 tile $(o_p,o_q,o_k)$ 逐维等于消费者输入 tile $(i_h,i_w,i_c)$</td>
+</tr>
+</tbody></table>
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：式 16 就是 Depth-First 融合的数学本质——生产者的输出 tile 形状必须与消费者的输入 tile 形状逐维相等。融合组的映射空间因此是各层合法空间的交集，这正是"联合空间会组合爆炸"却又"必须联合搜索"的原因：分开优化得到的各层最优映射，大概率互不对齐。</div>
+
+<h3 id="3-4-端到端优化框架（§3-4）"><a href="#3-4-端到端优化框架（§3-4）" class="headerlink" title="3.4 端到端优化框架（§3.4）"></a>3.4 端到端优化框架（§3.4）</h3><p>整体采用多起点梯度下降（Algorithm 1）。$N$ 条轨迹用 maximin 准则在完整参数集 $\Theta$ 上初始化，以覆盖非凸的优化 landscape。每条轨迹走 $R$ 步，每步先用 STE 为每个 kernel 采样模板（前向硬选择、反向软松弛），再对连续映射因子做一步梯度下降；每 $\Delta$ 步把映射因子投影到预枚举集合中最近的合法候选。增广拉格朗日罚项持续把轨迹引向可行且优质的区域，使最终投影落在”好”的候选上而不仅仅是”合法”的候选。收敛后把所有因子离散化，取 $N$ 条轨迹中目标最优者作为 $\Theta^\star$ 返回。</p>
+<p>论文在 §3.4 特别说明：对连续映射因子采用”直接优化 + 周期投影”，而不是在大的映射空间上直接做离散选择，正是为了避免 §4.4 中展示的 Gumbel 方法在大类别空间上的扩展性问题。</p>
+<p>实验中使用的具体超参数（§4.3）：$N&#x3D;20$，$R&#x3D;1{,}000$，$\Delta&#x3D;100$；Gumbel 温度分两阶段退火，阶段一 $\lambda: 8\to 1$，阶段二 $\lambda: 1\to 0.1$；候选池上限为单层 10,000、融合组 30,000，用以在枚举成本与可行空间覆盖度之间折中。</p>
+<h2 id="4-实验与结果"><a href="#4-实验与结果" class="headerlink" title="4. 实验与结果"></a>4. 实验与结果</h2><h3 id="4-1-实验设置（§4-1）"><a href="#4-1-实验设置（§4-1）" class="headerlink" title="4.1 实验设置（§4.1）"></a>4.1 实验设置（§4.1）</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>设置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>硬件模型</td>
+<td>Gemmini（Genc et al., DAC 2021）两种配置。Large：$32\times 32$ 脉动阵列、64 KB L1、512 KB L2；Small：$16\times 16$、8 KB L1&#x2F;L2。两者覆盖了不同的算力 &#x2F; 存储比</td>
+</tr>
+<tr>
+<td>参数来源</td>
+<td>带宽、DRAM 每次访问能耗（EPA）、MAC 能耗沿用 DOSA；片上缓冲 EPA 用拟合 CACTI（FinCACTI，Shafaei et al. 2014）数据的 MLP 代理模型</td>
+</tr>
+<tr>
+<td>运行平台</td>
+<td>双路 Intel Xeon Platinum 8375C，512 GB DRAM</td>
+</tr>
+<tr>
+<td>主要指标</td>
+<td>EDP</td>
+</tr>
+<tr>
+<td>负载</td>
+<td>VGG19、VGG16、MobileNetV1、ResNet18、GPT-3 6.7B（优化其 MHA 与 FFN 块，FFN 隐层 16,384）</td>
+</tr>
+</tbody></table>
+<h3 id="4-2-代价模型的验证（§4-2）"><a href="#4-2-代价模型的验证（§4-2）" class="headerlink" title="4.2 代价模型的验证（§4.2）"></a>4.2 代价模型的验证（§4.2）</h3><table>
+<thead>
+<tr>
+<th>对比对象</th>
+<th>范围</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Timeloop &#x2F; Accelergy</td>
+<td>单层：标准卷积、深度可分离卷积、逐点卷积、大核卷积、全连接</td>
+<td>访存次数预测准确率 96%；延迟排序 Kendall $\tau&#x3D;1.0$、Spearman $\rho&#x3D;1.0$；能耗排序 $\tau&#x3D;0.78$、$\rho&#x3D;0.92$</td>
+</tr>
+<tr>
+<td>DeFiNES（模型经硅校准）</td>
+<td>两层融合、三层融合</td>
+<td>只比较排序一致性：Z-score 归一化后的延迟与能耗趋势在不同 tile 尺寸下与 DeFiNES 一致（Figure 4）</td>
+</tr>
+</tbody></table>
+<p>论文明确说明：由于绝对数值对工艺与微架构假设非常敏感，融合配置的验证只比较相对排序。这个选择是务实的——梯度搜索需要的正是”哪个方向更好”，而不是”具体是多少”。</p>
+<h3 id="4-3-优化质量对比（§4-3，Table-1）"><a href="#4-3-优化质量对比（§4-3，Table-1）" class="headerlink" title="4.3 优化质量对比（§4.3，Table 1）"></a>4.3 优化质量对比（§4.3，Table 1）</h3><p>方法学基线是遗传算法（GA, Holland 1975）与贝叶斯优化（BO, Snoek et al. 2012），两者在<strong>完全相同</strong>的可微代价模型与候选空间上运行，以隔离”梯度搜索”本身的贡献。此外还有随机搜索（RD）以及采用相同梯度范式但不建模融合的 DOSA。原文 Table 1 如下（EDP 绝对值，加粗为该行最低）：</p>
+<table>
+<thead>
+<tr>
+<th>负载</th>
+<th>配置</th>
+<th>RD</th>
+<th>GA</th>
+<th>BO</th>
+<th>DOSA</th>
+<th>FADiff</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>VGG19</td>
+<td>Large</td>
+<td>3.890e13</td>
+<td>2.100e13</td>
+<td>4.200e13</td>
+<td>4.540e13</td>
+<td><strong>1.730e13</strong></td>
+</tr>
+<tr>
+<td>VGG16</td>
+<td>Large</td>
+<td>2.560e13</td>
+<td>1.780e13</td>
+<td>2.830e13</td>
+<td>1.610e13</td>
+<td><strong>1.210e13</strong></td>
+</tr>
+<tr>
+<td>MobileNetV1</td>
+<td>Large</td>
+<td>3.760e12</td>
+<td>1.670e12</td>
+<td>2.010e12</td>
+<td>3.230e12</td>
+<td><strong>1.600e12</strong></td>
+</tr>
+<tr>
+<td>GPT-3 6.7B</td>
+<td>Large</td>
+<td>2.170e14</td>
+<td>7.920e13</td>
+<td>1.110e14</td>
+<td>8.330e13</td>
+<td><strong>4.810e13</strong></td>
+</tr>
+<tr>
+<td>ResNet18</td>
+<td>Large</td>
+<td>6.570e11</td>
+<td>4.300e11</td>
+<td>1.130e12</td>
+<td>5.030e11</td>
+<td><strong>2.740e11</strong></td>
+</tr>
+<tr>
+<td>VGG19</td>
+<td>Small</td>
+<td>1.510e14</td>
+<td>9.060e13</td>
+<td>2.030e14</td>
+<td>7.380e13</td>
+<td><strong>4.710e12</strong></td>
+</tr>
+<tr>
+<td>VGG16</td>
+<td>Small</td>
+<td>1.040e14</td>
+<td>4.930e13</td>
+<td>7.860e13</td>
+<td>1.700e13</td>
+<td><strong>3.240e12</strong></td>
+</tr>
+<tr>
+<td>MobileNetV1</td>
+<td>Small</td>
+<td>7.200e12</td>
+<td>4.810e12</td>
+<td>6.690e12</td>
+<td>1.030e13</td>
+<td><strong>3.620e12</strong></td>
+</tr>
+<tr>
+<td>GPT-3 6.7B</td>
+<td>Small</td>
+<td>1.530e15</td>
+<td>1.170e15</td>
+<td>1.140e15</td>
+<td>1.910e15</td>
+<td><strong>3.950e14</strong></td>
+</tr>
+<tr>
+<td>ResNet18</td>
+<td>Small</td>
+<td>1.080e12</td>
+<td>5.710e11</td>
+<td>1.500e12</td>
+<td>8.600e11</td>
+<td><strong>5.640e11</strong></td>
+</tr>
+<tr>
+<td>平均</td>
+<td>Large</td>
+<td>5.718e13</td>
+<td>2.402e13</td>
+<td>3.689e13</td>
+<td>2.971e13</td>
+<td><strong>1.587e13</strong></td>
+</tr>
+<tr>
+<td>平均</td>
+<td>Small</td>
+<td>3.587e14</td>
+<td>2.631e14</td>
+<td>2.860e14</td>
+<td>4.024e14</td>
+<td><strong>8.143e13</strong></td>
+</tr>
+</tbody></table>
+<p>从表中可以读出几点（百分比为按表中数据计算）：</p>
+<ul>
+<li>10 个组合 FADiff 全部最低；论文报告相对最强基线平均降低 38.8%。</li>
+<li>Small 配置上优势更明显。VGG16 上比最强基线 DOSA（1.700e13）低约 98%；VGG19 上比 DOSA 低约 94%。论文的解读是：资源预算越紧张，融合与映射的联合优化越关键。</li>
+<li>GPT-3 6.7B：Large 上比最强基线 GA（7.920e13）低约 39%；Small 上比最强基线 BO（1.140e15）低约 65%。</li>
+<li>收益最小的是 MobileNetV1（Large 上仅比 GA 低约 4%）与 ResNet18（Small 上仅比 GA 低约 1%）。这两类网络结构规整、映射空间紧凑，黑盒方法已经能找到接近最优的解。</li>
+<li>值得注意的是 DOSA 在 Large 配置上并不总是优于 GA&#x2F;BO（例如 VGG19、MobileNetV1 上 DOSA 反而最差），说明逐层梯度方法在大空间下未必优于黑盒搜索；而 FADiff 在全部组合上都领先。</li>
+</ul>
+<p><strong>收敛速度。</strong> 原文 Figure 5 给出 GA、BO 与梯度方法在相同评估预算下的 EDP-时间曲线：梯度方法用远少于 GA&#x2F;BO 的墙上时钟时间达到更低的 EDP。论文只提供了曲线图，没有给出具体的运行时间数字，本文不作猜测。</p>
+<h3 id="4-4-消融实验（§4-4）"><a href="#4-4-消融实验（§4-4）" class="headerlink" title="4.4 消融实验（§4.4）"></a>4.4 消融实验（§4.4）</h3><table>
+<thead>
+<tr>
+<th>消融项</th>
+<th>设置</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>初始化策略</td>
+<td>随机初始化（100 个 maximin 采样点）vs GA 热启动（种群 10，进化 10 代后的单个精英个体）；Large Gemmini，5 个负载</td>
+<td>GA 热启动在 MobileNetV1、VGG16、VGG19 上更好——短暂进化预探索把优化引向了好的盆地；随机初始化在 GPT-3 上更好——其大而强耦合的空间对 GA 引入的过早偏置很敏感；ResNet18 居中</td>
+</tr>
+<tr>
+<td>候选集大小</td>
+<td>扫描单层候选数与融合组候选数</td>
+<td>空间越大 EDP 越低；GPT-3 6.7B 收益最显著，尤其在融合组维度；ResNet18 在中等规模饱和；MobileNetV1 很早饱和。当新增候选不再带来真正不同的解时收益递减</td>
+</tr>
+<tr>
+<td>离散化策略</td>
+<td>GPT-3 6.7B，Large Gemmini；连续松弛 + 投影 vs Gumbel-Softmax vs Gumbel-STE</td>
+<td>可扩展性排序：连续松弛 &gt; Gumbel-STE &gt; Gumbel-Softmax。Gumbel-Softmax 的加权平均前向随类别空间扩大而偏离合法解；Gumbel-STE 用硬前向缓解了这一点，但在大 logit 空间上仍有梯度噪声</td>
+</tr>
+</tbody></table>
+<h3 id="4-5-实验设置的局限"><a href="#4-5-实验设置的局限" class="headerlink" title="4.5 实验设置的局限"></a>4.5 实验设置的局限</h3><ul>
+<li>全部结果基于解析模型与 Gemmini 配置，没有真实硬件或 RTL 仿真；融合代价只与 DeFiNES 比较了排序。</li>
+<li>收敛速度只有曲线图，20 × 1,000 步的实际搜索耗时论文未明确说明。</li>
+<li>候选池有上限（1 万 &#x2F; 3 万），”预枚举所有合法候选”实际上是有截断的；上限对结果的影响只在 §4.4 中定性讨论。</li>
+<li>融合模板针对四类拓扑定义，对任意拓扑（例如 MoE 的专家分支、复杂的跨阶段跳连）的泛化能力未验证。</li>
+<li>所有基线共享同一代价模型，比较的是”搜索能力”；代价模型本身与真实硬件的偏差会同等影响所有方法，但也会同等影响 FADiff 落地时的实际收益。</li>
+</ul>
+<h2 id="5-对端侧编译器-Depth-First-融合的启示"><a href="#5-对端侧编译器-Depth-First-融合的启示" class="headerlink" title="5. 对端侧编译器 &#x2F; Depth-First 融合的启示"></a>5. 对端侧编译器 &#x2F; Depth-First 融合的启示</h2><ol>
+<li><strong>把融合决策变成可搜索的变量，而不是写死的 pass。</strong> 现在多数图编译器（包括 Ascend GE 的图融合、TVM 的 fuse_ops）按规则决定哪些算子合并：Conv+BN+ReLU、MatMul+Add、MatMul+Bias+Activation 等。FADiff 的做法是先按拓扑把图切成 kernel，为每类拓扑准备模板库（例如 FFN 的 chain 模板：MM1→act→MM2 完全融合、部分融合、不融合），再用代价模型选。可操作的步骤：在融合 pass 之前增加一个”模板枚举”阶段，用约束求解器把 UB&#x2F;L1 容量、tile 对齐约束写进去，生成合法的模板集合；代价模型可以先用现有 tiling 的解析模型，哪怕只用来排序。</li>
+<li><strong>让 tiling 代价模型可微，用梯度替代黑盒搜索。</strong> 式 3–9 全是切分因子的连乘积，取对数后对 $\log T$ 是线性的；式 10 的 max 可以用 logsumexp 松弛。这意味着在 auto-tiling 场景中可以把切分因子作为优化变量，用几十步梯度代替上千次解析模型评估。前提条件有两个：一是能从平台拿到各级存储的容量、带宽、每次访问能耗（Ascend 上例如 <code>GetCoreMemSize()</code> 这类接口给出容量，带宽与能耗需要离线标定）；二是要有合法候选集做投影——这对应 Ascend tiling 中的对齐约束（如 baseM&#x2F;baseN&#x2F;baseK 按 16&#x2F;32 对齐）。</li>
+<li><strong>融合组内的 tile 对齐是融合 pass 的第一约束。</strong> 式 16 说明：融合不是”把两个算子放在一起”，而是”两个算子必须共享同一组 tile 形状”。写融合算子（Conv+BN+ReLU、MatMul+Add）时，第一步应确定一个公共的输出 tile 形状 $(o_p,o_q,o_k)$，再分别反推两层的 tiling；若反推失败，该融合不合法——这正是 FADiff 用 CP-SAT 预枚举的原因。在 Ascend 的 Cube-Vector 融合算子里，这对应 L0C 输出块、UB 输入块与下一次 Cube 输入块之间的一致性检查。</li>
+<li><strong>对 LLM：把 MHA 与 FFN 当作模板化的 kernel。</strong> 论文对 GPT-3 6.7B 只优化 MHA 与 FFN 块，并且 GPT-3 在”融合组候选集扩大”时收益最大。端侧 LLM 推理中，FFN（MM1→act→MM2）与 attention（QK^T→Softmax→•V）恰好对应 chain 与 attention 两类模板。可以借鉴的做法：把 KV-Cache 读取、RoPE、残差 Add 等”轻量算子”窥孔融合进相邻的 MatMul，再对剩余的模板选择交给代价模型。</li>
+<li><strong>混合离散化策略。</strong> 大空间用连续松弛 + 投影，小空间用 Gumbel-STE。对应到编译器：tiling 候选成千上万，适合连续松弛；融合模板只有几个到十几个，适合 Gumbel 或直接枚举评估——不必为了”统一”而强行全部可微。</li>
+<li><strong>初始化要看负载。</strong> 消融表明结构规整的 CNN 从 GA 热启动受益，而 GPT-3 这类强耦合负载反而被 GA 热启动拖累。编译器若实现多起点搜索，可以按图的耦合程度（分支数、跳连数）选择初始化策略。</li>
+</ol>
+<h2 id="6-局限与开放问题"><a href="#6-局限与开放问题" class="headerlink" title="6. 局限与开放问题"></a>6. 局限与开放问题</h2><ul>
+<li><strong>代价模型是确定性的解析模型</strong>，不考虑运行时缓存行为、bank 冲突、DMA 排队、流水线气泡等；迁移到真实 NPU 需要重新校准单位能耗与带宽。</li>
+<li><strong>延迟模型假设完全重叠且逐层串行求和</strong>。对于多核并行、Cube&#x2F;Vector 重叠执行的加速器，会系统性偏离。</li>
+<li><strong>融合收益只在排序层面验证过</strong>。绝对 EDP 节省的可信度完全依赖模型，而融合恰恰是最难建模的部分（中间张量驻留、流水填充 &#x2F; 排空）。</li>
+<li><strong>模板库是人工定义的拓扑</strong>。如何从任意 DAG 自动生成模板（层次化、递归）是开放问题。</li>
+<li><strong>对 LLM 的解码阶段未讨论</strong>。论文只验证了 GPT-3 6.7B 的 MHA&#x2F;FFN 块映射，没有区分 prefill 与 decode；decode 阶段 $M&#x3D;1$、受 KV-Cache 带宽限制，最优融合结构可能完全不同。</li>
+<li><strong>搜索成本与编译时间预算</strong>。20 条轨迹 × 1,000 步的搜索时间论文未报告；若要放进编译器，需要研究增量搜索、热启动与缓存策略。</li>
+</ul>
+<h2 id="7-面试与工作中怎么讲这篇"><a href="#7-面试与工作中怎么讲这篇" class="headerlink" title="7. 面试与工作中怎么讲这篇"></a>7. 面试与工作中怎么讲这篇</h2><p><strong>Q：为什么层内映射和层间融合必须联合搜索？分开做不行吗？</strong><br>A：因为两者的可行域互相约束。融合成立的前提是组内各层 tile 对齐（式 16）且权重、激活能同时放进缓冲（式 15），所以融合组的映射空间是各层合法空间的交集。逐层先优化再尝试融合，很可能发现各层的最优映射互不对齐，只能退化为不融合或接受次优映射。FADiff 在 Small Gemmini 上部分负载领先一个数量级以上，说明资源紧张时联合优化更关键。</p>
+<p><strong>Q：融合决策是离散的，怎么会有梯度？</strong><br>A：分两层松弛。映射变量直接连续化，每隔 Δ 步投影回 CP-SAT 预枚举的合法候选；模板选择用 Gumbel-Softmax + STE，前向硬选择、反向用软分布的梯度。这样目标函数对两组变量都可微，梯度由自动微分给出。</p>
+<p><strong>Q：和 DOSA 的区别是什么？</strong><br>A：DOSA 同样是梯度方法，但逐层独立优化、不建模融合。FADiff 把融合结构作为变量，并在同一代价模型里评估。Table 1 里 DOSA 在 Large 配置上并不总是优于 GA&#x2F;BO，说明逐层梯度方法在大空间下未必优于黑盒搜索，而 FADiff 在 10 个组合上全部最低。</p>
+<p><strong>Q：代价模型可信吗？</strong><br>A：单层访存次数与 Timeloop&#x2F;Accelergy 对比准确率 96%，延迟排序完全一致，能耗排序 Kendall τ &#x3D; 0.78；融合配置只与 DeFiNES 比了 Z-score 归一化趋势，论文明说不比绝对值。所以它适合作为调度决策的排序依据，不适合作为绝对性能承诺。</p>
+<p><strong>Q：要把这套方法搬到手机 NPU 的编译器，最先做什么？</strong><br>A：三件事。拿到各级存储的容量、带宽、每次访问能耗；用约束求解器为常见拓扑（Conv-BN-ReLU、FFN、attention）枚举满足对齐与容量约束的融合模板；把现有 tiling 解析模型改写成可微形式。先用历史实测数据验证排序一致性，再上线搜索。</p>
+<h2 id="8-参考资料"><a href="#8-参考资料" class="headerlink" title="8. 参考资料"></a>8. 参考资料</h2><ul>
+<li>原文：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2511.22348">arXiv:2511.22348</a>（ASPDAC 2027，DOI 10.1145&#x2F;3840404.3848216）</li>
+<li>DOSA: Differentiable Model-Based One-Loop Search for DNN Accelerators（Hong, Huang, Dinh, Subedar, Shao，MICRO 2023）</li>
+<li>DeFiNES: Enabling Fast Exploration of the Depth-first Scheduling Space for DNN Accelerators through Analytical Modeling（Mei, Goetschalckx, Symons, Verhelst，HPCA 2023）</li>
+<li>Timeloop（Parashar et al., ISPASS 2019）：<a target="_blank" rel="noopener" href="https://github.com/NVlabs/timeloop">github.com&#x2F;NVlabs&#x2F;timeloop</a>；Accelergy（Wu, Emer, Sze，ICCAD 2019）：<a target="_blank" rel="noopener" href="https://github.com/Accelergy-Project/accelergy">github.com&#x2F;Accelergy-Project&#x2F;accelergy</a></li>
+<li>Gemmini（Genc et al., DAC 2021）：<a target="_blank" rel="noopener" href="https://github.com/ucb-bar/gemmini">github.com&#x2F;ucb-bar&#x2F;gemmini</a></li>
+<li>TVM（Chen et al., OSDI 2018）：<a target="_blank" rel="noopener" href="https://github.com/apache/tvm">github.com&#x2F;apache&#x2F;tvm</a></li>
+<li>Klotski（Bai et al., ICCAD 2023）；SoMa（Cai et al., HPCA 2025）</li>
+<li>Huang et al., Mind the Gap: Attainable Data Movement and Operational Intensity Bounds for Tensor Algorithms, ISCA 2024</li>
+</ul>
+<!-- 事实核对记录
+1. 38.8% 平均 EDP 降低：原文摘要、§1 贡献列表、§4.3、§5 结论。
+2. Table 1 全部 EDP 数值：原文 §4 Table 1；文中标注"按表中数据计算"的百分比为本文作者据表计算，非原文给出。
+3. Gemmini 两种配置、N=20 / R=1000 / Δ=100、温度 8→1→0.1、候选池 10,000 / 30,000：§4.1、§4.3。
+4. 代价模型验证数字（96%、Kendall τ、Spearman ρ）：§4.2。
+5. 初始化策略与离散化策略的消融结论：§4.4；Figure 5–8 仅为曲线图，原文未给出具体数值，本文未编造。
+6. 原文未报告搜索所需的具体墙上时钟时间。
+7. Felix 的完整出处（Zhao et al., 2024）在抓取到的参考文献列表中被截断，本文仅按原文引用方式标注。
+8. 原文没有给出融合节省流量的显式公式，§3.2 末段关于融合如何进入模型的描述是对原文文字的归纳。
+-->
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="category-chain-item">论文精读</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/Depth-First-%E8%9E%8D%E5%90%88/" class="category-chain-item">Depth-First 融合</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E8%AE%BA%E6%96%87%E7%B2%BE%E8%AF%BB/" class="print-no-link">#论文精读</a>
+      
+        <a href="/tags/edge-compiler-papers/" class="print-no-link">#edge-compiler-papers</a>
+      
+        <a href="/tags/Depth-First/" class="print-no-link">#Depth-First</a>
+      
+        <a href="/tags/%E7%AE%97%E5%AD%90%E8%9E%8D%E5%90%88/" class="print-no-link">#算子融合</a>
+      
+        <a href="/tags/%E7%AB%AF%E4%BE%A7/" class="print-no-link">#端侧</a>
+      
+        <a href="/tags/Fused-Layer/" class="print-no-link">#Fused-Layer</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/LLM/" class="print-no-link">#LLM</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>端侧编译器论文精读（05）：FADiff——用可微代价模型同时搜索层内映射与层间融合</div>
+      <div>https://jonusa4.github.io/2026/12/23/edge-compiler-papers-05-fadiff-fusion-aware-differentiable-scheduling/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>jonusa4</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-06-pimfused-fused-layer-pim/" title="端侧编译器论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">端侧编译器论文精读（06）：PIMfused——把 Fused-Layer 数据流搬进近存 DRAM-PIM</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/23/edge-compiler-papers-04-acco-depth-first-scheduling-st-cnn/" title="端侧编译器论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索">
+                        <span class="hidden-mobile">端侧编译器论文精读（04）：ACCO——时空 CNN 上的 Depth-First 层融合与硬件联合搜索</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+  
+  
+
+
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    function isExpandAllEnabled() {
+      return CONFIG.toc && CONFIG.toc.expand_all === true;
+    }
+    function expandAllToc() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .tocbot-is-collapsed').removeClass('tocbot-is-collapsed');
+    }
+    function updateTocToggle($li, $childList) {
+      var $toggle = $li.children('.toc-toggle');
+      if ($toggle.length === 0) { return; }
+      var collapsed = $childList.hasClass('tocbot-is-collapsed');
+      $toggle
+        .toggleClass('toc-toggle-collapsed', collapsed)
+        .toggleClass('toc-toggle-expanded', !collapsed);
+    }
+    function bindTocToggle() {
+      if (!isExpandAllEnabled()) { return; }
+      jQuery('#toc-body .toc-list-item').each(function() {
+        var $li = jQuery(this);
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) {
+          if ($li.children('.toc-toggle').length === 0) {
+            $li.prepend('<span class="toc-toggle toc-toggle-placeholder" aria-hidden="true">›</span>');
+          }
+          return;
+        }
+
+        if ($li.children('.toc-toggle').length === 0) {
+          $li.prepend('<span class="toc-toggle toc-toggle-expanded" aria-hidden="true">›</span>');
+        }
+        updateTocToggle($li, $childList);
+      });
+      jQuery('#toc-body').off('click.tocToggle').on('click.tocToggle', '.toc-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $li = jQuery(this).parent('.toc-list-item');
+        var $childList = $li.children('ol');
+        if ($childList.length === 0) { return; }
+        $childList.toggleClass('tocbot-is-collapsed');
+        updateTocToggle($li, $childList);
+      });
+      if (!window.__tocToggleObserver) {
+        window.__tocToggleObserver = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'class') { return; }
+            var $list = jQuery(mutation.target);
+            var $li = $list.parent('.toc-list-item');
+            if ($li.length === 0) { return; }
+            updateTocToggle($li, $list);
+          });
+        });
+        jQuery('#toc-body ol').each(function() {
+          window.__tocToggleObserver.observe(this, { attributes: true });
+        });
+      }
+    }
+    var tocConfig = Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc);
+    if (isExpandAllEnabled()) {
+      tocConfig.collapseDepth = 6;
+    }
+    window.tocbot.init(tocConfig);
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+    expandAllToc();
+    bindTocToggle();
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+        expandAllToc();
+        bindTocToggle();
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  
+      <script>
+        if (!window.MathJax) {
+          window.MathJax = {
+            tex    : {
+              inlineMath: { '[+]': [['$', '$']] }
+            },
+            loader : {
+              load: ['ui/lazy']
+            },
+            options: {
+              renderActions: {
+                insertedScript: [200, () => {
+                  document.querySelectorAll('mjx-container').forEach(node => {
+                    let target = node.parentNode;
+                    if (target.nodeName.toLowerCase() === 'li') {
+                      target.parentNode.classList.add('has-jax');
+                    }
+                  });
+                }, '', false]
+              }
+            }
+          };
+        } else {
+          MathJax.startup.document.state(0);
+          MathJax.texReset();
+          MathJax.typeset();
+          MathJax.typesetPromise();
+        }
+
+        Fluid.events.registerRefreshCallback(function() {
+          if ('MathJax' in window && MathJax.startup.document && typeof MathJax.startup.document.state === 'function') {
+            MathJax.startup.document.state(0);
+            MathJax.texReset();
+            MathJax.typeset();
+            MathJax.typesetPromise();
+          }
+        });
+      </script>
+    
+
+  <script  src="https://lib.baomitu.com/mathjax/3.2.2/es5/tex-mml-chtml.js" ></script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
