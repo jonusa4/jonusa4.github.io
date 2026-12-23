@@ -4,6 +4,7 @@ date: 2026-12-23 14:30:00
 categories: [论文精读, 端侧编译器与融合策略]
 tags: [论文精读, ai-infra-papers, AI-Infra, Compiler, 算子融合, NPU, 功耗, 端侧, 实测]
 math: true
+mermaid: true
 ---
 
 > 论文：Mitigating Compiler Fusion-Induced Power Bursts in Mobile NPU Inference as the Battery Depletes（Ryoga Yuzawa / Sony，UC Berkeley 访问研究者；Masayoshi Tomizuka / UC Berkeley，arXiv 2026-07）· [arXiv:2607.16555](https://arxiv.org/abs/2607.16555) · 代码：论文未给出公开代码链接 · 本文约 1.3 万字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（§1–§6、Eq. (1)–(5)、Algorithm 1、Fig. 1–6、Table 1–4、附录 A 的 Table A1–A3）。
@@ -133,6 +134,38 @@ math: true
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：融合的收益在逻辑域（少搬运、高吞吐），代价在物理域（电流突发）。本文把物理域的测量反馈给编译前的图重写，只切开造成 PAPR 热点的少数边界。</div>
 
+**图 A（§5）：整体机制——离线电流画像 → 编译可行集探测 → PAPR 引导的贪心分裂，把实测物理反馈送回编译前的图重写**
+
+```mermaid
+graph LR
+    subgraph P1[阶段 1 离线电流画像 每个配置一次]
+        M0["原始模型<br/>厂商编译器默认尽量融合"] --> RUN1["在目标设备上运行<br/>外部仪器同步测 I(t) 与各层区间"]
+        RUN1 --> PAPR["PAPR(t) = I(t) / Ī<br/>热点集合 S：PAPR ≥ γ = 2.0"]
+    end
+    subgraph P2[阶段 2 编译可行集探测]
+        EDGE["对每条边 b ∈ E<br/>暂时插入 Q–DQ 对"] --> COMP1["导出 → 厂商编译器<br/>→ NPU 试运行"]
+        COMP1 --> F["可行边集合 F<br/>编译失败的边被剔除"]
+    end
+    subgraph P3[阶段 3 贪心选择与部署]
+        CAND["候选 C = 与热点相交的可行边<br/>T_b ∩ S ≠ ∅，按局部峰值 s(b) 降序"] --> GREEDY["贪心加入至多 K = 4 条<br/>每加一条做一次联合编译检查"]
+        GREEDY --> BST["势垒集合 B*<br/>MNV4@768：索引 22, 25, 28, 31"]
+        BST --> REW["按 B* 重写图<br/>用 Q–DQ 阻止特定合并"] --> DEPLOY["正式编译部署<br/>burst 模式，不做在线搜索"]
+    end
+    PAPR -->|"热点时刻 S"| CAND
+    F -->|"可行边"| CAND
+    DEPLOY --> RESULT["最大 superlayer 被切成子块<br/>计算与访存不再全部重叠<br/>I_peak 3.12 A → 1.94 A，延迟 19.95 → 20.70 ms"]
+    classDef prof fill:#ffe0b2,stroke:#ef6c00,color:#000;
+    classDef probe fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    classDef algo fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef res fill:#f3e5f5,stroke:#6a1b9a,color:#000;
+    class M0,RUN1,PAPR prof;
+    class EDGE,COMP1,F probe;
+    class CAND,GREEDY,BST,REW,DEPLOY algo;
+    class RESULT res;
+```
+
+看这张图要抓住的一点：这套方法不改编译器内部，也不在线搜索——它把"哪一段电流最高"这个只有测出来才知道的事实，变成"在哪几条边插 Q–DQ"这个编译器能理解的指令；两个输入（热点 S、可行集 F）取交集后才排序，保证了前几刀都落在热点附近且每一步都编译得过去。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -177,6 +210,60 @@ $$\Delta V_{\mathrm{DVFS}}=1.18\ \mathrm{A}\times147\ \mathrm{mV/A}=173.2\ \math
 **第五步：反推阈值并自洽检验**【推演】。若用 $V_{\mathrm{src}}^{*}=V_{\mathrm{th}}+k I_{\max}$ 同时拟合 Fig. 6 的两个点：$3.45=V_{\mathrm{th}}+0.147\times3.12$ 得 $V_{\mathrm{th}}\approx2.99$ V；代入 $I_{\max}=1.94$：$2.99+0.147\times1.94=3.28$ V，与 Fig. 6 的 3.28 V 吻合。所以一个 $V_{\mathrm{th}}\approx3.0$ V、$k=147\ \mathrm{mV/A}$ 的集总模型可以复现 Fig. 6；但 $V_{\mathrm{th}}$ 的数值论文没有给出，这里是反推。
 
 **成立条件与边界**。（1）$k$ 为常数假设跌落与峰值电流成正比，忽略了脉冲形状对 $L\,\mathrm{d}I/\mathrm{d}t$ 的影响——上升沿更陡的脉冲 $k$ 更大；（2）$V_{\mathrm{src}}$ 随电量的变化（Fig. 2）只在低电量陡峭区才使 173 mV 显著；（3）回归只报告了斜率与样本数（每箱 5 个测量），没有置信区间（§5.7）；（4）作者明确不主张 147 mV/A 可迁移到其他设备（§5.5）。
+
+<svg class="f12-b-svg" viewBox="0 0 680 345" xmlns="http://www.w3.org/2000/svg" style="width:100%;max-width:680px;background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;">
+<style>
+.f12-b-svg text{font-size:11px;fill:#222;}
+.f12-b-svg text.t{font-size:12px;font-weight:bold;}
+.f12-b-svg text.s{font-size:10px;fill:#555;}
+.f12-b-svg text.red{fill:#c62828;}
+.f12-b-svg text.grn{fill:#2e7d32;}
+</style>
+<text x="12" y="17" class="t">图 B（§6.2）：电流突发 → 端电压跌落 → DVFS 触发——全融合（实线）与分裂后（虚线）的 I(t) 与 V_term(t) 上下对齐（示意，非按比例）</text>
+<rect x="12" y="27" width="18" height="4" fill="#c62828"/><text x="34" y="33">原始（全融合）I(t)，峰值 3.12 A</text>
+<rect x="212" y="27" width="18" height="4" fill="#2e7d32"/><text x="234" y="33">分裂后 I(t)，峰值 1.94 A</text>
+<rect x="380" y="27" width="18" height="4" fill="#ef9a9a"/><text x="402" y="33">原始 V_term(t)</text>
+<rect x="490" y="27" width="18" height="4" fill="#a5d6a7"/><text x="512" y="33">分裂 V_term(t)</text>
+<text x="12" y="62" class="s">I(t) / A</text>
+<line x1="60" y1="46" x2="60" y2="158" stroke="#555" stroke-width="1"/>
+<line x1="60" y1="158" x2="660" y2="158" stroke="#555" stroke-width="1"/>
+<text x="54" y="55" text-anchor="end" class="s">3.12</text>
+<text x="54" y="95" text-anchor="end" class="s">1.94</text>
+<text x="54" y="120" text-anchor="end" class="s">1.20</text>
+<text x="54" y="161" text-anchor="end" class="s">0</text>
+<line x1="60" y1="117" x2="660" y2="117" stroke="#90a4ae" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="664" y="120" class="s">Ī</text>
+<text x="60" y="172" text-anchor="middle" class="s">0</text>
+<text x="172" y="172" text-anchor="middle" class="s">4 ms</text>
+<text x="340" y="172" text-anchor="middle" class="s">10 ms</text>
+<text x="620" y="172" text-anchor="middle" class="s">20 ms</text>
+<text x="240" y="44">最大 superlayer（UIR 序列）的电流突发：I_peak = 3.12 A，PAPR_max = 2.60</text>
+<polyline points="60,117 172,117 176,76 300,76 312,52 326,52 334,76 340,117 618,117" fill="none" stroke="#c62828" stroke-width="2"/>
+<polyline points="60,117 172,117 175,92 215,92 218,117 226,117 229,92 269,92 272,117 280,117 283,92 323,92 326,117 334,117 337,92 377,92 380,117 640,117" fill="none" stroke="#2e7d32" stroke-width="2" stroke-dasharray="5,3"/>
+<text x="392" y="88" class="grn">分裂后：4 个子块，峰值 1.94 A（PAPR_max 1.64），子块间出现低电流间隙</text>
+<text x="12" y="198" class="s">V_term(t) = V_src − R·I − L·dI/dt</text>
+<line x1="60" y1="186" x2="60" y2="290" stroke="#555" stroke-width="1"/>
+<text x="54" y="208" text-anchor="end" class="s">V_src</text>
+<line x1="60" y1="205" x2="660" y2="205" stroke="#555" stroke-width="1" stroke-dasharray="2,2"/>
+<text x="54" y="253" text-anchor="end" class="s">V_th</text>
+<line x1="60" y1="250" x2="660" y2="250" stroke="#b71c1c" stroke-width="1" stroke-dasharray="6,3"/>
+<polyline points="60,205 172,205 176,227 300,227 318,267 336,227 340,205 618,205" fill="none" stroke="#ef9a9a" stroke-width="2"/>
+<polyline points="60,205 172,205 176,223 377,223 381,205 640,205" fill="none" stroke="#a5d6a7" stroke-width="2" stroke-dasharray="5,3"/>
+<circle cx="318" cy="267" r="4" fill="#c62828"/>
+<text x="328" y="284" class="red">原始：V_term 跌破 V_th → 触发 DVFS（降频）</text>
+<circle cx="300" cy="223" r="4" fill="#2e7d32"/>
+<text x="392" y="240" class="grn">分裂：始终高于 V_th，不触发</text>
+<line x1="380" y1="223" x2="540" y2="223" stroke="#a5d6a7" stroke-width="1" stroke-dasharray="2,2"/>
+<line x1="340" y1="267" x2="540" y2="267" stroke="#ef9a9a" stroke-width="1" stroke-dasharray="2,2"/>
+<line x1="540" y1="223" x2="540" y2="267" stroke="#222" stroke-width="1"/>
+<line x1="535" y1="223" x2="545" y2="223" stroke="#222" stroke-width="1"/>
+<line x1="535" y1="267" x2="545" y2="267" stroke="#222" stroke-width="1"/>
+<text x="548" y="240">ΔV_DVFS ≈ 173 mV</text>
+<text x="548" y="254" class="s">= 1.18 A × 147 mV/A</text>
+<text x="60" y="306" class="s">只有低电量、V_src 落在约 3.45 V（原始版开始降频）与约 3.28 V（分裂版仍稳定）之间时，这条链才会显现</text>
+</svg>
+
+看这张图要抓住的一点：电流尖峰与电压凹陷是同一时刻的两幅画面——融合让计算与访存同时发生，尖峰更高、电感项 L·dI/dt 更陡，端电压就被按到 V_th 之下；分裂不改变每个 kernel 的电流，只是让它们错开，所以平均电流几乎不变（1.20 A 对 1.18 A），峰值却从 3.12 A 降到 1.94 A，换算成 DVFS 余量就是 173 mV。
 
 ### 6.3 PAPR 指标与 Table 1 的自洽检验
 
@@ -260,6 +347,88 @@ Output: 势垒集合 B*
 
 **映射到论文的真实例子**【原文】：MobileNetV4 中 512 通道的 UIR 块序列（Table A2 索引 23–33）被融合为一个大 superlayer，产生约 2.6 的 PAPR 峰；Algorithm 1 在索引 22、25、28、31 处插入 4 个势垒，把这段序列切成每段两个 UIR 块的四个子块（Table A1、Fig. 5）。
 
+<div class="fig-f12-c">
+<style>
+.fig-f12-c{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f12-c .f12c-title{font-weight:bold;margin-bottom:4px;}
+.fig-f12-c .f12c-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.fig-f12-c .f12c-legend span{display:inline-block;margin-right:12px;}
+.fig-f12-c .f12c-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f12-c .f12c-steps{display:flex;flex-wrap:wrap;gap:10px;}
+.fig-f12-c .f12c-step{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;flex:1 1 230px;min-width:230px;overflow-x:auto;}
+.fig-f12-c .f12c-step-h{font-weight:bold;font-size:12px;margin-bottom:4px;}
+.fig-f12-c .f12c-line{font-size:12px;margin:3px 0;}
+.fig-f12-c .f12c-slots{display:inline-grid;grid-template-columns:repeat(16,30px);gap:2px;margin:3px 0;}
+.fig-f12-c .f12c-slots i{display:block;height:26px;line-height:26px;text-align:center;font-style:normal;font-size:10px;border:1px solid #999;border-radius:3px;background:#eceff1;}
+.fig-f12-c .f12c-slots i.hot{background:#ef9a9a;color:#5d1010;}
+.fig-f12-c .f12c-slots i.hot2{background:#e57373;color:#fff;}
+.fig-f12-c .f12c-slots i.warm{background:#fff9c4;}
+.fig-f12-c .f12c-slots i.gap{background:#fafafa;border-style:dashed;color:#777;font-size:9px;line-height:12px;padding-top:1px;}
+.fig-f12-c .f12c-slots i.idx{height:14px;line-height:14px;background:#fff;border:none;color:#555;font-size:9px;}
+.fig-f12-c .f12c-nodes{display:inline-grid;grid-template-columns:44px 50px 44px 50px 44px 50px 44px 50px 44px 50px 44px;gap:2px;align-items:center;margin:4px 0;}
+.fig-f12-c .f12c-nodes .n{display:block;height:28px;line-height:28px;text-align:center;font-size:11px;border:1px solid #777;border-radius:4px;background:#e3f2fd;}
+.fig-f12-c .f12c-nodes .e{display:block;height:32px;line-height:14px;text-align:center;font-size:10px;border:1px dashed #999;border-radius:3px;background:#eceff1;color:#777;padding-top:2px;box-sizing:border-box;}
+.fig-f12-c .f12c-nodes .e.cand{background:#ffe082;color:#222;border-style:solid;border-color:#f9a825;}
+.fig-f12-c .f12c-nodes .e.sel{background:#c8e6c9;color:#1b3d1b;border-style:solid;border-color:#2e7d32;}
+.fig-f12-c .f12c-nodes .e.bar{background:#c62828;color:#fff;border-style:solid;border-color:#b71c1c;font-weight:bold;}
+.fig-f12-c .f12c-nodes .g1{box-shadow:inset 0 0 0 2px #1565c0;}
+.fig-f12-c .f12c-nodes .g2{box-shadow:inset 0 0 0 2px #6a1b9a;}
+.fig-f12-c .f12c-nodes .g3{box-shadow:inset 0 0 0 2px #ef6c00;}
+.fig-f12-c .f12c-ord{display:inline-grid;grid-template-columns:repeat(3,110px);gap:4px;margin:3px 0;}
+.fig-f12-c .f12c-ord i{display:block;height:26px;line-height:26px;text-align:center;font-style:normal;font-size:11px;border:1px solid #999;border-radius:3px;background:#ffe082;}
+.fig-f12-c .f12c-greedy{display:inline-grid;grid-template-columns:repeat(3,112px);gap:4px;margin:3px 0;}
+.fig-f12-c .f12c-greedy i{display:block;min-height:40px;text-align:center;font-style:normal;font-size:11px;border:1px solid #999;border-radius:3px;background:#fff;padding:4px 2px;line-height:1.3;}
+.fig-f12-c .f12c-greedy i.ok{background:#c8e6c9;}
+.fig-f12-c .f12c-greedy i.no{background:#ef9a9a;color:#5d1010;}
+.fig-f12-c .f12c-sum{margin-top:10px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f12-c .f12c-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f12c-title">图 C（§7.3）：6 节点小图上的 PAPR 贪心选择——热点 → 候选边打分 → 排序 → 预算内贪心 + 联合编译检查 → 切分结果与波形变化</div>
+<div class="f12c-legend"><span><i class="f12c-sw" style="background:#ef9a9a;"></i>PAPR 热点时刻（I ≥ γ·Ī）</span><span><i class="f12c-sw" style="background:#e57373;"></i>最高电流 3.0 A</span><span><i class="f12c-sw" style="background:#fff9c4;"></i>接近门限但未入选</span><span><i class="f12c-sw" style="background:#ffe082;"></i>候选边</span><span><i class="f12c-sw" style="background:#c8e6c9;"></i>选入 B*</span><span><i class="f12c-sw" style="background:#c62828;"></i>最终势垒</span><span><i class="f12c-sw" style="background:#eceff1;"></i>不可插入 / 待办</span></div>
+<div class="f12c-steps">
+<div class="f12c-step">
+<div class="f12c-step-h">第 1 步：平均电流与热点集合 S</div>
+<div class="f12c-line">Ī = (4×0.6 + 2×2.0 + 3×2.4 + 2×3.0 + 3×2.2 + 2×0.8)/16 = 27.8/16 = <b>1.74 A</b></div>
+<div class="f12c-line">γ = 1.3（小图演示）→ 热点门限 1.3×1.74 = <b>2.26 A</b></div>
+<div class="f12c-slots"><i class="idx">0</i><i class="idx">1</i><i class="idx">2</i><i class="idx">3</i><i class="idx">4</i><i class="idx">5</i><i class="idx">6</i><i class="idx">7</i><i class="idx">8</i><i class="idx">9</i><i class="idx">10</i><i class="idx">11</i><i class="idx">12</i><i class="idx">13</i><i class="idx">14</i><i class="idx">15</i><i>0.6</i><i>0.6</i><i>0.6</i><i>0.6</i><i class="warm">2.0</i><i class="warm">2.0</i><i class="hot">2.4</i><i class="hot">2.4</i><i class="hot">2.4</i><i class="hot2">3.0</i><i class="hot2">3.0</i><i class="warm">2.2</i><i class="warm">2.2</i><i class="warm">2.2</i><i>0.8</i><i>0.8</i></div>
+<div class="f12c-line">S = {槽 6, 7, 8, 9, 10}；槽 4–5 的 2.0 A 与槽 11–13 的 2.2 A 低于门限，不算热点。</div>
+</div>
+<div class="f12c-step">
+<div class="f12c-step-h">第 2 步：候选边与得分 s(b) = max I(t)</div>
+<div class="f12c-line">可行集 F = {b₁, b₂, b₃}（b₀、b₄ 在融合模式内部，不可插入）</div>
+<div class="f12c-nodes"><span class="n">N₀</span><span class="e">b₀ ✗</span><span class="n">N₁</span><span class="e cand">b₁<br/>2.4</span><span class="n">N₂</span><span class="e cand">b₂<br/>3.0</span><span class="n">N₃</span><span class="e cand">b₃<br/>3.0</span><span class="n">N₄</span><span class="e">b₄ ✗</span><span class="n">N₅</span></div>
+<div class="f12c-line">T_b₁ = [2, 7] ∋ 槽 6 → s = 2.4；T_b₂ = [4, 11] ∋ 槽 6–10 → s = 3.0；T_b₃ = [7, 14] ∋ 槽 7–10 → s = 3.0</div>
+</div>
+<div class="f12c-step">
+<div class="f12c-step-h">第 3 步：按得分降序排序</div>
+<div class="f12c-ord"><i>① b₂：3.0</i><i>② b₃：3.0</i><i>③ b₁：2.4</i></div>
+<div class="f12c-line">b₂ 与 b₃ 同分，按"区间起点早者优先"打破平局（[假设] 论文未规定平局规则）：b₂ 起点 4 早于 b₃ 起点 7。</div>
+<div class="f12c-line">先筛"与热点相交"再排序，而不是对全部可行边排序——这样前几刀一定落在热点附近。</div>
+</div>
+<div class="f12c-step">
+<div class="f12c-step-h">第 4 步：预算 K = 2 内贪心，每步做联合编译检查</div>
+<div class="f12c-greedy"><i class="ok">试 b₂<br/>单独可编译 ✓<br/>B* = {b₂}</i><i class="no">试 b₃<br/>{b₂,b₃} 使 N₃ 成为孤立的单算子子图<br/>联合编译失败 ✗ 跳过</i><i class="ok">试 b₁<br/>{b₂,b₁} 联合可编译 ✓<br/>B* = {b₁, b₂}，达到 K 停止</i></div>
+<div class="f12c-line">被跳过的 b₃ 不会被别的边替代——预算 2 已用完，算法返回 B* = {b₁, b₂}。</div>
+</div>
+<div class="f12c-step">
+<div class="f12c-step-h">第 5 步：切分结果（一个 superlayer → 三段）</div>
+<div class="f12c-nodes"><span class="n g1">N₀</span><span class="e" style="visibility:hidden;">·</span><span class="n g1">N₁</span><span class="e bar">‖ b₁</span><span class="n g2">N₂</span><span class="e bar">‖ b₂</span><span class="n g3">N₃</span><span class="e" style="visibility:hidden;">·</span><span class="n g3">N₄</span><span class="e" style="visibility:hidden;">·</span><span class="n g3">N₅</span></div>
+<div class="f12c-line">{N₀, N₁} ｜ {N₂} ｜ {N₃, N₄, N₅}：最高电流的 N₂ 与 N₃ 被势垒 b₂ 隔开。</div>
+<div class="f12c-line">被淘汰的等间隔切分：在 b₁、b₃ 处切会留下相邻的 N₂、N₃ 两个高电流块；在 b₀、b₂ 处切则 b₀ 根本不可编译。</div>
+</div>
+<div class="f12c-step">
+<div class="f12c-step-h">第 6 步：对电流波形的影响（假设性推演）</div>
+<div class="f12c-line">切分前（16 ms）：</div>
+<div class="f12c-slots" style="grid-template-columns:repeat(16,30px);"><i>0.6</i><i>0.6</i><i>0.6</i><i>0.6</i><i>2.0</i><i>2.0</i><i>2.4</i><i>2.4</i><i>2.4</i><i class="hot2">3.0</i><i class="hot2">3.0</i><i>2.2</i><i>2.2</i><i>2.2</i><i>0.8</i><i>0.8</i></div>
+<div class="f12c-line">切分后（16.8 ms，两次落地各加 0.4 ms 低电流间隙）：</div>
+<div class="f12c-slots" style="grid-template-columns:repeat(18,30px);"><i>0.6</i><i>0.6</i><i>0.6</i><i>0.6</i><i class="gap">间隙<br/>0.4</i><i>2.0</i><i>2.0</i><i>2.0</i><i class="gap">间隙<br/>0.4</i><i>2.0</i><i>2.0</i><i>2.4</i><i>2.4</i><i>2.2</i><i>2.2</i><i>2.2</i><i>0.8</i><i>0.8</i></div>
+<div class="f12c-line">槽 9–10 的 3.0 A → 2.4 A，槽 6–8 的 2.4 A → 2.0 A；峰值 3.0 → 约 2.4 A（−20%），延迟 16 → 16.8 ms（+5%）。这些数值是演示用的假设，真实波形需实测。</div>
+</div>
+</div>
+<div class="f12c-sum"><b>映射到论文的真实例子</b>：MobileNetV4 中 512 通道的 UIR 块序列（Table A2 索引 23–33）被融合成一个 superlayer，产生约 2.6 的 PAPR 峰；Algorithm 1 在索引 22、25、28、31 处插入 4 个势垒（K=4），把这段序列切成每段两个 UIR 块的四个子块，分裂后 PAPR_max 降到 1.64、低于门限 γ=2.0。</div>
+<div class="f12c-key">看这张图要抓住的一点：算法只有三件事——用电流阈值圈出热点时刻（第 1 步）、只保留区间与热点相交且编译可行的边（第 2 步）、按局部峰值从高到低切并在每一步确认整图仍能编译（第 4 步）。得分最高的 b₃ 因为会让 N₃ 孤立而被跳过，这正是"联合编译检查"存在的理由。</div>
+</div>
+
 ## 8. 深入工程实现
 
 本文的"实现"是一个黑盒编译器之外的图重写流程，没有自己的 kernel、tiling 或数据通路。下表按指南的九个维度逐项说明适用性；不适用的维度保留并说明原因。
@@ -335,6 +504,79 @@ assert B == [(2, 3), (1, 2)], B
 **电流来自哪里——为什么不能用 Roofline 代替电流模型**【推演】。指南给出的 $T_{compute}=F/P$、$T_{memory}=Q/BW$ 可以估计一个 kernel 是算力受限还是带宽受限，但电流峰值并不由其中之一单独决定：算力受限的 kernel 主要是 Cube 阵列的动态功耗，带宽受限的 kernel 主要是 DDR 控制器与 PHY 的功耗，两者叠加时的电流还取决于它们在时间上是否重叠。融合恰恰改变了"是否重叠"。所以一个延迟相同的融合方案与分裂方案，峰值电流可以相差近一倍（3.12 A 对 1.94 A，延迟只差 3.76%）。要在编译器里预测 $I_{\max}$，至少需要三类信息：每个引擎在满载时的电流（可按 $P=\alpha C V^2 f$ 估算或实测）、调度后各引擎的重叠时长、以及 PDN 对该重叠波形的响应（本文的 $k$）。论文用测量代替了前两类信息，这也是它必须逐配置画像的根本原因。
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文方法用 +3.76% 延迟、+2.6% 能量换取 −37.8% 峰值电流；频率封顶用 +18.9% 延迟换取 −26.6% 峰值和 −10.3% 能量。两者是 Pareto 前沿上的不同点，可以叠加。</div>
+
+<div class="fig-f12-d">
+<style>
+.fig-f12-d{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f12-d .f12d-title{font-weight:bold;margin-bottom:4px;}
+.fig-f12-d .f12d-legend{font-size:12px;color:#444;margin-bottom:10px;}
+.fig-f12-d .f12d-legend span{display:inline-block;margin-right:12px;}
+.fig-f12-d .f12d-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f12-d .f12d-panels{display:flex;flex-wrap:wrap;gap:14px;}
+.fig-f12-d .f12d-panel{flex:1 1 300px;min-width:300px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;}
+.fig-f12-d .f12d-h{font-weight:bold;margin-bottom:6px;}
+.fig-f12-d .f12d-group{font-size:12px;color:#555;margin-top:8px;font-weight:bold;}
+.fig-f12-d .f12d-bar{display:flex;align-items:center;margin:3px 0;}
+.fig-f12-d .f12d-bar .lbl{width:170px;flex:none;font-size:12px;}
+.fig-f12-d .f12d-bar .trk{flex:1;background:#eceff1;border-radius:3px;height:16px;min-width:100px;}
+.fig-f12-d .f12d-bar .fil{height:16px;border-radius:3px;display:block;min-width:2px;}
+.fig-f12-d .f12d-bar .fil.base{background:#ef9a9a;}
+.fig-f12-d .f12d-bar .fil.cap{background:#ffe082;}
+.fig-f12-d .f12d-bar .fil.ours{background:#a5d6a7;}
+.fig-f12-d .f12d-bar .fil.both{background:#ce93d8;}
+.fig-f12-d .f12d-bar .val{margin-left:6px;font-size:12px;white-space:nowrap;}
+.fig-f12-d .f12d-note{font-size:12px;color:#555;margin-top:2px;}
+.fig-f12-d .f12d-cards{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;}
+.fig-f12-d .f12d-card{flex:1 1 170px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f12-d .f12d-card b{display:block;font-size:18px;}
+.fig-f12-d .f12d-card span{font-size:12px;color:#555;}
+.fig-f12-d .f12d-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f12d-title">图 D（§9）：峰值电流 3.12 A → 1.94 A 只花 +3.76% 延迟——与频率封顶的 Pareto 对比、边界选择的对照，以及换算出的 173 mV DVFS 余量</div>
+<div class="f12d-legend"><span><i class="f12d-sw" style="background:#ef9a9a;"></i>基线（原始图，burst）</span><span><i class="f12d-sw" style="background:#ffe082;"></i>基线 + 频率封顶（sustained）</span><span><i class="f12d-sw" style="background:#a5d6a7;"></i>本文分裂（burst）</span><span><i class="f12d-sw" style="background:#ce93d8;"></i>本文分裂 + 频率封顶</span><span>每组按组内最大值归一化；MNV4@768</span></div>
+<div class="f12d-panels">
+<div class="f12d-panel">
+<div class="f12d-h">① Table 4：四个工作点的延迟 / 峰值电流 / 能量</div>
+<div class="f12d-group">延迟（ms）</div>
+<div class="f12d-bar"><span class="lbl">基线 burst</span><span class="trk"><span class="fil base" style="width:79.7%;"></span></span><span class="val">19.95</span></div>
+<div class="f12d-bar"><span class="lbl">基线 sustained</span><span class="trk"><span class="fil cap" style="width:94.8%;"></span></span><span class="val">23.73（+18.9%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 burst</span><span class="trk"><span class="fil ours" style="width:82.7%;"></span></span><span class="val">20.70（+3.8%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 sustained</span><span class="trk"><span class="fil both" style="width:100%;"></span></span><span class="val">25.04（+25.5%）</span></div>
+<div class="f12d-group">峰值电流（A）</div>
+<div class="f12d-bar"><span class="lbl">基线 burst</span><span class="trk"><span class="fil base" style="width:100%;"></span></span><span class="val">3.12</span></div>
+<div class="f12d-bar"><span class="lbl">基线 sustained</span><span class="trk"><span class="fil cap" style="width:73.4%;"></span></span><span class="val">2.29（−26.6%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 burst</span><span class="trk"><span class="fil ours" style="width:62.2%;"></span></span><span class="val">1.94（−37.8%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 sustained</span><span class="trk"><span class="fil both" style="width:47.8%;"></span></span><span class="val">1.49（−52.2%）</span></div>
+<div class="f12d-group">能量（mJ）</div>
+<div class="f12d-bar"><span class="lbl">基线 burst</span><span class="trk"><span class="fil base" style="width:97.5%;"></span></span><span class="val">88.58</span></div>
+<div class="f12d-bar"><span class="lbl">基线 sustained</span><span class="trk"><span class="fil cap" style="width:87.5%;"></span></span><span class="val">79.50（−10.3%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 burst</span><span class="trk"><span class="fil ours" style="width:100%;"></span></span><span class="val">90.87（+2.6%）</span></div>
+<div class="f12d-bar"><span class="lbl">本文 sustained</span><span class="trk"><span class="fil both" style="width:88.2%;"></span></span><span class="val">80.13（−9.5%）</span></div>
+</div>
+<div class="f12d-panel">
+<div class="f12d-h">② Table 3：同样 K=4，边界怎么选（MNV4@768，burst）</div>
+<div class="f12d-group">峰值电流（A）</div>
+<div class="f12d-bar"><span class="lbl">原始（不切）</span><span class="trk"><span class="fil base" style="width:100%;"></span></span><span class="val">3.12</span></div>
+<div class="f12d-bar"><span class="lbl">随机选边（3 个种子）</span><span class="trk"><span class="fil cap" style="width:84.9%;"></span></span><span class="val">2.65（2.50–2.74）</span></div>
+<div class="f12d-bar"><span class="lbl">等间隔选边</span><span class="trk"><span class="fil cap" style="width:80.4%;"></span></span><span class="val">2.51</span></div>
+<div class="f12d-bar"><span class="lbl">PAPR 引导（本文）</span><span class="trk"><span class="fil ours" style="width:62.2%;"></span></span><span class="val">1.94</span></div>
+<div class="f12d-group">延迟（ms）</div>
+<div class="f12d-bar"><span class="lbl">随机选边</span><span class="trk"><span class="fil cap" style="width:98.6%;"></span></span><span class="val">20.88</span></div>
+<div class="f12d-bar"><span class="lbl">等间隔选边</span><span class="trk"><span class="fil cap" style="width:100%;"></span></span><span class="val">21.17</span></div>
+<div class="f12d-bar"><span class="lbl">PAPR 引导（本文）</span><span class="trk"><span class="fil ours" style="width:97.8%;"></span></span><span class="val">20.70</span></div>
+<div class="f12d-note">等间隔把时间均分，可能一刀都没落在热点两侧；PAPR 引导先筛相交边再排序，峰值比等间隔低 29%，延迟反而更短。</div>
+</div>
+</div>
+<div class="f12d-cards">
+<div class="f12d-card"><b>3.12 → 1.94 A</b><span>峰值电流 −37.8%（MNV4@768，K=4 势垒）；PAPR_max 2.60 → 1.64</span></div>
+<div class="f12d-card"><b>+3.76%</b><span>延迟 19.95 → 20.70 ms；能量 88.58 → 90.87 mJ（+2.6%），平均功率 4.44 → 4.39 W 几乎不变</span></div>
+<div class="f12d-card"><b>≈173 mV</b><span>DVFS 余量（推算）= 1.18 A × 147 mV/A；Fig. 6 实测约 170 mV（3.45 V → 3.28 V）</span></div>
+<div class="f12d-card"><b>147 mV/A</b><span>斜率 k 的探索性拟合（Fig. 4）；关联而非因果，作者不主张可迁移到其他设备</span></div>
+<div class="f12d-card"><b>γ = 2.0</b><span>部署门限：PAPR_max ≥ 2.0 的配置峰值降 17–40%、延迟 +2–14%；低于 2.0 的配置延迟反而 +25–36%</span></div>
+<div class="f12d-card"><b>−0.31 pp</b><span>Top-1 最大变化（K=1）；K=4 时为 −0.19 pp，变化来自 Q–DQ 的量化噪声</span></div>
+</div>
+<div class="f12d-key">看这张图要抓住的一点：四个工作点互不支配——本文 burst 比基线 sustained 峰值更低、延迟更短，但能量更高；频率封顶是"省电"方案，分裂是"保延迟"方案，两者可以叠加到 1.49 A。而 Table 3 说明收益不来自"切了几刀"，而来自"切在哪里"：同样 4 刀，等间隔只能到 2.51 A。</div>
+</div>
 
 ## 10. 实验结果与证据
 

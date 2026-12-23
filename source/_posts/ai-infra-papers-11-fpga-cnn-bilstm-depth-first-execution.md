@@ -4,6 +4,7 @@ date: 2026-12-23 14:00:00
 categories: [论文精读, Depth-First 融合]
 tags: [论文精读, ai-infra-papers, AI-Infra, Depth-First, FPGA, CNN, 端侧, 算子融合]
 math: true
+mermaid: true
 ---
 
 > 论文：FPGA Acceleration of CNN-BiLSTM for EEG-Based Sleep Staging Featuring FFT-Based Non-Unit Stride Fast Convolution（Aaron Zhou, Yaqian Xu, Chen Chen, James Yen, Weihang Zheng, Mark Zhao, Mingzhe Sun, Naize Yang, Xilin Liu / University of Toronto；Andrew G. Richardson / University of Pennsylvania；IEEE OJCAS 2026，arXiv 2026-10）· [arXiv:2611.00669](https://arxiv.org/abs/2611.00669) · 代码：论文未给出公开代码链接 · 本文约 1.3 万字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（§I–§VI、Table I–V、Figure 1–14、Algorithm 1–2、Eq. (1)），该版本没有附录。
@@ -151,6 +152,36 @@ math: true
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文的"depth-first"指的是在分解算法内沿子卷积下标、在常规卷积内沿输出通道逐项算完再换下一项，以把工作集压到 $O(N)$ 或"一个通道的权重"；频域累加则是把 IFFT 推迟到所有子卷积求和之后。两者都不是跨层融合。</div>
 
+**图 A（§5）：整体机制——MCU 分块送入，FFT 引擎与卷积引擎按相位深度优先配合，频域累加完再做 IFFT；同一个卷积引擎还兼做常规卷积、全连接和 BiLSTM 的门运算**
+
+```mermaid
+graph LR
+    subgraph MCU[MCU 调度与数据存储器 BRAM]
+        IN["降采样相位输入 x_i<br/>L'=640 样本 / 相位"] --> BLK["overlap-save 分块<br/>重叠 106 / 前进 150 / 共 4 块"]
+    end
+    subgraph ACC[FPGA 加速器 10 MHz 权重时钟 25 MHz]
+        FFT["FFT 引擎<br/>256 点 DIT 单乘法器"] --> CMAC["卷积引擎 复数 MAC<br/>深度优先：先 i=0..11 再逐通道 c"]
+        CMAC --> YACC["频域累加器 Y_c[k]<br/>C_out×129 个复数"]
+        YACC --> PACK["两个实通道打包<br/>Y_2c + j·Y_2c+1"]
+        PACK --> IFFT["FFT 引擎做 IFFT<br/>每块每对通道 1 次"]
+        IFFT --> DROP["丢弃前 106 点<br/>保留 150 点有效输出"]
+        CMAC --> CONV["常规卷积 / 全连接<br/>按输出通道深度优先"]
+        LSTE["BiLSTM 引擎<br/>门矩阵乘交给卷积引擎<br/>LUT 共享 tanh / sigmoid"] --> CMAC
+    end
+    WM[("权重存储<br/>频域核 W_c,i 只存 129 点<br/>每块 0.77 MB")] -->|"权重流 25 MHz"| CMAC
+    BLK -->|"每块每个相位 256 点"| FFT
+    DROP --> OUT["第一层输出 y_c<br/>L_out=534"]
+    CONV --> OUT2["ReLU / 移位量化 / MaxPool<br/>写回数据存储器"]
+    classDef host fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    classDef fpga fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef mem fill:#ffe0b2,stroke:#ef6c00,color:#000;
+    class IN,BLK,OUT,OUT2 host;
+    class FFT,CMAC,YACC,PACK,IFFT,DROP,CONV,LSTE fpga;
+    class WM mem;
+```
+
+看这张图要抓住的一点：第一层的每个数据块要走"12 次 FFT → 128 个通道的复数乘加累加 → 64 次 IFFT"这条路，IFFT 被推迟到所有相位累加完之后，所以每块只做 1 轮 IFFT；而常规卷积、全连接和 BiLSTM 门运算都复用同一个卷积引擎，这是 DSP 只用 4 个的原因。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -225,6 +256,47 @@ $$K'=\lceil1280/12\rceil=107,\quad\text{重叠}=107-1=106,\quad H=256-106=150,\q
 **块数**【推演】：需要 534 个有效输出，第一块消耗 256 个降采样样本、之后每块新消耗 150 个。$534=150\times3+84$，所以需要 3 个满块加 1 个只产出 84 个有效输出的尾块，共 4 块。第 $b$ 块的窗口是降采样域样本 $[bH,\ bH+N-1]$，相邻窗口重叠 $N-H=106$ 个样本；第 0 块被丢弃的前 106 个输出对应不存在的历史样本。
 
 **权重存储**【推演】：频域核按共轭对称只存 $N/2+1=129$ 个复数，16 比特下每个输出通道每个相位 $129\times2\times2=516$ B，合计 $128\times12\times516=792{,}576$ B≈0.77 MB，而时域核只有 $128\times1280\times2=327{,}680$ B≈0.32 MB；增加约 0.45 MB，与论文"3 MB → 3.5 MB（16.7%）"一致（§IV-A）。
+
+<div class="fig-f11-b">
+<style>
+.fig-f11-b{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f11-b .f11b-title{font-weight:bold;margin-bottom:4px;}
+.fig-f11-b .f11b-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.fig-f11-b .f11b-legend span{display:inline-block;margin-right:12px;}
+.fig-f11-b .f11b-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f11-b .f11b-scroll{overflow-x:auto;border:1px solid #e0e0e0;border-radius:6px;background:#fff;padding:8px;}
+.fig-f11-b .f11b-canvas{position:relative;width:712px;height:182px;}
+.fig-f11-b .f11b-ruler{position:absolute;left:0;top:0;width:640px;height:18px;background:#e3f2fd;border:1px solid #90caf9;box-sizing:border-box;font-size:11px;line-height:16px;text-align:center;color:#222;}
+.fig-f11-b .f11b-pad{position:absolute;left:640px;top:0;width:66px;height:18px;background:repeating-linear-gradient(45deg,#eceff1,#eceff1 4px,#cfd8dc 4px,#cfd8dc 8px);border:1px dashed #90a4ae;box-sizing:border-box;}
+.fig-f11-b .f11b-tick{position:absolute;top:19px;font-size:10px;color:#555;transform:translateX(-50%);white-space:nowrap;}
+.fig-f11-b .f11b-blk{position:absolute;height:26px;font-size:11px;line-height:24px;white-space:nowrap;box-sizing:border-box;border:1px solid #777;}
+.fig-f11-b .f11b-blk .d{position:absolute;left:0;top:0;height:24px;background:#ef9a9a;border-right:1px solid #b71c1c;box-sizing:border-box;text-align:center;overflow:hidden;color:#3b0a0a;}
+.fig-f11-b .f11b-blk .v{position:absolute;top:0;height:24px;background:#c8e6c9;box-sizing:border-box;text-align:center;overflow:hidden;color:#1b3d1b;}
+.fig-f11-b .f11b-blk .p{position:absolute;top:0;height:24px;background:repeating-linear-gradient(45deg,#eceff1,#eceff1 4px,#cfd8dc 4px,#cfd8dc 8px);box-sizing:border-box;text-align:center;overflow:hidden;color:#555;}
+.fig-f11-b .f11b-brk{position:absolute;top:34px;font-size:10px;color:#5d1010;white-space:nowrap;text-align:center;}
+.fig-f11-b .f11b-flow{margin-top:8px;font-size:12px;color:#333;}
+.fig-f11-b .f11b-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f11b-title">图 B（§6.4）：分块卷积在降采样域的块布局——重叠 106 / 前进 150 / 有效输出 150，4 块覆盖 L_out=534</div>
+<div class="f11b-legend"><span><i class="f11b-sw" style="background:#e3f2fd;"></i>降采样域输入 x_i[m]（L'=640 个样本，每个相位一份）</span><span><i class="f11b-sw" style="background:#ef9a9a;"></i>窗口前 106 点：历史重叠，对应输出被绕回污染、丢弃</span><span><i class="f11b-sw" style="background:#c8e6c9;"></i>本块前进的 150 点：有效输出</span><span><i class="f11b-sw" style="background:#cfd8dc;"></i>零填充</span><span>横轴 1 px = 1 个样本</span></div>
+<div class="f11b-scroll">
+<div class="f11b-canvas">
+<div class="f11b-ruler">降采样域输入 x_i[m]，m = 0 … 639</div>
+<div class="f11b-pad"></div>
+<div class="f11b-tick" style="left:0;">0</div>
+<div class="f11b-tick" style="left:150px;">150</div>
+<div class="f11b-tick" style="left:300px;">300</div>
+<div class="f11b-tick" style="left:450px;">450</div>
+<div class="f11b-tick" style="left:640px;">640 = L'</div>
+<div class="f11b-blk" style="left:0;top:40px;width:256px;"><span class="d" style="width:106px;">块 0 · 丢 106</span><span class="v" style="left:106px;width:150px;">有效 150 → y[0..149]</span></div>
+<div class="f11b-blk" style="left:150px;top:76px;width:256px;"><span class="d" style="width:106px;">块 1 · 丢 106</span><span class="v" style="left:106px;width:150px;">有效 150 → y[150..299]</span></div>
+<div class="f11b-blk" style="left:300px;top:112px;width:256px;"><span class="d" style="width:106px;">块 2 · 丢 106</span><span class="v" style="left:106px;width:150px;">有效 150 → y[300..449]</span></div>
+<div class="f11b-blk" style="left:450px;top:148px;width:256px;"><span class="d" style="width:106px;">块 3 · 丢 106</span><span class="v" style="left:106px;width:84px;">有效 84</span><span class="p" style="left:190px;width:66px;">补零</span></div>
+</div>
+</div>
+<div class="f11b-flow">每个窗口宽 N=256，起点 b·150（b=0..3），所以相邻窗口重叠 N−H=106 个样本；块 0 窗口的前 106 点对应"不存在的历史样本"，块 3 的窗口超出 L'=640 的部分补零、对应的输出超出 L_out 不输出（534 = 150×3 + 84）。每块的频域流程：12 个相位各做 1 次 256 点 FFT（输入与通道无关，所有输出通道共享）→ 128 个通道做复数逐点乘加并累加 → 64 次 IFFT（两个实通道打包成复序列）→ 每次 IFFT 得到 2 个通道的 256 点 → 丢弃前 106 点、保留 150 点。</div>
+<div class="f11b-key">看这张图要抓住的一点：红色段既是"与上一块重叠的输入"，也是"要丢弃的输出"——overlap-save 用重复读取 106 个样本换取不做 overlap-add 的额外累加；每块只前进 150 个样本却产出 150 个有效输出，所以 4 块正好覆盖 534 个输出。</div>
+</div>
 
 ### 6.5 PoT 量化的位宽增长
 
@@ -305,6 +377,80 @@ $y[0]=1+6+6=13$，$y[1]=3+12+10=25$，$y[2]=5+18+14=37$，$y[3]=7+24+18=49$。
 **第六步：第 1 块**（降采样域样本 3..6，其中第一个样本 3 是上一块的重叠）：$x_0[3..6]=[7,9,0,0]$，$x_1[3..6]=[8,10,0,0]$。相位 0：$c[1]=7\cdot1+9\cdot2=25$；相位 1：$c[1]=8\cdot3=24$；相加 $49=y[3]$ ✓。$m=2,3$ 的结果用到补零的样本，超出 $L_{out}$，不输出。
 
 **手推结论**：（1）前补零使短核的线性卷积输出与长核对齐在同一个 $m$ 上；（2）被丢弃的永远是每块的前 $K'-1$ 个点；（3）相位之间在频域（这里为简洁直接在"循环卷积结果"域）累加与在时域累加等价。被淘汰的做法是"不分解、直接做 $N$ 点 FFT 再取步长"——在 $N=4$ 下它只能得到 1 个不绕回的输出，而且要算出 4 个输出再丢 3 个。
+
+<div class="fig-f11-c">
+<style>
+.fig-f11-c{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f11-c .f11c-title{font-weight:bold;margin-bottom:4px;}
+.fig-f11-c .f11c-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.fig-f11-c .f11c-legend span{display:inline-block;margin-right:12px;}
+.fig-f11-c .f11c-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f11-c .f11c-ref{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:6px 10px;font-size:12px;margin-bottom:8px;}
+.fig-f11-c .f11c-steps{display:flex;flex-wrap:wrap;gap:10px;}
+.fig-f11-c .f11c-step{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;flex:1 1 230px;min-width:230px;}
+.fig-f11-c .f11c-step-h{font-weight:bold;font-size:12px;margin-bottom:4px;}
+.fig-f11-c .f11c-line{font-size:12px;margin:3px 0;}
+.fig-f11-c .f11c-vec{display:inline-grid;gap:3px;vertical-align:middle;margin-right:4px;}
+.fig-f11-c .f11c-vec i{display:block;min-width:24px;height:24px;line-height:24px;text-align:center;font-style:normal;font-size:11px;border:1px solid #999;border-radius:3px;background:#eceff1;padding:0 2px;}
+.fig-f11-c .f11c-vec i.ph0{background:#e3f2fd;}
+.fig-f11-c .f11c-vec i.ph1{background:#ffe0b2;}
+.fig-f11-c .f11c-vec i.on{background:#ffe082;box-shadow:inset 0 0 0 2px #f9a825;}
+.fig-f11-c .f11c-vec i.bad{background:#ef9a9a;color:#5d1010;}
+.fig-f11-c .f11c-vec i.ok{background:#c8e6c9;}
+.fig-f11-c .f11c-vec i.zero{background:#eceff1;color:#777;border-style:dashed;}
+.fig-f11-c .f11c-vec i.dim{opacity:.5;}
+.fig-f11-c .f11c-sum{margin-top:10px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f11-c .f11c-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f11c-title">图 C（§7.3）：最小例子手推——x=[1..10]、w=[1,3,2]、S=2、N=4：分解 → 反转补零 → 分块（重叠 1 / 前进 3 / 有效 3）→ 两相位循环卷积 → 累加并丢弃 → 第 1 块</div>
+<div class="f11c-legend"><span><i class="f11c-sw" style="background:#e3f2fd;"></i>相位 0（x 的偶数位置）</span><span><i class="f11c-sw" style="background:#ffe0b2;"></i>相位 1（x 的奇数位置）</span><span><i class="f11c-sw" style="background:#ffe082;"></i>本步新产生的元素</span><span><i class="f11c-sw" style="background:#ef9a9a;"></i>绕回污染 / 被丢弃</span><span><i class="f11c-sw" style="background:#c8e6c9;"></i>与直接卷积一致的有效输出</span><span><i class="f11c-sw" style="background:#eceff1;"></i>补零</span></div>
+<div class="f11c-ref"><b>对照答案</b>（直接计算）：L_out=⌊(10−3)/2⌋+1=4，y[n]=x[2n]+3x[2n+1]+2x[2n+2] → y = <span class="f11c-vec" style="grid-template-columns:repeat(4,28px);"><i class="ok">13</i><i class="ok">25</i><i class="ok">37</i><i class="ok">49</i></span> 下面六步必须把它算出来。</div>
+<div class="f11c-steps">
+<div class="f11c-step">
+<div class="f11c-step-h">第 1 步：分解（Algorithm 1）</div>
+<div class="f11c-line">x = <span class="f11c-vec" style="grid-template-columns:repeat(10,24px);"><i class="ph0">1</i><i class="ph1">2</i><i class="ph0">3</i><i class="ph1">4</i><i class="ph0">5</i><i class="ph1">6</i><i class="ph0">7</i><i class="ph1">8</i><i class="ph0">9</i><i class="ph1">10</i></span></div>
+<div class="f11c-line">相位 0：x₀ = <span class="f11c-vec" style="grid-template-columns:repeat(5,28px);"><i class="ph0">1</i><i class="ph0">3</i><i class="ph0">5</i><i class="ph0">7</i><i class="ph0">9</i></span> w₀ = [w₀,w₂] = <span class="f11c-vec" style="grid-template-columns:repeat(2,28px);"><i class="ph0">1</i><i class="ph0">2</i></span></div>
+<div class="f11c-line">相位 1：x₁ = <span class="f11c-vec" style="grid-template-columns:repeat(5,28px);"><i class="ph1">2</i><i class="ph1">4</i><i class="ph1">6</i><i class="ph1">8</i><i class="ph1">10</i></span> w₁ = [w₁] = <span class="f11c-vec" style="grid-template-columns:repeat(1,28px);"><i class="ph1">3</i></span></div>
+</div>
+<div class="f11c-step">
+<div class="f11c-step-h">第 2 步：时间反转 + 前补零到 K'=2</div>
+<div class="f11c-line">w₀ = <span class="f11c-vec" style="grid-template-columns:repeat(2,28px);"><i>1</i><i>2</i></span> → 反转 → <span class="f11c-vec" style="grid-template-columns:repeat(2,28px);"><i>2</i><i>1</i></span></div>
+<div class="f11c-line">w₁ = <span class="f11c-vec" style="grid-template-columns:repeat(1,28px);"><i>3</i></span> → 反转 → <span class="f11c-vec" style="grid-template-columns:repeat(1,28px);"><i>3</i></span> → 前补零 → <span class="f11c-vec" style="grid-template-columns:repeat(2,28px);"><i class="on">0</i><i>3</i></span></div>
+<div class="f11c-line">补零在反转后的<b>前面</b>（即原子核的末尾），使短核与长核的线性卷积输出对齐到同一个 m。</div>
+</div>
+<div class="f11c-step">
+<div class="f11c-step-h">第 3 步：分块参数（N=4）</div>
+<div class="f11c-line">K'=⌈3/2⌉=2 → 重叠 = K'−1 = <b>1</b>，前进 H = N−1 = <b>3</b>，有效 = N−K'+1 = <b>3</b></div>
+<div class="f11c-line">需要 4 个输出：4 = 3 + 1 → <b>2 块</b>（1 个满块 + 1 个尾块）</div>
+<div class="f11c-line">x₀ 补零到 7 点：m = <span class="f11c-vec" style="grid-template-columns:repeat(7,28px);"><i class="ph0">1</i><i class="ph0">3</i><i class="ph0">5</i><i class="on">7</i><i class="ph0">9</i><i class="zero">0</i><i class="zero">0</i></span></div>
+<div class="f11c-line">块 0 窗口 m=0..3，块 1 窗口 m=3..6；黄色格 m=3 就是两块重叠的那 1 个样本。</div>
+</div>
+<div class="f11c-step">
+<div class="f11c-step-h">第 4 步：第 0 块（窗口 m=0..3）的两相位循环卷积</div>
+<div class="f11c-line">相位 0：[1,3,5,7] ⊛ [2,1,0,0]</div>
+<div class="f11c-line"><span class="f11c-vec" style="grid-template-columns:repeat(4,44px);"><i class="bad">m0: 9</i><i>7</i><i>13</i><i>19</i></span></div>
+<div class="f11c-line">m=0：1·2 + <span style="background:#ef9a9a;">7·1</span> = 9（7 绕回，污染）</div>
+<div class="f11c-line">相位 1：[2,4,6,8] ⊛ [0,3,0,0]</div>
+<div class="f11c-line"><span class="f11c-vec" style="grid-template-columns:repeat(4,44px);"><i class="bad">m0: 24</i><i>6</i><i>12</i><i>18</i></span></div>
+<div class="f11c-line">m=0：<span style="background:#ef9a9a;">8·3</span> = 24（8 绕回，污染）；m=1..3 分别为 2·3、4·3、6·3</div>
+</div>
+<div class="f11c-step">
+<div class="f11c-step-h">第 5 步：逐点累加，丢弃前 K'−1=1 点</div>
+<div class="f11c-line"><span class="f11c-vec" style="grid-template-columns:repeat(4,62px);"><i class="bad">m0: 33 丢</i><i class="ok">13 = y[0]</i><i class="ok">25 = y[1]</i><i class="ok">37 = y[2]</i></span></div>
+<div class="f11c-line">m=0：9+24=33（丢弃）；m=1：7+6=13 ✓；m=2：13+12=25 ✓；m=3：19+18=37 ✓</div>
+<div class="f11c-line">真实硬件上这一步发生在频域：Y_c[k] = Σ_i X_i[k]·W_{c,i}[k]，全部 i 加完才做一次 IFFT。</div>
+</div>
+<div class="f11c-step">
+<div class="f11c-step-h">第 6 步：第 1 块（窗口 m=3..6，m=3 是重叠）</div>
+<div class="f11c-line">x₀[3..6] = <span class="f11c-vec" style="grid-template-columns:repeat(4,28px);"><i class="ph0">7</i><i class="ph0">9</i><i class="zero">0</i><i class="zero">0</i></span> x₁[3..6] = <span class="f11c-vec" style="grid-template-columns:repeat(4,28px);"><i class="ph1">8</i><i class="ph1">10</i><i class="zero">0</i><i class="zero">0</i></span></div>
+<div class="f11c-line">相位 0：c[1] = 7·1 + 9·2 = 25；相位 1：c[1] = 8·3 = 24</div>
+<div class="f11c-line"><span class="f11c-vec" style="grid-template-columns:repeat(4,62px);"><i class="bad">m0: 丢</i><i class="ok">49 = y[3]</i><i class="zero">超出 L_out</i><i class="zero">超出 L_out</i></span></div>
+<div class="f11c-line">m=2,3 用到补零样本，对应输出超出 L_out=4，不输出。</div>
+</div>
+</div>
+<div class="f11c-sum"><b>手推结论</b>：（1）前补零让短核与长核的输出对齐在同一个 m；（2）每块永远丢弃前 K'−1 个点；（3）相位之间在频域累加与时域累加等价。拼起来 y = [13, 25, 37, 49]，与直接卷积一致。被淘汰的做法：不分解、直接做 N=4 点 FFT 再取步长——只能得到 1 个不绕回的输出，而且要算 4 个再丢 3 个。把数字换成真实规模，就是 K'=107、重叠 106、前进 150、有效 150、4 块。</div>
+<div class="f11c-key">看这张图要抓住的一点：红色格子永远出现在每块的前 K'−1 个位置（例子中是 1 个，真实层是 106 个），绿色格子随之前进 H 个；两个相位各自做循环卷积后逐点相加，与先把所有相位在频域加完再做一次 IFFT 完全等价——这就是"频域累加、每块一次 IFFT"的由来。</div>
+</div>
 
 ## 8. 深入工程实现
 
@@ -411,6 +557,70 @@ assert np.allclose(strided_conv_fft(x, w, S=2, N=4), [[13, 25, 37, 49]])
 - **功耗**：FFT 引擎用 1 个乘法器、卷积引擎用少量 DSP，总 DSP 仅 4 个；低时钟 + 引擎复用 → 11 mW。
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：频域累加带来的是算法量收益（20.5×），实测只兑现到 7.09×，瓶颈从乘加转到了权重传输；0.91 GOPS/W/DSP 是"常规等效运算量"口径下的数字，比较时要看清分母与分子。</div>
+
+<div class="fig-f11-d">
+<style>
+.fig-f11-d{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f11-d .f11d-title{font-weight:bold;margin-bottom:4px;}
+.fig-f11-d .f11d-legend{font-size:12px;color:#444;margin-bottom:10px;}
+.fig-f11-d .f11d-legend span{display:inline-block;margin-right:12px;}
+.fig-f11-d .f11d-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f11-d .f11d-panels{display:flex;flex-wrap:wrap;gap:14px;}
+.fig-f11-d .f11d-panel{flex:1 1 300px;min-width:300px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;}
+.fig-f11-d .f11d-h{font-weight:bold;margin-bottom:6px;}
+.fig-f11-d .f11d-group{font-size:12px;color:#555;margin-top:8px;font-weight:bold;}
+.fig-f11-d .f11d-bar{display:flex;align-items:center;margin:3px 0;}
+.fig-f11-d .f11d-bar .lbl{width:190px;flex:none;font-size:12px;}
+.fig-f11-d .f11d-bar .trk{flex:1;background:#eceff1;border-radius:3px;height:16px;min-width:100px;}
+.fig-f11-d .f11d-bar .fil{height:16px;border-radius:3px;display:block;min-width:2px;}
+.fig-f11-d .f11d-bar .fil.base{background:#ef9a9a;}
+.fig-f11-d .f11d-bar .fil.mid{background:#ffe082;}
+.fig-f11-d .f11d-bar .fil.new{background:#a5d6a7;}
+.fig-f11-d .f11d-bar .fil.part{background:#90caf9;}
+.fig-f11-d .f11d-bar .val{margin-left:6px;font-size:12px;white-space:nowrap;}
+.fig-f11-d .f11d-note{font-size:12px;color:#555;margin-top:2px;}
+.fig-f11-d .f11d-cards{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;}
+.fig-f11-d .f11d-card{flex:1 1 170px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f11-d .f11d-card b{display:block;font-size:18px;}
+.fig-f11-d .f11d-card span{font-size:12px;color:#555;}
+.fig-f11-d .f11d-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f11d-title">图 D（§9）：算法量 20.5× vs 实测 7.09×——频域累加把乘法数压到 1/20，但权重传输吃掉了一半以上的收益；整网 AF 1.859，功耗 11 mW</div>
+<div class="f11d-legend"><span><i class="f11d-sw" style="background:#ef9a9a;"></i>直接卷积 / 常规实现理想延迟</span><span><i class="f11d-sw" style="background:#ffe082;"></i>分解 + FFT、时域累加</span><span><i class="f11d-sw" style="background:#a5d6a7;"></i>频域累加（本文）/ 实测延迟</span><span><i class="f11d-sw" style="background:#90caf9;"></i>频域累加的三个组成部分</span><span>每组按组内最大值归一化</span></div>
+<div class="f11d-panels">
+<div class="f11d-panel">
+<div class="f11d-h">① 第一层实数乘法数（瓶颈层 L=7680, K=1280, S=12, C_out=128；4 块合计）</div>
+<div class="f11d-bar"><span class="lbl">直接卷积 L_out·K·C_out</span><span class="trk"><span class="fil base" style="width:100%;"></span></span><span class="val">87,490,560</span></div>
+<div class="f11d-bar"><span class="lbl">分解 + FFT、时域累加</span><span class="trk"><span class="fil mid" style="width:16.5%;"></span></span><span class="val">≈14.4 M → 6.1×</span></div>
+<div class="f11d-bar"><span class="lbl">频域累加（本文）</span><span class="trk"><span class="fil new" style="width:4.9%;"></span></span><span class="val">4,265,984 → 20.5×</span></div>
+<div class="f11d-group">其中（频域累加的三个组成部分）</div>
+<div class="f11d-bar"><span class="lbl">输入 FFT：4 块 × 12 次 256 点</span><span class="trk"><span class="fil part" style="width:0.2%;"></span></span><span class="val">172,032</span></div>
+<div class="f11d-bar"><span class="lbl">频域乘法：128×12×129 个复数乘</span><span class="trk"><span class="fil part" style="width:3.6%;"></span></span><span class="val">3,176,448</span></div>
+<div class="f11d-bar"><span class="lbl">IFFT：4 块 × 64 次（成对打包）</span><span class="trk"><span class="fil part" style="width:1.0%;"></span></span><span class="val">917,504</span></div>
+<div class="f11d-note">IFFT 从时域累加的 768 次/块降到 64 次/块，是 6.1× → 20.5× 的来源</div>
+</div>
+<div class="f11d-panel">
+<div class="f11d-h">② 延迟（10 MHz 系统时钟 / 25 MHz 权重时钟，Table III）</div>
+<div class="f11d-group">第一 Shape 卷积层（FFT 路径）</div>
+<div class="f11d-bar"><span class="lbl">常规实现理想最短延迟</span><span class="trk"><span class="fil base" style="width:100%;"></span></span><span class="val">4.37 s</span></div>
+<div class="f11d-bar"><span class="lbl">实测延迟</span><span class="trk"><span class="fil new" style="width:14.1%;"></span></span><span class="val">0.617 s → AF 7.09×</span></div>
+<div class="f11d-note">7.09× 低于算法量比值 20.5×：权重传输占了 FFT 卷积流水线的关键路径</div>
+<div class="f11d-group">整网（含 Detail 卷积三组 2.469 s、BiLSTM 0.360 s 等）</div>
+<div class="f11d-bar"><span class="lbl">常规实现理想最短延迟</span><span class="trk"><span class="fil base" style="width:100%;"></span></span><span class="val">7.74 s</span></div>
+<div class="f11d-bar"><span class="lbl">实测延迟</span><span class="trk"><span class="fil new" style="width:53.8%;"></span></span><span class="val">4.162 s → AF 1.859</span></div>
+<div class="f11d-note">第一层只占整网 15%，Detail 卷积层（无 FFT）占 59%</div>
+</div>
+</div>
+<div class="f11d-cards">
+<div class="f11d-card"><b>11 mW</b><span>10 MHz 动态功耗（实测，仿真 9 mW），对应 3.64 GOPS/W</span></div>
+<div class="f11d-card"><b>0.91 GOPS/W/DSP</b><span>= 3.64 / 4 个 DSP；注意分子是"常规等效运算量"口径</span></div>
+<div class="f11d-card"><b>4.53×</b><span>分块 + 深度优先使数据存储器 BRAM 下降；整系统 BRAM 占用 38%</span></div>
+<div class="f11d-card"><b>LUT 3065 / DSP 4</b><span>引擎复用（卷积、全连接、频域乘加、BiLSTM 门）换来的小面积</span></div>
+<div class="f11d-card"><b>2.74× / 2.27×</b><span>访存减少约 1.65 亿次（2.74×）；整网运算量降 2.27×（FFT 只用于第一层）</span></div>
+<div class="f11d-card"><b>≈45.8 mJ</b><span>每次推理能量 11 mW × 4.162 s</span></div>
+</div>
+<div class="f11d-key">看这张图要抓住的一点：左图的 20.5× 是"只计实数乘法"的算法量比值，右图的 7.09× 才是硬件兑现的部分，差额来自权重流（每块 0.77 MB 频域核）跟不上流水线；而整网 AF 1.859 说明算法收益只覆盖了长核的第一层，占大头的 Detail 卷积与 BiLSTM 仍接近或低于常规速度，所以 11 mW 的低功耗来自低时钟与引擎复用，而不是全面加速。</div>
+</div>
 
 ## 10. 实验结果与证据
 

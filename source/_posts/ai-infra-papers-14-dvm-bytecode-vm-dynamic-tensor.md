@@ -117,17 +117,48 @@ mermaid: true
 | 内核/决策缓存 | 需要，随 shape 数增长 | 不缓存（动态场景），内存高效【原文 §3】 |
 
 ```mermaid
-flowchart LR
-  subgraph 传统编译
-    A1[图捕获] --> A2[图级优化] --> A3[IR lowering] --> A4["候选内核 + 硬件实测"] --> A5[机器码生成/加载] --> A6[设备执行]
+graph LR
+  subgraph TRAD["传统编译"]
+    A1["图捕获"] --> A2["图级优化"] --> A3["IR lowering"] --> A4["候选内核 + 硬件实测"] --> A5["机器码生成/加载"] --> A6["设备执行"]
   end
-  subgraph DVM
-    B1["基本算子图 + 真实 shape"] --> B2["融合决策: 符号推导 / 流式"] --> B3[Algorithm 1 tiling] --> B4["字节码编码 Header+Body"] --> B5[Host→Device 发送字节码]
-    B5 --> B6["每个 AI Core: Scalar 解码"] --> B7[Vector / Cube / DMA 执行虚拟指令]
+  subgraph DVMG["DVM"]
+    B1["基本算子图 + 真实 shape"] --> B2["融合决策: 符号推导 / 流式"] --> B3["Algorithm 1 tiling"] --> B4["字节码编码 Header+Body"] --> B5["Host→Device 发送字节码"]
+    B5 --> B6["每个 AI Core: Scalar 解码"] --> B7["Vector / Cube / DMA 执行虚拟指令"]
   end
 ```
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：DVM 的所有创新都服务于一个不等式——<b>每个实例的编码时间 ≪ 该实例的运行时间，或编码下一算子的时间 ≤ 执行当前算子的时间</b>。只要这个不等式成立，运行时编译就从"服务期不可接受的停顿"变成"可忽略的 Host 侧开销"。</div>
+
+图 A（§5）：Host 侧"tiling → 编码"与 Device 侧"Scalar 解码 → 三个单元执行"的结构图，标出每条边上传的是什么。蓝色为 Host 侧编译逻辑，橙色为 AI Core 内的执行单元，绿色为存储层次。
+
+```mermaid
+graph LR
+  subgraph HOST["Host 侧：每个实例编码 0.05–0.11 ms（Table 4 最大编码时间）"]
+    G["基本算子图 G + 真实 shape"] --> T["Algorithm 1 ShapeTiling：无硬件实测，按局部内存 M 与核数 N 剪枝 → tile 化的图 G'"]
+    T --> ENC["字节码编码：header（KernelType、CodeSize、TileNum）+ body（Insn_ID、Insn_Len、src、dst、ComputeSize、附加信息），自动插入同步"]
+  end
+  subgraph DEV["Device 侧：SPMD，每个 AI Core 运行一份虚拟机（Algorithm 2）"]
+    VM["Scalar 单元：按 Insn_ID 查表得到虚拟指令函数，p += Insn_Len 逐条解码"]
+    VM -->|"访存类指令额外接收 tile ID i，用于算全局地址"| DMA["DMA 单元：Load / ViewLoad / Store / ViewStore"]
+    VM --> CUBE["Cube 单元：矩阵 tile 指令（二维输出对齐内建指令）"]
+    VM --> VEC["Vector 单元：向量 tile 指令（Add、Broadcast 等）"]
+    DMA --> LM[("Local Memory：tile 大小上限 = M / 活跃算子峰值")]
+    CUBE --> LM
+    VEC --> LM
+    LM --> DMA
+  end
+  ENC -->|"发送字节码程序：只在内存中，不生成也不加载文件"| VM
+  GM[("Global Memory")] -->|"Load / ViewLoad：Global → Local，搬运时顺带完成布局转换"| DMA
+  DMA -->|"Store / ViewStore：Local → Global 写回"| GM
+  classDef host fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef unit fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef mem fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  class G,T,ENC host;
+  class VM,DMA,CUBE,VEC unit;
+  class LM,GM mem;
+```
+
+*看图要点：Host 只做"决定 tile 怎么切、每条指令带什么参数"这两件标量运算，产物是一段可发送的字节码；真正耗时的机器码生成与加载被彻底去掉。设备端每个核用同一份字节码、靠 tile ID 处理不同数据——这就是"编码时间 ≪ 运行时间"的结构性来源。*
 
 ## 6. 数学建模与公式推导
 
@@ -304,6 +335,89 @@ function vm(P, I):                               # I: 指令 ID -> 虚拟指令�
 
 此外在 3 与 6 之间、6 与 7 之间由编码器自动插入同步操作（Cube 单元与 Vector 单元、Vector 单元与 DMA 之间的依赖）【原文 §4.2 末段、§2.1】。每个 tile 共 7 条虚拟指令外加同步指令；若按标量级指令展开，仅矩阵乘就需要 $300\times256\times256\approx1.97\times10^{7}$ 次乘加对应的标量操作，这就是 5.2 所述"tile 级指令数更少"的直观来源。
 
+<div class="f14-figb">
+<style>
+.f14-figb{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f14-figb-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f14-figb-lg{font-size:12px;color:#222;margin:4px 0 8px}
+.f14-figb-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 8px;padding:0;border:1px solid #777;border-radius:2px}
+.f14-figb-cols{display:flex;flex-wrap:wrap;gap:10px}
+.f14-figb-col{flex:1 1 200px;min-width:200px;border:1px solid #e0e0e0;background:#fff;border-radius:6px;padding:8px}
+.f14-figb-col h4{margin:0 0 6px;font-size:12px;color:#222}
+.f14-figb-op{display:flex;align-items:center;gap:6px;border:1px solid #cfd8dc;border-radius:4px;padding:3px 6px;margin:3px 0;background:#fafafa;color:#222}
+.f14-figb-op i{font-style:normal;font-size:10px;padding:1px 4px;border-radius:3px;color:#222;white-space:nowrap}
+.f14-figb-dma{background:#ffe0b2;border:1px solid #ef6c00}
+.f14-figb-cube{background:#c8e6c9;border:1px solid #2e7d32}
+.f14-figb-vec{background:#e3f2fd;border:1px solid #1565c0}
+.f14-figb-sync{border:1px dashed #c62828;background:#ffcdd2;color:#222;border-radius:4px;padding:3px 6px;margin:3px 0;font-size:11px}
+.f14-figb-hdr{display:flex;gap:3px;margin:4px 0 6px}
+.f14-figb-hdr span{background:#cfd8dc;border:1px solid #546e7a;border-radius:3px;padding:3px 4px;font-size:11px;color:#222;white-space:nowrap}
+.f14-figb-rec{display:flex;gap:2px;margin:3px 0}
+.f14-figb-rec span{border-radius:2px;padding:3px 3px;font-size:10px;color:#222;border:1px solid #777;text-align:center;white-space:nowrap}
+.f14-figb-id{background:#e3f2fd;border-color:#1565c0}
+.f14-figb-len{background:#eceff1;border-color:#607d8b}
+.f14-figb-addr{background:#ffe0b2;border-color:#ef6c00}
+.f14-figb-cs{background:#c8e6c9;border-color:#2e7d32}
+.f14-figb-ex{background:#ffe082;border-color:#f9a825}
+.f14-figb-syncrec{background:#ef9a9a;border-color:#c62828;flex:1}
+.f14-figb-p{font-size:11px;color:#222;margin:4px 0;border-left:3px solid #1565c0;padding-left:6px}
+.f14-figb-step{border:1px solid #b0bec5;background:#eceff1;border-radius:4px;padding:4px 6px;margin:4px 0;color:#222}
+.f14-figb-step b{font-size:12px}
+.f14-figb-step.on{border-color:#1565c0;background:#e3f2fd}
+.f14-figb-step.br{border-color:#ef6c00;background:#ffe0b2}
+.f14-figb-ar{color:#555;text-align:center;font-size:11px}
+.f14-figb-note{font-size:12px;color:#222;margin-top:8px}
+</style>
+<div class="f14-figb-title">图 B（§7.1 / §7.3 第 3–4 步）：算子程序 → 字节码（编码字段布局）→ NPU 虚拟指令（解码）的三段式数据流</div>
+<div class="f14-figb-lg">字段图例：<span class="f14-figb-sw f14-figb-id" style="margin-left:0"></span>Insn_ID<span class="f14-figb-sw f14-figb-len"></span>Insn_Len<span class="f14-figb-sw f14-figb-addr"></span>src / dst tile 地址<span class="f14-figb-sw f14-figb-cs"></span>ComputeSize<span class="f14-figb-sw f14-figb-ex"></span>附加信息（如 Select 的 cond）<span class="f14-figb-sw f14-figb-syncrec"></span>自动插入的同步记录<span class="f14-figb-sw" style="background:#cfd8dc;border-color:#546e7a"></span>header 字段</div>
+<div class="f14-figb-cols">
+<div class="f14-figb-col">
+<h4>① 算子程序（Host）：融合算子 addmm，本实例 M=300，输出按 128×128 切成 6 个 tile</h4>
+<div class="f14-figb-op"><span>1 ViewLoad(A_t ← A)</span><i class="f14-figb-dma">DMA</i></div>
+<div class="f14-figb-op"><span>2 ViewLoad(B_t ← B)</span><i class="f14-figb-dma">DMA</i></div>
+<div class="f14-figb-op"><span>3 MatMul(C_t = A_t · B_t)</span><i class="f14-figb-cube">Cube</i></div>
+<div class="f14-figb-sync">Sync ①（编码器自动插入：Cube → Vector 依赖）</div>
+<div class="f14-figb-op"><span>4 Load(bias_t ← bias + c₀)</span><i class="f14-figb-dma">DMA</i></div>
+<div class="f14-figb-op"><span>5 Broadcast(bias2d)</span><i class="f14-figb-vec">Vector</i></div>
+<div class="f14-figb-op"><span>6 Add(out_t = C_t + bias2d)</span><i class="f14-figb-vec">Vector</i></div>
+<div class="f14-figb-sync">Sync ②（编码器自动插入：Vector → DMA 依赖）</div>
+<div class="f14-figb-op"><span>7 ViewStore(Y ← out_t)</span><i class="f14-figb-dma">DMA</i></div>
+<div style="font-size:11px;color:#444;margin-top:4px">每个 tile 7 条虚拟指令 + 同步指令；6 个 tile 共用同一份指令序列，差别只在 tile ID</div>
+</div>
+<div class="f14-figb-col">
+<h4>② 字节码程序 = header + body（只在内存中，不生成/不加载文件）</h4>
+<div class="f14-figb-hdr"><span>KernelType = Mix</span><span>CodeSize = body 字节数</span><span>TileNum = 6</span></div>
+<div style="font-size:11px;color:#444">body：每条操作一个记录，字段依次为</div>
+<div class="f14-figb-rec"><span class="f14-figb-id">Insn_ID</span><span class="f14-figb-len">Insn_Len</span><span class="f14-figb-addr">src[]</span><span class="f14-figb-addr">dst[]</span><span class="f14-figb-cs">ComputeSize</span><span class="f14-figb-ex">extras</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 1</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">A 基址 + r₀·K</span><span class="f14-figb-addr">A_t</span><span class="f14-figb-cs">[mᵢ, 256]</span><span class="f14-figb-ex">stride</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 2</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">B 基址 + c₀</span><span class="f14-figb-addr">B_t</span><span class="f14-figb-cs">[256, 128]</span><span class="f14-figb-ex">stride</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 3</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">A_t, B_t</span><span class="f14-figb-addr">C_t</span><span class="f14-figb-cs">mᵢ·128·256</span><span class="f14-figb-ex">—</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-syncrec">Sync ①</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 4</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">bias + c₀</span><span class="f14-figb-addr">bias_t</span><span class="f14-figb-cs">128</span><span class="f14-figb-ex">—</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 5</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">bias_t</span><span class="f14-figb-addr">bias2d</span><span class="f14-figb-cs">mᵢ × 128</span><span class="f14-figb-ex">M=1, N=128</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 6</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">C_t, bias2d</span><span class="f14-figb-addr">out_t</span><span class="f14-figb-cs">mᵢ × 128</span><span class="f14-figb-ex">—</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-syncrec">Sync ②</span></div>
+<div class="f14-figb-rec"><span class="f14-figb-id">op 7</span><span class="f14-figb-len">len</span><span class="f14-figb-addr">out_t</span><span class="f14-figb-addr">Y + r₀·N + c₀</span><span class="f14-figb-cs">[mᵢ, 128]</span><span class="f14-figb-ex">stride</span></div>
+<div class="f14-figb-p">指针 p 从 body 起始地址出发；每解码一条记录，p += Insn_Len；到 body 边界即本 tile 结束。</div>
+</div>
+<div class="f14-figb-col">
+<h4>③ 解码（Device）：每个 AI Core 运行一份 Algorithm 2</h4>
+<div class="f14-figb-step"><b>核间均分</b>：m = ⌈M / N⌉ = ⌈6 / 4⌉ = 2，本核负责 tile 区间 [m·id, min(M, m·(id+1)))</div>
+<div class="f14-figb-ar">▼ 对区间内每个 tile</div>
+<div class="f14-figb-step"><b>p ← body 起始地址</b></div>
+<div class="f14-figb-step on"><b>b ← 地址 p 处的操作字节码</b></div>
+<div class="f14-figb-ar">▼</div>
+<div class="f14-figb-step on"><b>f ← I[b.Insn_ID]</b>：查指令表，得到预编译的虚拟指令函数</div>
+<div class="f14-figb-ar">▼ 按指令类型分派</div>
+<div class="f14-figb-step br"><b>访存类：f(b, i)</b> — 额外传入 tile ID i，由 i 算出 r₀ = 128·⌊i/2⌋、mᵢ = min(128, 300 − 128·⌊i/2⌋)、c₀ = 128·(i mod 2)，再得到全局地址</div>
+<div class="f14-figb-step br"><b>计算类：f(b)</b> — Cube / Vector 单元在 Local Memory 上执行一个 tile 的计算</div>
+<div class="f14-figb-ar">▼</div>
+<div class="f14-figb-step"><b>p += b.Insn_Len</b>，回到"读出 b"；p 到达 body 边界 → 进入下一个 tile</div>
+</div>
+</div>
+<div class="f14-figb-note">看这张图要抓住的一点：header 只回答"这是什么内核、多长、几个 tile"，body 里每条记录只回答"调哪个预编译函数、操作哪些 tile 地址、多大"——没有任何机器码。tile 相关的全部变化（mᵢ、地址）都在解码时由 tile ID 现场算出，所以 M 从 300 变成 1 时指令序列一字不改，只改字段数值。</div>
+</div>
+
 **第 4 步：设备端解码（Algorithm 2）。** $N=4$、$M=6$，$m=\lceil6/4\rceil=2$：
 
 | AI Core id | tile 区间 $[m\cdot id,\ \min(M,\ m\cdot(id+1)))$ | 实际 tile | 行块 / 列块 |
@@ -315,14 +429,108 @@ function vm(P, I):                               # I: 指令 ID -> 虚拟指令�
 
 对 tile $i=4$（$r_0=256$，$m_i=44$，$c_0=0$）：指针 $p$ 从 body 起始处出发，读出指令 1，`Insn_ID` 查表得到 `ViewLoad` 函数，因是访存指令以 $(b,4)$ 调用——函数内由 $i=4$ 算出 $r_0=256$、$m_i=44$，从 $A+256\times256$ 处按行搬 44 行；$p\mathrel{+}=\mathsf{Insn\_Len}$；依次执行到指令 7 后 $p$ 到达 body 边界，进入下一个 tile。
 
+<div class="f14-figc">
+<style>
+.f14-figc{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f14-figc-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f14-figc-lg{font-size:12px;color:#222;margin:4px 0 8px}
+.f14-figc-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 8px;padding:0;border:1px solid #777;border-radius:2px}
+.f14-figc-card{border:1px solid #e0e0e0;background:#fff;border-radius:6px;padding:8px 10px;margin:8px 0}
+.f14-figc-card h4{margin:0 0 6px;font-size:12px;color:#222}
+.f14-figc-scroll{overflow-x:auto}
+.f14-figc-row{display:flex;align-items:center;gap:10px;min-width:560px}
+.f14-figc-grid{display:grid;grid-template-columns:36px 118px 118px;grid-template-rows:22px 52px 52px 22px;gap:3px}
+.f14-figc-hd{display:flex;align-items:center;justify-content:center;font-size:11px;color:#222;background:#fff}
+.f14-figc-t{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;border:2px solid #1565c0;background:#e3f2fd;border-radius:4px;color:#222}
+.f14-figc-t b{font-size:12px}
+.f14-figc-t.on{background:#ffe082;border-color:#f9a825}
+.f14-figc-t.idle{background:#eceff1;border-color:#90a4ae}
+.f14-figc-chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.f14-figc-chip{border:1px solid #777;border-radius:4px;padding:3px 6px;font-size:11px;color:#222;white-space:nowrap}
+.f14-figc-chip b{font-size:12px}
+.f14-figc-dma{background:#ffe0b2;border-color:#ef6c00}
+.f14-figc-cube{background:#c8e6c9;border-color:#2e7d32}
+.f14-figc-vec{background:#e3f2fd;border-color:#1565c0}
+.f14-figc-sync{background:#ffcdd2;border:1px dashed #c62828}
+.f14-figc-ar{color:#555;font-size:11px}
+.f14-figc-cores{display:grid;grid-template-columns:70px 150px 1fr;gap:4px;font-size:11px;align-items:center}
+.f14-figc-cores div{border:1px solid #cfd8dc;border-radius:4px;padding:3px 6px;background:#fff;color:#222}
+.f14-figc-cores .hd{background:#eceff1;font-weight:bold}
+.f14-figc-cores .on{background:#ffe082;border-color:#f9a825}
+.f14-figc-cores .idle{background:#eceff1;color:#777}
+.f14-figc-mini{display:grid;grid-template-columns:36px 118px 118px;grid-template-rows:22px 22px;gap:3px}
+.f14-figc-note{font-size:12px;color:#222;margin-top:6px}
+.f14-figc-kv{font-size:11px;color:#333;margin:4px 0 0}
+</style>
+<div class="f14-figc-title">图 C（§7.3）：M=300 的 addmm 手推——6 个 128×128 tile、每 tile 7 条虚拟指令、4 个 AI Core 的 Algorithm 2 分配，以及 M 变为 1 时哪些东西不变</div>
+<div class="f14-figc-lg">图例：<span class="f14-figc-sw f14-figc-t" style="margin-left:0"></span>输出 tile（行块 × 列块）<span class="f14-figc-sw f14-figc-t on"></span>当前高亮的 tile / 核<span class="f14-figc-sw f14-figc-sync"></span>编码器自动插入的同步<span class="f14-figc-sw f14-figc-t idle"></span>空闲核 / 不填充</div>
+<div class="f14-figc-card">
+<h4>第 2 步 · Shape tiling：输出 [300, 256] 按 128×128 切分 → 3 行块 × 2 列块 = 6 个 tile（最后一块只有 44 行，不填充）</h4>
+<div class="f14-figc-scroll">
+<div class="f14-figc-row">
+<div class="f14-figc-grid">
+<div class="f14-figc-hd"></div><div class="f14-figc-hd">列块 0 · [0, 128)</div><div class="f14-figc-hd">列块 1 · [128, 256)</div>
+<div class="f14-figc-hd">行块 0 · [0,128)</div><div class="f14-figc-t"><b>tile 0</b>128 行</div><div class="f14-figc-t"><b>tile 1</b>128 行</div>
+<div class="f14-figc-hd">行块 1 · [128,256)</div><div class="f14-figc-t"><b>tile 2</b>128 行</div><div class="f14-figc-t"><b>tile 3</b>128 行</div>
+<div class="f14-figc-hd">行块 2 · [256,300)</div><div class="f14-figc-t on"><b>tile 4</b>44 行</div><div class="f14-figc-t"><b>tile 5</b>44 行</div>
+</div>
+<div style="font-size:11px;color:#222;min-width:200px">编号：i ∈ [0, 6)，r = ⌊i/2⌋，c = i mod 2<br>起始行 r₀ = 128·r，行数 mᵢ = min(128, 300 − 128·r)，起始列 c₀ = 128·c<br><br><b>高亮 tile 4</b>：r₀ = 256，mᵢ = 44，c₀ = 0<br>局部内存核算：A tile + B tile + 输出 tile + 广播 bias = 131,072 个 fp16 元素 = 256 KB（n_max = 4）</div>
+</div>
+</div>
+</div>
+<div class="f14-figc-card">
+<h4>第 3 步 · 字节码 body：每个 tile 的 7 条虚拟指令（+ 2 个自动同步）；6 个 tile 共用同一序列</h4>
+<div class="f14-figc-scroll">
+<div class="f14-figc-chips" style="min-width:560px">
+<span class="f14-figc-chip f14-figc-dma"><b>1</b> ViewLoad A_t ← A</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-dma"><b>2</b> ViewLoad B_t ← B</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-cube"><b>3</b> MatMul C_t = A_t·B_t</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-sync">Sync ①</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-dma"><b>4</b> Load bias_t ← bias + c₀</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-vec"><b>5</b> Broadcast bias2d</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-vec"><b>6</b> Add out_t = C_t + bias2d</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-sync">Sync ②</span><span class="f14-figc-ar">→</span>
+<span class="f14-figc-chip f14-figc-dma"><b>7</b> ViewStore Y ← out_t</span>
+</div>
+</div>
+<div class="f14-figc-kv">若按标量级指令展开，仅矩阵乘就需要 300×256×256 ≈ 1.97×10⁷ 次乘加对应的标量操作——这是"tile 级指令数更少"的直观来源（§5.2）。</div>
+</div>
+<div class="f14-figc-card">
+<h4>第 4 步 · Algorithm 2 核间分配：N = 4，M = 6，m = ⌈6/4⌉ = 2；核 id 负责 [m·id, min(M, m·(id+1)))</h4>
+<div class="f14-figc-scroll">
+<div class="f14-figc-cores" style="min-width:560px">
+<div class="hd">AI Core id</div><div class="hd">tile 区间</div><div class="hd">实际 tile / 行块 × 列块</div>
+<div>0</div><div>[0, min(6, 2)) = [0, 2)</div><div>tile 0, 1 · 行块 0 × 列块 0, 1</div>
+<div>1</div><div>[2, 4)</div><div>tile 2, 3 · 行块 1 × 列块 0, 1</div>
+<div class="on">2</div><div class="on">[4, 6)</div><div class="on">tile 4, 5 · 行块 2（44 行）× 列块 0, 1 ← 含高亮的 tile 4</div>
+<div class="idle">3</div><div class="idle">[6, min(6, 8)) = [6, 6)</div><div class="idle">空 · 空闲</div>
+</div>
+</div>
+<div class="f14-figc-kv">对 tile 4：指针 p 从 body 起始处读出指令 1，Insn_ID 查表得 ViewLoad，因是访存指令以 (b, 4) 调用——由 i = 4 算出 r₀ = 256、mᵢ = 44，从 A + 256×256 处按行搬 44 行；依次执行到指令 7 后 p 到达 body 边界，进入 tile 5。</div>
+</div>
+<div class="f14-figc-card">
+<h4>第 5 步 · 下一实例 M = 1（解码阶段）：TileNum 变为 2，指令序列与指令函数完全不变</h4>
+<div class="f14-figc-scroll">
+<div class="f14-figc-row">
+<div class="f14-figc-mini">
+<div class="f14-figc-hd"></div><div class="f14-figc-hd">列块 0</div><div class="f14-figc-hd">列块 1</div>
+<div class="f14-figc-hd">行块 0</div><div class="f14-figc-t"><b>tile 0</b>mᵢ = 1</div><div class="f14-figc-t"><b>tile 1</b>mᵢ = 1</div>
+</div>
+<div style="font-size:11px;color:#222;min-width:200px">行块只有 1 个且 mᵢ = 1 → TileNum = 6 变 2；所有 tile_size / ComputeSize 字段随之改变；Host 重新编码一次（addmm 最大编码时间 0.11 ms），设备端无需任何编译或加载。</div>
+</div>
+</div>
+</div>
+<div class="f14-figc-note">看这张图要抓住的一点：动态 shape 带来的全部变化都被压缩进 header 的 TileNum 和 body 里的地址 / 尺寸字段；"程序长什么样"（指令序列）与"程序怎么执行"（预编译函数 + 核间均分）在实例之间保持不变。</div>
+</div>
+
 **第 5 步：M 变化时发生什么。** 下一实例 $M=1$（解码阶段）：行块只有 1 个且 $m_i=1$，`TileNum` 变为 2，所有 `tile_size`/`ComputeSize` 字段随之改变，但指令序列与指令函数完全不变——Host 重新编码一次（Table 4 中 addmm 的最大编码时间 0.11 ms【原文】），设备端无需任何编译或加载。对比 Inductor-d 对 `addmm` 直接调用厂商库、Inductor-r 对每个实例重编译【原文 §6.1.2】，这就是"按实例特化"以微秒级代价实现的含义。
 
 **动态图上的融合流程（对照 Figure 10）【原文 §5.2】。** 模型片段 $c=a+b$、$d=\sqrt{c}$、`print(d)`：运行时 `add` 与 `sqrt` 依次进入缓冲区（并补入必要的 `load`）；二者符合向量-向量融合模式，合并；`print` 需要把结果送回 Host，融合器停止融合、补入必要的 `store`，把这个融合算子冲刷给算子编译器编译执行。
 
 ```mermaid
-flowchart LR
-  O1[add 进缓冲区] --> O2["sqrt 进缓冲区: 可与 add 向量-向量融合"] --> O3{"print 到达: 需回传 Host}"}
-  O3 -- 不可融合 --> O4["补入 store, 冲刷融合组 add+sqrt"] --> O5[ShapeTiling → 编码 → Launch]
+graph LR
+  O1["add 进缓冲区"] --> O2["sqrt 进缓冲区: 可与 add 向量-向量融合"] --> O3{"print 到达: 需回传 Host"}
+  O3 -- 不可融合 --> O4["补入 store, 冲刷融合组 add+sqrt"] --> O5["ShapeTiling → 编码 → Launch"]
 ```
 
 ## 8. 深入工程实现
@@ -468,6 +676,53 @@ $$T_{\mathsf{compute}}=\frac{F}{P_{\mathsf{effective}}},\qquad T_{\mathsf{memory
 | Host 开销 | DVM 把 Host 侧编码计入运行时间仍胜出 | 单算子 matmul 平均 1.09～1.31× | 中大 shape |
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：DVM 的性能收益有两类——<b>编译时间</b>（在动态工作负载中是主导项，可达 3～5 个数量级）与<b>运行时间</b>（来自融合与按实例 tiling，典型 1.1～1.8×，极值 11.77×）。两者口径不同，不能把前者说成"模型快了 5 个数量级"。</div>
+
+<div class="f14-figd">
+<style>
+.f14-figd{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45;overflow-x:auto}
+.f14-figd-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f14-figd-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f14-figd-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 10px;padding:0;border:1px solid #777;border-radius:2px}
+.f14-figd-note{font-size:12px;color:#222;margin-top:6px}
+</style>
+<div class="f14-figd-title">图 D（§9）：三种编译策略的"编译时间 – 内存 – 运行效率"对比（§6.2 手算：LayerNorm 子图，60 个实例 × 100 次执行，对数坐标）</div>
+<div class="f14-figd-lg">图例：<span class="f14-figd-sw" style="margin-left:0;background:#ef9a9a;border-color:#c62828"></span>总编译时间 CT<span class="f14-figd-sw" style="background:#90caf9;border-color:#1565c0"></span>总运行时间 RT（含 DVM 的 Host 侧编码与设备端解码）<span class="f14-figd-sw" style="background:#c8e6c9;border-color:#2e7d32"></span>字节码 VM（PT-DVM）</div>
+<svg viewBox="0 0 680 330" style="width:100%;max-width:680px" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="680" height="330" fill="#ffffff" stroke="#e0e0e0"/>
+<text x="170" y="18" font-size="12" font-weight="bold" fill="#222">时间（对数坐标，ms）</text>
+<text x="470" y="18" font-size="12" font-weight="bold" fill="#222">端到端 / 编译占比 / 内核缓存内存</text>
+<line x1="206" y1="26" x2="206" y2="200" stroke="#e0e0e0"/><line x1="242" y1="26" x2="242" y2="200" stroke="#e0e0e0"/><line x1="278" y1="26" x2="278" y2="200" stroke="#e0e0e0"/><line x1="314" y1="26" x2="314" y2="200" stroke="#e0e0e0"/><line x1="350" y1="26" x2="350" y2="200" stroke="#e0e0e0"/><line x1="386" y1="26" x2="386" y2="200" stroke="#e0e0e0"/><line x1="422" y1="26" x2="422" y2="200" stroke="#e0e0e0"/>
+<line x1="170" y1="200" x2="440" y2="200" stroke="#555"/>
+<text x="170" y="216" font-size="10" fill="#222" text-anchor="middle">1 ms</text><text x="206" y="216" font-size="10" fill="#222" text-anchor="middle">10</text><text x="242" y="216" font-size="10" fill="#222" text-anchor="middle">100</text><text x="278" y="216" font-size="10" fill="#222" text-anchor="middle">1 s</text><text x="314" y="216" font-size="10" fill="#222" text-anchor="middle">10 s</text><text x="350" y="216" font-size="10" fill="#222" text-anchor="middle">100 s</text><text x="386" y="216" font-size="10" fill="#222" text-anchor="middle">10³ s</text><text x="422" y="216" font-size="10" fill="#222" text-anchor="middle">10⁴ s</text>
+<text x="166" y="54" font-size="11" fill="#222" text-anchor="end" font-weight="bold">Inductor-r</text>
+<text x="166" y="68" font-size="10" fill="#444" text-anchor="end">每实例重编译（≈ 运行时 JIT / 离线枚举）</text>
+<rect x="170" y="40" width="222.5" height="14" fill="#ef9a9a" stroke="#c62828"/><text x="397" y="51" font-size="10" fill="#222">CT 1,517,938.56 ms</text>
+<rect x="170" y="58" width="88.3" height="14" fill="#90caf9" stroke="#1565c0"/><text x="263" y="69" font-size="10" fill="#222">RT 282.74 ms</text>
+<text x="470" y="46" font-size="10" fill="#222">端到端 CT + RT = 1,518.22 s</text>
+<text x="470" y="60" font-size="10" fill="#222">编译占总时间 99.98%；编译/运行比 5.37×10³</text>
+<text x="470" y="74" font-size="10" fill="#222">内存 S·K：每个实例缓存一个机器码内核</text>
+<text x="166" y="110" font-size="11" fill="#222" text-anchor="end" font-weight="bold">Inductor-d</text>
+<text x="166" y="124" font-size="10" fill="#444" text-anchor="end">shape-general 内核，一种尺寸编译一次</text>
+<rect x="170" y="96" width="181.3" height="14" fill="#ef9a9a" stroke="#c62828"/><text x="356" y="107" font-size="10" fill="#222">CT 108,446.42 ms</text>
+<rect x="170" y="114" width="91.9" height="14" fill="#90caf9" stroke="#1565c0"/><text x="267" y="125" font-size="10" fill="#222">RT 357.43 ms</text>
+<text x="470" y="102" font-size="10" fill="#222">端到端 CT + RT = 108.80 s</text>
+<text x="470" y="116" font-size="10" fill="#222">编译/运行比 3.03×10²</text>
+<text x="470" y="130" font-size="10" fill="#222">内存 S'·K：按 h 触发 JIT（4 种 h 共 4 次）</text>
+<text x="166" y="166" font-size="11" fill="#222" text-anchor="end" font-weight="bold">PT-DVM</text>
+<text x="166" y="180" font-size="10" fill="#444" text-anchor="end">字节码 VM：每实例 Host 编码</text>
+<rect x="170" y="152" width="6.4" height="14" fill="#ef9a9a" stroke="#c62828"/><text x="182" y="163" font-size="10" fill="#222" font-weight="bold">CT 1.51 ms（单实例 25.2 µs）</text>
+<rect x="170" y="170" width="87.6" height="14" fill="#90caf9" stroke="#1565c0"/><text x="262" y="181" font-size="10" fill="#222" font-weight="bold">RT 271.14 ms</text>
+<text x="470" y="158" font-size="10" fill="#222" font-weight="bold">端到端 CT + RT = 0.2727 s</text>
+<text x="470" y="172" font-size="10" fill="#222" font-weight="bold">编译只占 0.56%；编译/运行比 5.57×10⁻³</text>
+<text x="470" y="186" font-size="10" fill="#222" font-weight="bold">内存 ≈ 0：不缓存内核与融合决策</text>
+<text x="10" y="242" font-size="11" fill="#222">• 编译时间：Inductor-r 的总时间里 99.98% 是编译，字节码 VM 只有 0.56%；三者总时间之比约 1,518,221 / 272.65 ≈ 5.57×10³（Table 4 数据）。</text>
+<text x="10" y="260" font-size="11" fill="#222">• 运行效率：PT-DVM 的 RT（271.14 ms）低于 Inductor-r（282.74）与 Inductor-d（357.43）——把 Host 侧编码计入运行时间仍最快，对应 Table 3 相对 Inductor-d 平均 1.63×、最高 11.77×。</text>
+<text x="10" y="278" font-size="11" fill="#222">• 服务场景放大（S = 10,000 个 shape，各出现 1 次，T_c = 25.3 s、T_r = 4.7 ms）：离线枚举或首次 JIT 的编译总量 2.53×10⁵ s ≈ 70.3 小时、缓存需 10 GB（K = 1 MB【假设】）；</text>
+<text x="18" y="294" font-size="11" fill="#222">字节码 VM 端到端 10⁴ × (4.52 + 0.0252) ms = 45.5 s。</text>
+<text x="10" y="312" font-size="11" fill="#222">• 边界：R → ∞ 且 S 很小时编译被摊销，DVM 没有编译时间优势（静态图场景）；T_r 极小的实例（if-else-add，FLOPs &lt; 0.007 ms）上 DVM 略慢于 PT-eager。</text>
+</svg>
+<div class="f14-figd-note">看这张图要抓住的一点：三条红色 CT 条横跨 6 个数量级，而三条蓝色 RT 条几乎一样长——DVM 的“5 个数量级”赢在编译时间，运行效率只是略优（1.1–1.8×）；两者口径不同，不能把前者说成“模型快了 5 个数量级”。</div>
+</div>
 
 ## 10. 实验结果与证据
 

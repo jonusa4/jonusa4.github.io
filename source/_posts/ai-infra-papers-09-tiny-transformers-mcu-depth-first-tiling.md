@@ -151,14 +151,48 @@ mermaid: true
 DFT 的数据流（【推导】按 §IV-E 整理）：
 
 ```mermaid
-flowchart LR
-    KV[K, V 一个头<br/>2PS 字节 驻留 L1] --> S1
-    Q[Q 的 x 行<br/>Px 字节] --> S1[QKᵀ: x×S tile<br/>Sx 字节]
-    S1 --> SM[整数 softmax 逐行<br/>I-BERT]
-    SM --> AV[· V: x×P tile<br/>输出平稳]
-    AV --> M1[M1 的 x 行<br/>Px 字节 → 写回 L2]
-    S1 -.-> 下一个 x 行 .-> Q
+graph LR
+    KV["K, V 一个头<br/>2PS 字节 驻留 L1"] --> S1
+    Q["Q 的 x 行<br/>Px 字节"] --> S1["QKᵀ: x×S tile<br/>Sx 字节"]
+    S1 --> SM["整数 softmax 逐行<br/>I-BERT"]
+    SM --> AV["· V: x×P tile<br/>输出平稳"]
+    AV --> M1["M1 的 x 行<br/>Px 字节 → 写回 L2"]
+    S1 -.->|"下一个 x 行"| Q
 ```
+
+**图 A（§5）：一个注意力块在 GAP9 上的数据流——线性核按下游布局产出 Q/K/V（或 FWSA 的 M2），DFT 让每个头的 K、V 驻留 L1，按 Q 的 x 行为单位把 QKᵀ → softmax → ·V 一次做完，只把 M1 的 x 行写回 L2**（【推导】按 §IV-D/E/F 整理）
+图例：橙黄 = L2 中的张量与写回；橙色 = 算子库的线性核；蓝色 = DFT 循环内驻留 L1 的部分；绿色 = 块的输出。边上标注搬运的内容与大小（符号同式 12）。
+
+```mermaid
+graph TD
+    X["X（S×E，INT8，在 L2）"]
+    X --> IRL["IRL 核（输入复用）<br/>Q、K 投影：循环 H→S→P→E<br/>输出布局 HSP，内嵌再量化"]
+    X --> WRL["WRL 核（权重复用）<br/>V 投影：循环 H→P→S→E<br/>输出布局 HPS"]
+    X -->|"FWSA：离线融合 W* = W_Q·W_Kᵀ"| M2["M2 = X·W*（布局 HSE）<br/>替代 Q、K 两次投影"]
+    subgraph DFT["DFT：每个头的 K、V 驻留 L1（2PS 字节）"]
+        QT["取 Q 的 x 行（Px 字节）"]
+        MS["Matmul-Softmax<br/>循环 S→H→S，每产出 A 的一行就做整数 softmax"]
+        AV["Matmul ·V<br/>循环 S→H→P，输出平稳"]
+        QT -->|"QKᵀ → A tile x×S（Sx 字节）"| MS
+        MS -->|"softmax 后的 A tile（只在 L1）"| AV
+        AV -->|"M1 的 x 行（Px 字节）"| WB["写回 L2（DMA 异步），丢弃 A tile"]
+    end
+    IRL --> QT
+    M2 --> MS
+    WRL -->|"V 驻留 L1"| AV
+    WB -->|"全部 x 行完成"| LO["Linear-O 输出投影<br/>循环 S→E→H×P，归约维含 H 与 P，无需拼接"]
+    LO --> Y["Y → 残差 / LayerNorm / FFN（DORY 其余核）"]
+    classDef io fill:#ffe0b2,stroke:#e65100,color:#000;
+    classDef lin fill:#fff3e0,stroke:#ef6c00,color:#000;
+    classDef dftc fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef out fill:#c8e6c9,stroke:#2e7d32,color:#000;
+    class X,QT,WB io;
+    class IRL,WRL,M2 lin;
+    class MS,AV dftc;
+    class LO,Y out;
+```
+
+要点：整张 S×S 的注意力图 A 在图里不存在——它只以 x×S 的 tile 出现在蓝色的 L1 循环内；L2 看到的只有 X、Q/K/V（或 M2）和 M1。
 
 ## 6. 数学建模与公式推导
 
@@ -278,6 +312,49 @@ $$\textit{Mem}_{\text{LWT}}\ge SE+3HSP+HS^2\quad(\text{多核并行时乘以并�
 
 每一步的输入输出与开销：IRL/WRL 每个 MAC 读一个输入与一个权重，输出平稳使累加器留在寄存器；Matmul-Softmax 的归约维为 $P$，每行 $S$ 个元素各需 $P$ 个 MAC 再加一次 softmax；DFT 的 L1 占用由式 (12) 给出。
 
+<div class="f09-figB">
+<style>
+.f09-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f09-figB .f09-title{font-weight:bold;margin-bottom:4px;}
+.f09-figB .f09-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f09-figB .f09-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f09-figB .f09-cols{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;}
+.f09-figB .f09-panel{flex:1 1 300px;min-width:280px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;overflow-x:auto;}
+.f09-figB .f09-h{font-weight:bold;font-size:12px;margin-bottom:6px;}
+.f09-figB .f09-row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;margin:4px 0;}
+.f09-figB .f09-g{display:inline-grid;gap:3px;flex:none;}
+.f09-figB .f09-g span{display:block;width:34px;height:34px;line-height:34px;text-align:center;font-size:12px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#eceff1;}
+.f09-figB .f09-g span.f09-act{background:#ffe082;font-weight:bold;}
+.f09-figB .f09-g span.f09-res{background:#e3f2fd;}
+.f09-figB .f09-g span.f09-out{background:#c8e6c9;}
+.f09-figB .f09-g span.f09-lwt{background:#ffe0b2;}
+.f09-figB .f09-g span.f09-none{background:#fff;border-style:dashed;color:#999;}
+.f09-figB .f09-g span.f09-hd{background:#fff;border:none;color:#555;width:auto;padding:0 4px;}
+.f09-figB .f09-g span.f09-wide{width:60px;}
+.f09-figB .f09-lab{font-size:11px;color:#333;line-height:1.3;white-space:nowrap;}
+.f09-figB .f09-ar{color:#444;font-size:11px;padding:0 2px;white-space:nowrap;text-align:center;}
+.f09-figB .f09-sub{font-size:11px;color:#555;margin-top:6px;}
+.f09-figB .f09-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f09-title">图 B（§7.1）：MHSA 的 S×S 注意力图按 Q 的 x 行切块——每个头内 K、V 常驻 L1，一个行块的 QKᵀ → softmax → AV 一次做完就产出 M1 的 x 行；跨头看，作业网格是"行块 × 头"</div>
+<div class="f09-legend">色块图例：<span class="f09-sw" style="background:#ffe082;"></span>当前行块（x 行）的 Q 与其 A tile<span class="f09-sw" style="background:#e3f2fd;"></span>驻留 L1 的 K、V（整头）<span class="f09-sw" style="background:#c8e6c9;"></span>产出的 M1 的 x 行（写回 L2）<span class="f09-sw" style="background:#eceff1;"></span>尚待处理的行块<span class="f09-sw" style="background:#ffe0b2;"></span>LWT 物化的整张 A<span class="f09-sw" style="background:#fff;border-style:dashed;"></span>DFT 中不存在的部分。示例取 §7.2：S=4，P=2，x=2，每格 1 个元素。</div>
+<div class="f09-cols">
+<div class="f09-panel">
+<div class="f09-h">① 一个头内：行块 0 的数据流（黄 → 蓝 → 绿）</div>
+<div class="f09-row"><div><div class="f09-lab">Q（S×P）<br/>行块 0 = 第 0–1 行</div><div class="f09-g" style="grid-template-columns:repeat(2,34px);"><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span></span><span></span><span></span><span></span></div><div class="f09-lab">行块 1 = 第 2–3 行（待处理）</div></div><div class="f09-ar">QKᵀ<br/>→</div><div><div class="f09-lab">A tile（x×S）<br/>Sx = 8 B，只在 L1</div><div class="f09-g" style="grid-template-columns:repeat(4,34px);"><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-act"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span></div><div class="f09-lab">虚线格：A 的其余行不存在于 DFT</div></div><div class="f09-ar">逐行<br/>softmax<br/>→ ×V →</div><div><div class="f09-lab">M1 的 x 行（x×P）<br/>Px = 4 B → 写回 L2</div><div class="f09-g" style="grid-template-columns:repeat(2,34px);"><span class="f09-out"></span><span class="f09-out"></span><span class="f09-out"></span><span class="f09-out"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span><span class="f09-none"></span></div><div class="f09-lab">行块 1 处理后才产出第 2–3 行</div></div></div>
+<div class="f09-row"><div><div class="f09-lab">K（S×P）常驻 L1</div><div class="f09-g" style="grid-template-columns:repeat(2,34px);"><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span></div></div><div><div class="f09-lab">V（S×P）常驻 L1</div><div class="f09-g" style="grid-template-columns:repeat(2,34px);"><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span><span class="f09-res"></span></div></div><div class="f09-lab">K、V 共 2PS = 16 B<br/>= 式 (12) 的常驻项；<br/>行块处理完只丢弃 A tile，<br/>K、V 留给下一个行块</div></div>
+</div>
+<div class="f09-panel">
+<div class="f09-h">② 跨头：作业网格 = 行块 × 头（H=8），每格一个 A tile</div>
+<div class="f09-row"><div class="f09-g" style="grid-template-columns:repeat(9,34px);"><span class="f09-hd" style="width:34px;"></span><span class="f09-hd">头0</span><span class="f09-hd">头1</span><span class="f09-hd">头2</span><span class="f09-hd">头3</span><span class="f09-hd">头4</span><span class="f09-hd">头5</span><span class="f09-hd">头6</span><span class="f09-hd">头7</span><span class="f09-hd">行块 0</span><span class="f09-act"></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="f09-hd">行块 1</span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+<div class="f09-sub">每头各自驻留一份 K、V（2PS）；核在 H 或 S 维并行，行块在头内按 QKᵀ → softmax → AV 的顺序逐块处理（depth-first）。示例高亮：头 0 的行块 0。</div>
+<div class="f09-h" style="margin-top:10px;">③ 对照：LWT 先物化整张 A（S×S）再做 softmax 与 ·V</div>
+<div class="f09-row"><div class="f09-g" style="grid-template-columns:repeat(4,34px);"><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span><span class="f09-lwt"></span></div><div class="f09-lab">整张 A（S² = 16 B）落在 L2；<br/>LWT 峰值 = Q,K,V 24 B + A 16 B + M1 8 B = 48 B<br/>DFT 峰值 = 2PS + (2P+S)x = 16 + 8·2 = 32 B</div></div>
+</div>
+</div>
+<div class="f09-note">要点：DFT 不改变任何一次乘加，只改变"A 的哪些部分同时活着"——同一时刻只有 x×S 的 A tile 存在，K、V 作为常驻项被所有行块复用；代价是 L1 必须放得下 2PS（整头的 K、V），放不下就退回 LWT。</div>
+</div>
+
 ### 7.2 最小非平凡例子：DFT 下一个 tile 的 QKᵀ → softmax → AV 手推
 
 【推演】取 $S=4$、$P=2$、$H=1$、$x=2$（省略 $1/\sqrt d$ 以便手算；实际核中由缩放因子吸收）：
@@ -296,6 +373,51 @@ $$Q=\begin{bmatrix}1&0\\0&1\\1&1\\2&1\end{bmatrix},\quad K=\begin{bmatrix}1&0\\0
 **内存对比**：DFT 峰值 $=2PS+(2P+S)x=16+8\cdot2=32$ B；LWT 需同时持有 $Q,K,V$（24 B）与整张 $A$（16 B）及 $M1$（8 B），共 48 B。在本例中 $S$ 很小，差距只有 1.5×；当 $S=66$、$P=2$ 时，$A$ 占 34.8 kB 而 K、V 只有 2.1 kB，差距即 6.19×。
 
 **与 FlashAttention 的区别**【推导】：本文的 tile 拥有完整的 K、V，因此 softmax 的分母一次算准，不需要在线最大值/指数和的修正；FlashAttention 把 K、V 也分块，必须用在线 softmax。前者省计算、要求 K/V 驻留；后者省内存、多出重标定开销。
+
+<div class="f09-figC">
+<style>
+.f09-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f09-figC .f09-title{font-weight:bold;margin-bottom:4px;}
+.f09-figC .f09-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f09-figC .f09-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f09-figC .f09-h{font-weight:bold;font-size:12px;margin:10px 0 4px;}
+.f09-figC .f09-scroll{overflow-x:auto;padding-bottom:4px;}
+.f09-figC .f09-cards{display:flex;gap:8px;align-items:stretch;}
+.f09-figC .f09-card{flex:0 0 212px;border:1px solid #777;border-radius:4px;padding:6px 8px;font-size:12px;background:#eceff1;line-height:1.4;}
+.f09-figC .f09-card.f09-act{background:#fffbe6;border-color:#c62828;}
+.f09-figC .f09-card b{display:block;margin-bottom:4px;}
+.f09-figC .f09-card ul{margin:0;padding-left:16px;}
+.f09-figC .f09-g{display:inline-grid;gap:3px;margin:3px 0;}
+.f09-figC .f09-g span{display:block;height:26px;line-height:26px;text-align:center;font-size:11px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#ffe082;min-width:40px;padding:0 4px;white-space:nowrap;}
+.f09-figC .f09-g span.f09-out{background:#c8e6c9;}
+.f09-figC .f09-mem{margin-top:6px;font-size:11px;}
+.f09-figC .f09-bar{display:flex;height:14px;border:1px solid #777;border-radius:3px;overflow:hidden;background:#fff;margin-top:2px;}
+.f09-figC .f09-bar i{display:block;height:14px;}
+.f09-figC .f09-peak{font-weight:bold;}
+.f09-figC .f09-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f09-title">图 C（§7.2）：DFT 下一个 tile 的 QKᵀ → softmax → AV 手推（S=4，P=2，H=1，x=2）——两个行块各 4 步，每步标出 L1 中同时存活的张量与占用变化</div>
+<div class="f09-legend">L1 占用条图例：<span class="f09-sw" style="background:#e3f2fd;"></span>K、V 常驻 16 B（2PS）<span class="f09-sw" style="background:#ffe082;"></span>Q 的行块 4 B（Px）与 A tile 8 B（Sx）<span class="f09-sw" style="background:#c8e6c9;"></span>M1 的行块 4 B（Px）<span class="f09-sw" style="background:#fff;"></span>空闲。条全长 = 48 B（LWT 峰值），便于对照。</div>
+<div class="f09-h">① Tile 1：Q 的第 0–1 行（行块 0）</div>
+<div class="f09-scroll">
+<div class="f09-cards">
+<div class="f09-card f09-act"><b>1. QKᵀ（Matmul-Softmax 的前半）</b><ul><li>行 0：q₀=(1,0) 与四个键的点积 = <b>[1, 0, 1, 1]</b></li><li>行 1：q₁=(0,1) → <b>[0, 1, 1, 0]</b></li><li>得到 2×4 的 A tile（Sx = 8 B）</li></ul><div class="f09-g" style="grid-template-columns:repeat(4,40px);"><span>1</span><span>0</span><span>1</span><span>1</span><span>0</span><span>1</span><span>1</span><span>0</span></div><div class="f09-mem">L1：K、V 16 + Q 行块 4 + A tile 8 = <span class="f09-peak">28 B</span><div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i></div></div></div>
+<div class="f09-card"><b>2. 逐行整数 softmax（行产出即做）</b><ul><li>行 0：exp = [2.718, 1, 2.718, 2.718]，和 9.154 → <b>[0.297, 0.109, 0.297, 0.297]</b></li><li>行 1：exp = [1, 2.718, 2.718, 1]，和 7.436 → <b>[0.134, 0.366, 0.366, 0.134]</b></li><li>分母一次算准：K、V 全在，无需在线修正</li></ul><div class="f09-mem">L1 不变：<span class="f09-peak">28 B</span>（A tile 原地更新）<div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i></div></div></div>
+<div class="f09-card"><b>3. ·V（Matmul，输出平稳）</b><ul><li>M1[0] = 0.297(1,0) + 0.109(0,1) + 0.297(1,1) + 0.297(2,0) = <b>(1.188, 0.406)</b></li><li>M1[1] = 0.134(1,0) + 0.366(0,1) + 0.366(1,1) + 0.134(2,0) = <b>(0.768, 0.732)</b></li><li>M1 的行块 2×2（Px = 4 B）</li></ul><div class="f09-g" style="grid-template-columns:repeat(2,60px);"><span class="f09-out">1.188</span><span class="f09-out">0.406</span><span class="f09-out">0.768</span><span class="f09-out">0.732</span></div><div class="f09-mem">L1：28 + M1 行块 4 = <span class="f09-peak">32 B（DFT 峰值）</span><div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i><i style="width:8.3%;background:#c8e6c9;"></i></div></div></div>
+<div class="f09-card"><b>4. 写回 L2，丢弃 A tile</b><ul><li>M1 的第 0–1 行（Px = 4 B）异步 DMA 写回 L2</li><li><b>丢弃 A tile</b>；K、V 留给行块 1</li><li>峰值 = 2PS + (2P+S)x = 16 + 8·2 = 32 B</li></ul><div class="f09-mem">L1 回落：K、V 16 B 常驻，其余释放<div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i></div></div></div>
+</div>
+</div>
+<div class="f09-h">② Tile 2：Q 的第 2–3 行（行块 1），K、V 复用，L1 占用同样从 28 B 走到 32 B</div>
+<div class="f09-scroll">
+<div class="f09-cards">
+<div class="f09-card"><b>1. QKᵀ</b><ul><li>行 2：q₂=(1,1) → <b>[1, 1, 2, 1]</b></li><li>行 3：q₃=(2,1) → <b>[2, 1, 3, 2]</b></li></ul><div class="f09-g" style="grid-template-columns:repeat(4,40px);"><span>1</span><span>1</span><span>2</span><span>1</span><span>2</span><span>1</span><span>3</span><span>2</span></div><div class="f09-mem">L1：<span class="f09-peak">28 B</span><div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i></div></div></div>
+<div class="f09-card"><b>2. 逐行 softmax</b><ul><li>行 2 → <b>[0.175, 0.175, 0.475, 0.175]</b></li><li>行 3 → <b>[0.196, 0.072, 0.535, 0.196]</b></li></ul><div class="f09-mem">L1 不变：<span class="f09-peak">28 B</span><div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i></div></div></div>
+<div class="f09-card"><b>3. ·V</b><ul><li>M1[2] = <b>(1.000, 0.650)</b></li><li>M1[3] = <b>(1.124, 0.607)</b></li></ul><div class="f09-g" style="grid-template-columns:repeat(2,60px);"><span class="f09-out">1.000</span><span class="f09-out">0.650</span><span class="f09-out">1.124</span><span class="f09-out">0.607</span></div><div class="f09-mem">L1：<span class="f09-peak">32 B</span><div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i><i style="width:8.3%;background:#ffe082;"></i><i style="width:16.7%;background:#ffe082;opacity:0.6;"></i><i style="width:8.3%;background:#c8e6c9;"></i></div></div></div>
+<div class="f09-card"><b>4. 写回 L2</b><ul><li>M1 的第 2–3 行写回（4 B）</li><li>整张 M1（S×P）就位，A 从未完整存在</li></ul><div class="f09-mem">L1：K、V 16 B 可释放<div class="f09-bar"><i style="width:33.3%;background:#e3f2fd;"></i></div></div></div>
+</div>
+</div>
+<div class="f09-note">要点：两个行块的峰值都停在 32 B = 2PS + (2P+S)x，而 LWT 要同时持有 Q、K、V（24 B）、整张 A（16 B）与 M1（8 B）共 48 B；本例 S 很小差距只有 1.5×，当 S=66、P=2 时 A 占 34.8 kB 而 K、V 只有 2.1 kB，差距就是 6.19×。与 FlashAttention 的区别：这里 K、V 整头驻留，softmax 分母一次算准，不需要在线最大值 / 指数和修正。</div>
+</div>
 
 ### 7.3 最小非平凡例子：FWSA 的两段 GEMM 手推
 
@@ -414,6 +536,62 @@ def mem_dft(S, P, x):                  # 式 (12)，单头，INT8
 **三个网络的传输/计算比**【推演】：按 LWT 语义估算各注意力块的 L1↔L2 流量与传输时间（按原文的 DMA 带宽量级 2 GB/s）：EEGFormer 的流量为 $X$ 2.6 kB + $Q,K,V$ 62.2 kB + $A$ 的写回与读回 104.9 kB + $M1$ 20.7 kB + $Y$ 2.6 kB ≈ 189 kB，传输约 95 µs，而 Table V 的计算时间为 2.84 ms，占比 3.5%；ECGFormer 约 76 kB（$A$ 的往返占 92%）→ 38 µs，计算 1.49 ms，占比 2.5%；TR-Former 约 6 kB → 3 µs，计算 92 µs，占比 3%。三个网络的传输都被计算掩盖，与【原文 §V-C】"DFT 只减少 L2 内存消耗，不改善延迟"的结论一致：DFT 省掉 $A$ 的往返（EEGFormer 约 102 kB，51 µs）后，$\max(T_{\text{compute}},T_{\text{memory}})$ 仍由计算决定。只有当 $S$ 更大（$A$ 的流量按 $S^2$ 增长）或多个网络共享 L2 时，DFT 才会转化为延迟或容量收益；而 ECGFormer 的 $A$ 往返占比最高，正是它从 DFT 获益最大（峰值 −84%）的原因——DFT 省掉的是**容量**，容量在这里恰好是瓶颈。
 
 【推演】用 Table V 的 EEGFormer 数据做一致性检查：GAP9 上 $1.01$ M 周期 @370 MHz = 2.73 ms，论文报告 2.84 ms（含循环与同步开销）；能耗 136 µJ 对应平均功率 $136\ \mu\text{J}/2.84\ \text{ms}=47.9$ mW，与 50 mW 的配置一致。STM32H7：$13.6$ M 周期 @480 MHz = 28.3 ms，能耗 $662.98\ \mu\text{J}$ 对应 234 mW，与 §II-B 的功耗一致。
+
+<div class="f09-figD">
+<style>
+.f09-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f09-figD .f09-title{font-weight:bold;margin-bottom:4px;}
+.f09-figD .f09-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f09-figD .f09-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f09-figD svg{display:block;width:100%;max-width:680px;height:auto;}
+.f09-figD .f09-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f09-title">图 D（§9）：三个网络的注意力块内存峰值（LWT vs DFT，Table IV）与 FWSA 的参数节省（E = P 时 25%）</div>
+<div class="f09-legend">色块图例：<span class="f09-sw" style="background:#ffe0b2;"></span>基线：LWT（整张 A 物化）/ MHSA 权重 4HEP<span class="f09-sw" style="background:#c8e6c9;"></span>本文：DFT（只存 x×S 的 A tile）/ FWSA 权重 HE² + 2HEP。条长按 kB 与参数比例等比例。</div>
+<svg viewBox="0 0 680 290" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="内存峰值与参数节省对比">
+<defs>
+<marker id="f09-arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#555"/></marker>
+</defs>
+<text x="10" y="20" font-size="13" font-weight="bold" fill="#222">① 注意力块内存峰值（kB，Table IV）：条长按 kB 等比例</text>
+<text x="10" y="60" font-size="12" font-weight="bold" fill="#222">ECGFormer</text>
+<text x="10" y="75" font-size="11" fill="#555">S=66, P=2</text>
+<text x="125" y="60" font-size="11" text-anchor="end" fill="#555">LWT</text>
+<rect x="130" y="46" width="162.9" height="16" fill="#ffe0b2" stroke="#777"/>
+<text x="297" y="59" font-size="11" fill="#222">39.0 kB</text>
+<text x="125" y="82" font-size="11" text-anchor="end" fill="#555">DFT</text>
+<rect x="130" y="68" width="26.3" height="16" fill="#c8e6c9" stroke="#777"/>
+<text x="161" y="81" font-size="11" fill="#222">6.3 kB</text>
+<text x="330" y="74" font-size="12" font-weight="bold" fill="#2e7d32">−84%（6.19×）</text>
+<text x="10" y="118" font-size="12" font-weight="bold" fill="#222">EEGFormer</text>
+<text x="10" y="133" font-size="11" fill="#555">S=81, P=32</text>
+<text x="125" y="118" font-size="11" text-anchor="end" fill="#555">LWT</text>
+<rect x="130" y="104" width="540" height="16" fill="#ffe0b2" stroke="#777"/>
+<text x="640" y="117" font-size="11" fill="#222">129.3 kB</text>
+<text x="125" y="140" font-size="11" text-anchor="end" fill="#555">DFT</text>
+<rect x="130" y="126" width="405.5" height="16" fill="#c8e6c9" stroke="#777"/>
+<text x="540" y="139" font-size="11" fill="#222">97.1 kB</text>
+<text x="330" y="132" font-size="12" font-weight="bold" fill="#2e7d32">−24%</text>
+<text x="10" y="176" font-size="12" font-weight="bold" fill="#222">TR-Former</text>
+<text x="10" y="191" font-size="11" fill="#555">S=5</text>
+<text x="125" y="176" font-size="11" text-anchor="end" fill="#555">LWT</text>
+<rect x="130" y="162" width="142.8" height="16" fill="#ffe0b2" stroke="#777"/>
+<text x="277" y="175" font-size="11" fill="#222">34.2 kB</text>
+<text x="125" y="198" font-size="11" text-anchor="end" fill="#555">DFT</text>
+<rect x="130" y="184" width="142.8" height="16" fill="#c8e6c9" stroke="#777"/>
+<text x="277" y="197" font-size="11" fill="#222">34.2 kB</text>
+<text x="330" y="190" font-size="12" font-weight="bold" fill="#555">不变（峰值在 Linear V 步）</text>
+<line x1="130" y1="212" x2="675" y2="212" stroke="#555" marker-end="url(#f09-arr)"/>
+<text x="10" y="212" font-size="10" fill="#555">kB</text>
+<text x="10" y="242" font-size="13" font-weight="bold" fill="#222">② FWSA 的参数：注意力块权重从 4HEP 降到 HE² + 2HEP（E = P 时）</text>
+<text x="125" y="262" font-size="11" text-anchor="end" fill="#555">MHSA</text>
+<rect x="130" y="248" width="300" height="16" fill="#ffe0b2" stroke="#777"/>
+<text x="435" y="261" font-size="11" fill="#222">4HEP（W_Q, W_K, W_V, W_out）= 100%</text>
+<text x="125" y="284" font-size="11" text-anchor="end" fill="#555">FWSA</text>
+<rect x="130" y="270" width="225" height="16" fill="#c8e6c9" stroke="#777"/>
+<text x="360" y="283" font-size="11" fill="#222">HE² + 2HEP（W*, W_V, W_out）= 75% → 省 25%</text>
+</svg>
+<div class="f09-note">要点：DFT 省的是"峰值内存"而不是延迟——ECGFormer 的 A（34.8 kB）远大于 K、V（2.1 kB），所以峰值从 39.0 kB 压到 6.3 kB（6.19×）；EEGFormer 的 Q、K、V 本身就有 62 kB，只降 24%；TR-Former 的峰值发生在 Linear V 步，DFT 完全不起作用。FWSA 的 25% 来自用 W*（HE²）替换 W_Q、W_K（2HEP），前提是 E &lt; 2P。</div>
+</div>
 
 ## 10. 实验结果与证据
 

@@ -157,6 +157,27 @@ flowchart LR
   F -- 否 --> G[深层: 逐层数据流<br/>按 cout 切分, GBUF 广播激活]
 ```
 
+**图 A（§5.4，补）：同一个 GBUF 在两种数据流下搬运的东西**——上面一张图是混合数据流的选择逻辑，这张时序图对照 L0→L1 边界上"谁把什么交给谁"：逐层靠 GBUF 重组并广播激活（跨 bank），融合只靠 GBUF 广播权重、激活留在本地 bank / LBUF。
+
+```mermaid
+sequenceDiagram
+  participant BK as bank0..15（bank_i 存 PIMcore_i 负责的 4 个 c_out 通道）
+  participant G as 通道级 GBUF（一次只读一个 bank）
+  participant P as PIMcore0..15
+  Note over BK,P: 逐层数据流（AiM-like）：L0 → L1 边界
+  BK->>G: PIM_BK2GBUF（池化读，16 个 bank 串行）
+  G->>G: GBcore 池化
+  G->>BK: PIM_GBUF2BK（写回）
+  BK->>G: 为 L1 再读一次
+  G-->>P: 广播激活块（每个 PIMcore 需要全部 64 个通道）
+  Note over BK,P: 融合数据流（PIMfused）：L0 + 池化 + L1 为一个内核
+  BK->>G: PIM_BK2GBUF（权重块，每块不超过 GBUF 容量）
+  G-->>P: 广播权重块给所有 PIMcore
+  BK->>P: PIM_BK2LBUF（本地 tile 的输入激活）
+  P->>BK: PIM_LBUF2BK（中间 tile 写回本地 bank，不跨 bank）
+  P->>P: L0 → 池化 → L1 在本地 tile 内闭合
+```
+
 ## 6. 数学建模与公式推导
 
 **说明**：论文没有给出任何显式公式，其"模型"是由 Ramulator2 命令 trace 驱动的周期计数与 Accelergy 的能量/面积估算。为满足"建立关系式并手算"的要求，本节按论文描述的数据流（§IV）与命令语义（§III-B）建立一组**传输量与缓冲容量的关系式**，全部标注为【推演】，并用 ResNet18 前两层手算。
@@ -235,6 +256,75 @@ $$S_{\mathrm{LBUF}}\ \ge\ r_k^2C_k\ \Rightarrow\ \text{第 }k\text{ 层的 tile 
 
 【推演】解读：(1) 核内 GBUF 传输量从 1.20 M 降到 46 K（权重一次），减少约 26 倍——与论文 ResNet18_First8Layers 上 Fused16 存储周期降到 3.8% 的量级相符（8 层累积的节省更大）。(2) tile 越小冗余越大：Fused16 的冗余计算约三成，Fused4 约一到两成；论文报告 8 层 4 tile 时 +17.3%，与本表 Fused4 一列同量级。(3) 中间 tile 远大于 64–512 B 的 LBUF，所以实际系统里中间数据"spill 到本地 bank"（论文原话），LBUF 的作用是复用输入激活与权重，而不是装下整个中间 tile；只有论文提到的 G64K_L100K 这种 100 KB 级 LBUF 才能装下全部中间数据，但能量与面积急剧上升【原文 §V-D】。(4) 两层权重 46 KB 超过 2 KB GBUF，权重必须分 23 块（$\lceil 46{,}272/2048\rceil$）经 GBUF 流过；增大 GBUF 到 32 KB 可一次装下大部分权重，这是 Takeaway 1"PIMfused 需要更大的 GBUF（8 KB、16 KB）"的直接原因【原文 §V-B】。
 
+<div class="f06-figb" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f06-figb .f06-cap{font-weight:bold;margin-bottom:6px;}
+.f06-figb .f06-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px;font-size:12px;}
+.f06-figb .f06-legend span{display:inline-flex;align-items:center;gap:5px;}
+.f06-figb .f06-sw{display:inline-block;width:14px;height:14px;border:1px solid #9e9e9e;border-radius:2px;}
+.f06-figb .f06-scroll{overflow-x:auto;}
+.f06-figb .f06-panels{display:inline-flex;gap:28px;align-items:flex-start;}
+.f06-figb .f06-panel{width:548px;}
+.f06-figb .f06-ptitle{font-size:12px;font-weight:bold;margin-bottom:6px;}
+.f06-figb .f06-grid16{display:grid;grid-template-columns:repeat(4,132px);gap:4px;}
+.f06-figb .f06-bk{border:1px solid #9e9e9e;border-radius:4px;background:#fff3e0;padding:3px 6px;font-size:11px;line-height:1.35;min-height:46px;}
+.f06-figb .f06-bk b{font-size:12px;}
+.f06-figb .f06-bk.f06-focus{background:#e3f2fd;border:2px solid #1565c0;}
+.f06-figb .f06-arrow{text-align:center;font-size:12px;font-weight:bold;margin:4px 0;}
+.f06-figb .f06-red{color:#c62828;}
+.f06-figb .f06-green{color:#2e7d32;}
+.f06-figb .f06-gbuf{border:1px solid #9e9e9e;border-radius:4px;background:#ffe0b2;padding:5px 8px;font-size:11px;text-align:center;}
+.f06-figb .f06-grid4{display:grid;grid-template-columns:repeat(2,268px);gap:6px;}
+.f06-figb .f06-core{border:1px solid #9e9e9e;border-radius:4px;background:#e8f5e9;padding:4px 6px;font-size:11px;line-height:1.35;}
+.f06-figb .f06-core b{font-size:12px;}
+.f06-figb .f06-bks{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:3px;}
+.f06-figb .f06-bks i{display:block;border:1px solid #9e9e9e;border-radius:3px;background:#fff3e0;font-style:normal;text-align:center;font-size:10px;padding:2px 0;}
+.f06-figb .f06-note{font-size:11px;color:#444;margin-top:3px;}
+.f06-figb .f06-dep{margin-top:10px;font-size:12px;padding:6px 8px;border:1px dashed #ef9a9a;border-radius:4px;background:#fff;}
+.f06-figb .f06-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f06-cap">图 B（§6.4）：near-bank PIM 的两种配置——1-bank × 16 PIMcore 逐层执行时 L0→L1 的跨 bank 依赖，vs 4-bank × 4 PIMcore 融合执行时的本地闭合</div>
+<div class="f06-legend"><span><i class="f06-sw" style="background:#fff3e0"></i>bank（存数据）</span><span><i class="f06-sw" style="background:#e8f5e9"></i>PIMcore + 本地 bank 组</span><span><i class="f06-sw" style="background:#ffe0b2"></i>通道级 GBUF（一次只服务一个 bank）</span><span><i class="f06-sw" style="background:#e3f2fd"></i>发起读取的 PIMcore</span></div>
+<div class="f06-scroll"><div class="f06-panels">
+<div class="f06-panel"><div class="f06-ptitle">1-bank 配置：16 个 bank × 16 个 PIMcore，逐层执行 L0 → L1</div>
+<div class="f06-grid16">
+<div class="f06-bk f06-focus"><b>bank0 · PIMcore0</b><br/>存 L0 输出的 4 个 c_out 通道<br/>算 L1 需要全部 64 个通道</div>
+<div class="f06-bk"><b>bank1 · PIMcore1</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank2 · PIMcore2</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank3 · PIMcore3</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank4 · PIMcore4</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank5 · PIMcore5</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank6 · PIMcore6</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank7 · PIMcore7</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank8 · PIMcore8</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank9 · PIMcore9</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank10 · PIMcore10</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank11 · PIMcore11</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank12 · PIMcore12</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank13 · PIMcore13</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank14 · PIMcore14</b><br/>存 L0 输出的 4 个通道</div>
+<div class="f06-bk"><b>bank15 · PIMcore15</b><br/>存 L0 输出的 4 个通道</div>
+</div>
+<div class="f06-arrow f06-red">▼ PIMcore0 需要 bank1…bank15 里的通道，但 bank 之间没有直连 → PIM_BK2GBUF ×16，GBUF 一次只读一个 bank（串行）</div>
+<div class="f06-gbuf"><b>通道级 GBUF</b>（逐层方式下装激活块，2 KB 够用）：读出 → GBcore 池化 / 写回 → 为 L1 再读 → 广播</div>
+<div class="f06-arrow f06-red">▲ 广播激活块给 16 个 PIMcore：16 × 200,704 = 3,211,264 个元素（跨 bank 传输）</div>
+</div>
+<div class="f06-panel"><div class="f06-ptitle">4-bank 配置：4 个 PIMcore × 各 4 个 bank，融合执行 L0 + 池化 + L1（Fused4，T = 4 个 tile）</div>
+<div class="f06-grid4">
+<div class="f06-core"><b>PIMcore0</b> · 空间 tile 0（2×2 tile 的左上）<div class="f06-bks"><i>bank</i><i>bank</i><i>bank</i><i>bank</i></div><div class="f06-note">输入激活按空间段存入；中间结果留本地，LBUF 复用激活</div></div>
+<div class="f06-core"><b>PIMcore1</b> · 空间 tile 1（右上）<div class="f06-bks"><i>bank</i><i>bank</i><i>bank</i><i>bank</i></div><div class="f06-note">同上</div></div>
+<div class="f06-core"><b>PIMcore2</b> · 空间 tile 2（左下）<div class="f06-bks"><i>bank</i><i>bank</i><i>bank</i><i>bank</i></div><div class="f06-note">同上</div></div>
+<div class="f06-core"><b>PIMcore3</b> · 空间 tile 3（右下）<div class="f06-bks"><i>bank</i><i>bank</i><i>bank</i><i>bank</i></div><div class="f06-note">同上</div></div>
+</div>
+<div class="f06-arrow f06-green">核内跨 bank 传输 = 0：各 PIMcore 在自己的 tile 上独立算完全部 64 个通道（bank 级并行得以保留）</div>
+<div class="f06-gbuf"><b>通道级 GBUF</b>（融合方式下装权重块，越大越好）：PIM_BK2GBUF 读权重块 → 广播</div>
+<div class="f06-arrow f06-green">▲ 广播权重块给 4 个 PIMcore：两层权重 46,272 个元素，2 KB GBUF 下分 23 块</div>
+</div>
+</div></div>
+<div class="f06-dep"><b>逐层执行时的跨 bank 依赖：</b>PIMcore0 算 L1 的任一输出像素都需要 L0 的全部 64 个通道，其中只有 4 个在 bank0，其余都在 bank1…bank15 里。<span class="f06-red">bank 之间没有直连 ⇒ 数据必须 bank → GBUF → PIMcore（或 GBUF → 目标 bank）绕行，且 16 个 bank 的读取只能排队。</span>融合后同一条依赖链在 tile 内闭合：<span class="f06-green">本地 bank → LBUF → PIMcore0</span>，GBUF 只负责送权重。</div>
+<div class="f06-take">看这张图要抓住的一点：跨 bank 传输不是硬件缺陷，而是"按 c_out 切分"这一数据流诱导出来的；把切分维度换成 (o_x, o_y)，"需要全部通道"的依赖就从跨 bank 变成本地，GBUF 的角色也随之从"广播激活"变成"广播权重"。</div>
+</div>
+
 **边界条件与特殊情况【推演】**：当 $T<B$（tile 数少于 PIMcore 数）时部分 PIMcore 空闲，这正是深层退回逐层的原因；当 $t$ 不能整除 $H_N$ 时边缘 tile 更小，论文规定这些层按逐层执行【原文 §V-A3】；池化层若由 GBcore 执行则会引入一次跨 bank 往返，PIMfused 把池化下沉到 PIMcore 正是为了避免这一点【原文 §III-A】。
 
 **从传输量到周期数的换算【推演】**：论文的周期数由 Ramulator2 按命令时序统计，本文无法复现其绝对值，但可以用传输次数做相对估计。逐层方式下，L0→L1 边界的 GBUF 串行传输约 588 次；融合方式下核内为 0、权重广播 23 次，节省约 25 倍。这个比值与论文 ResNet18_First8Layers 上 Fused16 存储周期降到 3.8%（约 26 倍）吻合——当然 8 层累积的节省与各层形状不同，数值一致只是量级上的印证，不是因果证明。
@@ -294,6 +384,61 @@ PIMfused_Run(CNN, HW):
 
 整个 tile 的计算在 PIMcore0 内闭合，唯一的顺序 GBUF 流量是第 2–3 步的权重广播；与之对照，逐层数据流中同一 tile 的 L0 输出必须先分散写回、再由 GBUF 逐 bank 读出重组后才能算 L1。【推导】对比论文 §V-C：增加 64–512 B LBUF 使 Fused16 的前 8 层周期降到 3.8%，对应第 4 步的输入激活在 64 个输出通道与 9 个卷积抽头之间被本地复用；若 LBUF 为 0，第 4 步退化为反复访问 bank0，周期上升到 Fig. 5 中无 LBUF 的水平。
 
+<div class="f06-figc" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f06-figc .f06-cap{font-weight:bold;margin-bottom:8px;}
+.f06-figc .f06-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 8px;font-size:12px;}
+.f06-figc .f06-legend span{display:inline-flex;align-items:center;gap:5px;}
+.f06-figc .f06-sw{display:inline-block;width:14px;height:14px;border:1px solid #9e9e9e;border-radius:2px;}
+.f06-figc .f06-steps{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;}
+.f06-figc .f06-step{flex:0 0 185px;background:#fff;border:1px solid #e0e0e0;border-top:3px solid #1565c0;border-radius:6px;padding:6px 8px;font-size:11px;line-height:1.45;}
+.f06-figc .f06-step b{display:block;font-size:12px;color:#1565c0;margin-bottom:2px;}
+.f06-figc .f06-step.f06-x{border-top-color:#ef9a9a;}
+.f06-figc .f06-step.f06-x b{color:#c62828;}
+.f06-figc .f06-step.f06-cmp{border-top-color:#43a047;}
+.f06-figc .f06-step.f06-cmp b{color:#2e7d32;}
+.f06-figc .f06-step.f06-bnd{border-top-color:#8d6e63;}
+.f06-figc .f06-step.f06-bnd b{color:#4e342e;}
+.f06-figc .f06-tw{overflow-x:auto;}
+.f06-figc table{border-collapse:collapse;margin-top:10px;font-size:12px;min-width:640px;}
+.f06-figc th,.f06-figc td{border:1px solid #e0e0e0;padding:4px 6px;text-align:center;white-space:nowrap;color:#222;}
+.f06-figc th{background:#eceff1;font-weight:bold;}
+.f06-figc td.f06-a{background:#ffe082;}
+.f06-figc td.f06-s{background:#e3f2fd;}
+.f06-figc td.f06-x{background:#ef9a9a;font-weight:bold;}
+.f06-figc td.f06-n{background:#eceff1;color:#90a4ae;}
+.f06-figc .f06-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f06-cap">图 C（§7.4）：Fused4（t=28）下一个 tile 的 10 步命令级数据流——PIMcore0 处理左上角 tile，每步高亮活跃的 bank / buffer（数字与 §7.4 正文一致）</div>
+<div class="f06-legend"><span><i class="f06-sw" style="background:#ffe082"></i>● 活跃：正在读 / 写 / 计算</span><span><i class="f06-sw" style="background:#e3f2fd"></i>○ 来源 / 去向（权重广播源、溢出去向）</span><span><i class="f06-sw" style="background:#ef9a9a"></i>✗ 跨 bank / 放不下</span><span><i class="f06-sw" style="background:#eceff1"></i>— 不参与</span></div>
+<div class="f06-steps">
+<div class="f06-step"><b>1 · 准备</b>输入区域 127×127×3 由主机写入 bank0（空间段 0）。初始装载，不跨 bank。</div>
+<div class="f06-step f06-x"><b>2 · PIM_BK2GBUF ×23</b>两层权重 46,272 个元素，按 2 KB 分块；各 bank → GBUF，顺序执行。<b>跨 bank</b>（每块读一个 bank）。</div>
+<div class="f06-step"><b>3 · 广播</b>每个权重块：GBUF → 4 个 PIMcore 并发。广播，不跨 bank。</div>
+<div class="f06-step"><b>4 · PIM_BK2LBUF</b>输入 tile 的一部分：bank0 → LBUF0。并发路径，不跨 bank。</div>
+<div class="f06-step f06-cmp"><b>5 · PIMcore_CMP(CONV_BN_RELU)</b>L0：在 127×127 输入上算 61×61×64；权重来自广播，激活来自 LBUF0 / bank0。</div>
+<div class="f06-step"><b>6 · PIM_LBUF2BK</b>L0 输出 tile 61×61×64 ≈ 232 KB，LBUF 放不下 → 写回 bank0（核内传输）。</div>
+<div class="f06-step f06-cmp"><b>7 · PIMcore_CMP(POOL)</b>池化 → 30×30×64 = 57.6 KB；读 bank0，结果写回 bank0。</div>
+<div class="f06-step f06-cmp"><b>8 · PIMcore_CMP(CONV_BN_RELU)</b>L1：算 28×28×64 = 50,176；权重来自广播，输入来自 bank0。</div>
+<div class="f06-step"><b>9 · PIM_LBUF2BK</b>L1 输出 tile 写回 bank0（核内传输）。</div>
+<div class="f06-step f06-bnd"><b>10 · 边界</b>全部 4 个 tile 完成；若下一内核的输入跨 bank：PIM_BK2GBUF → PIM_GBUF2BK 重组。<b>跨 bank（仅此处）</b>。</div>
+</div>
+<div class="f06-tw"><table>
+<tr><th>步</th><th>命令</th><th>bank0（本地）</th><th>GBUF</th><th>LBUF0</th><th>PIMcore0</th><th>其他 bank</th><th>跨 bank？</th></tr>
+<tr><td>1</td><td>准备</td><td class="f06-a">● 写入输入 127×127×3</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>2</td><td>PIM_BK2GBUF ×23</td><td class="f06-a">● 读权重块</td><td class="f06-a">● 顺序接收</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-a">● 读权重块</td><td class="f06-x">是</td></tr>
+<tr><td>3</td><td>广播</td><td class="f06-n">—</td><td class="f06-a">● 广播权重块</td><td class="f06-n">—</td><td class="f06-a">● 收权重</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>4</td><td>PIM_BK2LBUF</td><td class="f06-a">● 读输入 tile</td><td class="f06-n">—</td><td class="f06-a">● 写入</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>5</td><td>PIMcore_CMP(CONV_BN_RELU)</td><td class="f06-a">● 读激活</td><td class="f06-s">○ 权重来源</td><td class="f06-a">● 读激活</td><td class="f06-a">● L0：61×61×64</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>6</td><td>PIM_LBUF2BK</td><td class="f06-a">● 写回 L0 输出 ≈ 232 KB</td><td class="f06-n">—</td><td class="f06-x">✗ 放不下</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>7</td><td>PIMcore_CMP(POOL)</td><td class="f06-a">● 读 / 写 57.6 KB</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-a">● 池化</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>8</td><td>PIMcore_CMP(CONV_BN_RELU)</td><td class="f06-a">● 读输入</td><td class="f06-s">○ 权重来源</td><td class="f06-n">—</td><td class="f06-a">● L1：28×28×64 = 50,176</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>9</td><td>PIM_LBUF2BK</td><td class="f06-a">● 写回 L1 输出 tile</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-n">否</td></tr>
+<tr><td>10</td><td>边界</td><td class="f06-n">—</td><td class="f06-a">● 重组下一内核输入</td><td class="f06-n">—</td><td class="f06-n">—</td><td class="f06-a">● 读 / 写</td><td class="f06-x">是（仅此处）</td></tr>
+</table></div>
+<div class="f06-take">看这张图要抓住的一点：10 步里只有第 2 步（权重块读入 GBUF）和第 10 步（内核边界重组）经过 GBUF；第 4–9 步的激活与中间数据始终在 bank0 ↔ LBUF0 ↔ PIMcore0 之间流动——这就是"核内零跨 bank 传输"，而 LBUF 的价值体现在第 4–5 步的本地激活复用。</div>
+</div>
+
 ## 8. 深入工程实现
 
 **说明**：论文没有公开代码；以下"论文中的做法"来自 §III–§V，其余为【推演】。
@@ -337,6 +482,28 @@ def transfer_bytes(shape_out, weights, B, S_gbuf, fused):
 **能量为何只降 16.6%【推演】**：论文的能量模型中近 bank 访问只按常规 DRAM 访问能量的 40% 计【原文 §V-A1】，这意味着"在 bank 内读写"本来就便宜，融合省掉的 GBUF 传输与写回只占系统能量的一部分；同时 Fused4 的 GBUF 从 2 KB 增到 32 KB、新增 4 个 256 B LBUF、PIMcore 增加了残差加法与池化单元，这些都增加静态与访问能量；冗余计算增加 17% 左右的 MAC 能量。三项相抵，能量只降到 83.4%。论文在结论中把"改进 DRAM 能量估计"列为未来工作，也说明作者意识到能量口径的粗糙。
 
 **Fused16 与 Fused4 的取舍【推导】**：用指南的 $T_{memory}=Q/BW_{effective}$ 看，Fused16 有 16 个 PIMcore 并发访问各自的 bank，有效带宽高，但 tile 更小、冗余计算与复制更多，且 16 个核的面积大；Fused4 只有 4 个 PIMcore 共享 16 个 bank，并发度低，但 tile 大、冗余少、面积小。论文的结论是两者在能量上接近、Fused16 性能高、Fused4 面积效率高，构成 Pareto 关系【原文 §V-D】。这提示端侧设计者：核数与 tile 数应当匹配，而不是越多越好。
+
+<svg class="f06-figd" viewBox="0 0 680 262" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:680px;height:auto;background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;margin:16px 0;">
+<text x="14" y="20" font-size="13" font-weight="bold" fill="#222">图 D（§6.4 / §9 / §10）：逐层 vs 融合的 GBUF 传输量（左，ResNet18 前两层手算）与 PIMfused 的 PPA（右，Fused4 @ G32K_L256）</text>
+<text x="174" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">L0→L1 边界经 GBUF 的传输量（元素）</text>
+<text x="508" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">相对 AiM-like G2K_L0 基线（= 100%）</text>
+<rect x="30" y="75" width="70" height="100" fill="#eceff1" stroke="#9e9e9e"/><text x="65" y="70" font-size="11" fill="#222" text-anchor="middle">1,204,224</text>
+<rect x="120" y="173" width="70" height="2" fill="#c8e6c9" stroke="#43a047"/><text x="155" y="168" font-size="11" font-weight="bold" fill="#2e7d32" text-anchor="middle">0</text>
+<rect x="210" y="171.2" width="70" height="3.8" fill="#c8e6c9" stroke="#9e9e9e"/><text x="245" y="166" font-size="11" fill="#222" text-anchor="middle">46,272</text>
+<line x1="354" y1="75" x2="662" y2="75" stroke="#ef9a9a" stroke-dasharray="4,3"/><text x="662" y="71" font-size="10" fill="#c62828" text-anchor="end">基线 = 100%</text>
+<rect x="366" y="144.4" width="70" height="30.6" fill="#c8e6c9" stroke="#9e9e9e"/><text x="401" y="139" font-size="11" font-weight="bold" fill="#2e7d32" text-anchor="middle">30.6%</text>
+<rect x="456" y="91.6" width="70" height="83.4" fill="#ffe082" stroke="#9e9e9e"/><text x="491" y="86" font-size="11" fill="#222" text-anchor="middle">83.4%</text>
+<rect x="546" y="98.5" width="70" height="76.5" fill="#ffe082" stroke="#9e9e9e"/><text x="581" y="93" font-size="11" fill="#222" text-anchor="middle">76.5%</text>
+<line x1="14" y1="175" x2="666" y2="175" stroke="#9e9e9e"/>
+<text x="65" y="190" font-size="11" fill="#222" text-anchor="middle">逐层 L0→L1 边界</text><text x="65" y="204" font-size="10" fill="#555" text-anchor="middle">池化读 + 写回 + L1 再读</text>
+<text x="155" y="190" font-size="11" fill="#222" text-anchor="middle">融合 · 核内</text><text x="155" y="204" font-size="10" fill="#555" text-anchor="middle">跨 bank 传输</text>
+<text x="245" y="190" font-size="11" fill="#222" text-anchor="middle">融合 · 权重广播</text><text x="245" y="204" font-size="10" fill="#555" text-anchor="middle">两层权重，一次</text>
+<text x="401" y="190" font-size="11" fill="#222" text-anchor="middle">存储周期</text><text x="491" y="190" font-size="11" fill="#222" text-anchor="middle">能量</text><text x="581" y="190" font-size="11" fill="#222" text-anchor="middle">面积</text>
+<text x="401" y="204" font-size="10" fill="#555" text-anchor="middle">Fused4 @ G32K_L256</text>
+<text x="14" y="222" font-size="10" fill="#555">2 KB GBUF 下：逐层 ≈ 588 次串行传输；融合权重广播 23 次，核内 0 次。</text>
+<text x="14" y="240" font-size="11" fill="#333">看这张图要抓住的一点：融合把 GBUF 从"每个层边界重组一张完整特征图"变成"一次广播权重"，传输量降约 26 倍；</text>
+<text x="14" y="256" font-size="11" fill="#333">但 PPA 的收益并不对称——周期降到 30.6%，能量与面积只降到 83.4% / 76.5%（近 bank 访问本就便宜、GBUF 变大、冗余计算）。</text>
+</svg>
 
 ## 10. 实验结果与证据
 

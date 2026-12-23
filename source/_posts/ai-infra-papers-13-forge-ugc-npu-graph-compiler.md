@@ -225,6 +225,37 @@ flowchart LR
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：六项创新里，对延迟贡献最大的是 attention 融合（Table 15，16.6–29.6%），其次是调度（Table 21，4.2–11.2%）；DCE/CSE/常量折叠在 GPT-2 上节点缩减为 0，主要作用是清理大型模型的追踪残留。其余机制的价值在于"可见、可度量、可复现"。</div>
 
+图 A（§5）：编译期产物如何变成运行期的"寄存器字典 + 设备分发"——这是 §5.3 流水线图之外、执行器一侧的数据流。蓝色为编译期/执行器逻辑，橙色为设备侧算子，绿色为运行期内存（物理缓冲区槽位）。
+
+```mermaid
+graph LR
+  subgraph CT["编译期：Host 一次性完成（GPT-2 上捕获占 773.5 ms，即 78.4%）"]
+    FX["torch.export 捕获的 FX 图"] --> PS["六个 Pass × 2 轮 fixpoint：DCE → CSE → 常量折叠 → attention 融合 → 算子融合 → 布局"]
+    PS --> IR["Lowering：每个节点一条指令（opcode、vreg_in、vreg_out、device、callable）"]
+    IR --> LV["liveness：每个 vreg 的区间 s 到 e，以及 dead_after"]
+    LV --> LS["线性扫描分配：N 个 vreg → M 个物理缓冲区，M/N ≈ 0.52–0.70"]
+    LS --> SC["设备亲和调度：就绪集合中优先同设备，D(I) 减少 41.9–64.8%"]
+  end
+  subgraph RT["运行期：CompiledNPUExecutor 每次 execute"]
+    EX["regs = dict(constants)，再写入输入寄存器 r0"] --> RD[("regs 字典：M 个物理缓冲区槽位")]
+    RD -->|"dev = NPU：_RegRef 解析为张量，按 op_id 取缓存的 NNFactory 图"| NP["NPU：_npu_linear_ / _npu_fused_ / _npu_mm_ / _npu_addmm_"]
+    RD -->|"dev = CPU：其余算子走 ATen 回退"| CP["CPU：layer_norm、add 等"]
+    NP -->|"写回 vreg_out 对应的槽"| RD
+    CP -->|"写回 vreg_out 对应的槽"| RD
+    RD --> DL["每条指令结束按 dead_after 弹出已死寄存器"]
+  end
+  SC -->|"常量表 + reg_to_buf + dead_map + 指令流 π(I)"| EX
+  DL -->|"返回输出寄存器 r10"| OUT["numpy 结果"]
+  classDef host fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef dev fill:#ffe0b2,stroke:#ef6c00,color:#000;
+  classDef mem fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  class FX,PS,IR,LV,LS,SC,EX,DL,OUT host;
+  class NP,CP dev;
+  class RD mem;
+```
+
+*看图要点：编译期把"算什么、放哪个槽、什么时候释放"全部冻结成表；运行期只剩"查表 → 分发 → 写槽 → 弹出"四步，没有图遍历与属性查找——这就是执行器消除运行时开销的来源，也是"缓冲区只按个数、不按字节数复用"这一局限的出处（§6.2、§12）。*
+
 ## 6. 数学建模与公式推导
 
 > 本节所引公式编号与论文一致。由于 HTML 版丢失了公式体，凡标注【推导】的形式均由论文文字与表格数值反推，并在 §6.4 用论文数据完整验算。
@@ -403,6 +434,89 @@ n19 dbg    = aten.mul(x, 2.0)                              # 调试残留：DCE 
 
 第二轮 fixpoint：DCE 无不可达节点（n2 的 `q` 仍被 SDPA 使用，n4 的 `k` 被解包后仍作为 SDPA 输入），CSE 无重复，折叠无标量链，融合模式已全部替换，布局稳定——整轮无变化，停止。最终 10 个节点，缩减 $9/19 = 47.4\%$；明显高于 GPT-2 的 17.4%，因为这个片段刻意做成了融合密集的结构。
 
+<div class="f13-figb">
+<style>
+.f13-figb{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f13-figb-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f13-figb-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f13-figb-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 10px;padding:0;border-radius:2px}
+.f13-figb-sub{font-weight:bold;font-size:12px;margin:8px 0 4px;color:#222}
+.f13-figb-scroll{overflow-x:auto}
+.f13-figb-grid{display:grid;grid-template-columns:repeat(5,minmax(124px,1fr));gap:6px;min-width:660px}
+.f13-figb-n{border:2px solid #b0bec5;background:#eceff1;border-radius:4px;padding:4px 6px;color:#222}
+.f13-figb-n small{display:block;font-size:11px;color:#333}
+.f13-figb-dce{border-color:#c62828;border-style:dashed;background:#ffcdd2;text-decoration:line-through}
+.f13-figb-cse{border-color:#f9a825;background:#ffe082}
+.f13-figb-cf{border-color:#6a1b9a;border-style:dashed;background:#e1bee7}
+.f13-figb-attn{border-color:#1565c0;background:#e3f2fd}
+.f13-figb-opf{border-color:#2e7d32;background:#c8e6c9}
+.f13-figb-new{border-color:#1565c0;background:#bbdefb}
+.f13-figb-newg{border-color:#2e7d32;background:#a5d6a7}
+.f13-figb-flow{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;min-width:660px;padding:6px 2px}
+.f13-figb-item{border:2px solid #b0bec5;background:#eceff1;border-radius:4px;padding:4px 6px;white-space:nowrap;color:#222}
+.f13-figb-grp{border:2px dashed #1565c0;border-radius:6px;padding:4px;display:flex;flex-direction:column;gap:3px;background:#fff}
+.f13-figb-ar{color:#444;font-weight:bold;padding:0 2px}
+.f13-figb-pass{display:grid;grid-template-columns:repeat(6,minmax(96px,1fr));gap:6px;min-width:660px;margin-top:4px}
+.f13-figb-p{border:1px solid #b0bec5;background:#fff;border-radius:4px;padding:4px 6px;text-align:center;color:#222}
+.f13-figb-p span{display:block;font-size:14px;font-weight:bold}
+.f13-figb-note{font-size:12px;color:#222;margin-top:8px}
+</style>
+<div class="f13-figb-title">图 B（§7.2）：19 个 call 节点的 Transformer 片段经六个 pass 后的"命运图"——每个节点被哪个 pass 处理</div>
+<div class="f13-figb-lg">图例：<span class="f13-figb-sw f13-figb-n" style="margin-left:0"></span>未改动（保留）<span class="f13-figb-sw f13-figb-dce"></span>DCE 删除（不可达）<span class="f13-figb-sw f13-figb-cse"></span>CSE 合并到 n1<span class="f13-figb-sw f13-figb-cf"></span>常量折叠<span class="f13-figb-sw f13-figb-attn"></span>attention 融合吸收（5 个 → 1 个）<span class="f13-figb-sw f13-figb-opf"></span>算子融合（2 个 → 1 个）<span class="f13-figb-sw f13-figb-new"></span>融合后新生成的节点</div>
+<div class="f13-figb-sub">Phase 1 捕获的原始图（n1–n19 共 19 个 call 节点；n0 为输入 placeholder，不计入）</div>
+<div class="f13-figb-scroll">
+<div class="f13-figb-grid">
+<div class="f13-figb-n"><b>n0 x</b> · placeholder<small>输入，不计入节点数</small></div>
+<div class="f13-figb-n"><b>n1 xn1</b> · layer_norm(x)<small>保留；CSE 的"胜出者"</small></div>
+<div class="f13-figb-n"><b>n2 q</b> · linear(xn1, Wq, bq)<small>保留</small></div>
+<div class="f13-figb-n f13-figb-cse"><b>n3 xn2</b> · layer_norm(x)<small>CSE：与 n1 三元组相同 → 删除，n4 的参数改为 xn1</small></div>
+<div class="f13-figb-n"><b>n4 k</b> · linear(xn2→xn1, Wk, bk)<small>保留</small></div>
+<div class="f13-figb-n f13-figb-cse"><b>n5 xn3</b> · layer_norm(x)<small>CSE：与 n1 三元组相同 → 删除，n6 的参数改为 xn1</small></div>
+<div class="f13-figb-n"><b>n6 v</b> · linear(xn3→xn1, Wv, bv)<small>保留</small></div>
+<div class="f13-figb-n f13-figb-attn"><b>n7 k_t</b> · transpose(k)<small>attention 融合：转置解包后吸收（CPU 操作）</small></div>
+<div class="f13-figb-n f13-figb-attn"><b>n8 qk</b> · matmul(q, k_t)<small>attention 融合吸收</small></div>
+<div class="f13-figb-n f13-figb-cf"><b>n9 scale</b> · mul(0.0883883, 1.0)<small>常量折叠：操作数全为标量 → 字面量 0.0883883</small></div>
+<div class="f13-figb-n f13-figb-attn"><b>n10 scores</b> · mul(qk, scale)<small>折叠后变为 mul(qk, 0.0883883)，再被 attention 融合吸收</small></div>
+<div class="f13-figb-n f13-figb-attn"><b>n11 probs</b> · softmax(scores)<small>attention 融合吸收</small></div>
+<div class="f13-figb-n f13-figb-attn"><b>n12 attn</b> · matmul(probs, v)<small>attention 融合吸收</small></div>
+<div class="f13-figb-n"><b>n13 proj</b> · linear(attn, Wo, bo)<small>保留</small></div>
+<div class="f13-figb-n"><b>n14 res</b> · add(x, proj)<small>保留</small></div>
+<div class="f13-figb-n f13-figb-opf"><b>n15 h1</b> · linear(res, W1, b1)<small>算子融合：与 n16 合并为 linear+gelu</small></div>
+<div class="f13-figb-n f13-figb-opf"><b>n16 act</b> · gelu(h1)<small>算子融合：与 n15 合并</small></div>
+<div class="f13-figb-n"><b>n17 h2</b> · linear(act, W2, b2)<small>保留</small></div>
+<div class="f13-figb-n"><b>n18 out</b> · add(res, h2)<small>保留；是 add(res, linear 输出) 而非裸 mm+add，不匹配融合</small></div>
+<div class="f13-figb-n f13-figb-dce"><b>n19 dbg</b> · mul(x, 2.0)<small>DCE：从 output 反向不可达 → 删除</small></div>
+</div>
+</div>
+<div class="f13-figb-sub">六个 pass 之后（最终 10 个节点；第二轮 fixpoint 无变化，停止）</div>
+<div class="f13-figb-scroll">
+<div class="f13-figb-flow">
+<div class="f13-figb-item">n0 x</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">n1 layer_norm</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-grp"><div class="f13-figb-item">n2 q · linear</div><div class="f13-figb-item">n4 k · linear</div><div class="f13-figb-item">n6 v · linear</div></div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item f13-figb-new">★ npu_fused_sdpa(q, k, v)<br><small>替代 n7、n8、n10、n11、n12</small></div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">n13 proj · linear</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">n14 res · add</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item f13-figb-newg">★ npu_fused_linear_gelu(res, W1, b1)<br><small>替代 n15、n16</small></div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">n17 h2 · linear</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">n18 out · add</div><div class="f13-figb-ar">→</div>
+<div class="f13-figb-item">output</div>
+</div>
+</div>
+<div class="f13-figb-sub">逐个 pass 的节点数变化（19 → 10）</div>
+<div class="f13-figb-scroll">
+<div class="f13-figb-pass">
+<div class="f13-figb-p">1 DCE<span>19 → 18</span>删 n19</div>
+<div class="f13-figb-p">2 CSE<span>18 → 16</span>删 n3、n5</div>
+<div class="f13-figb-p">3 常量折叠<span>16 → 15</span>删 n9</div>
+<div class="f13-figb-p">4 attention 融合<span>15 → 11</span>5 个 → 1 个</div>
+<div class="f13-figb-p">5 算子融合<span>11 → 10</span>2 个 → 1 个</div>
+<div class="f13-figb-p">6 布局优化<span>10 → 10</span>不插入</div>
+</div>
+</div>
+<div class="f13-figb-note">看这张图要抓住的一点：DCE/CSE/常量折叠只各删掉 1–2 个节点，而 attention 融合一次吸收 5 个（含 CPU 侧的 transpose），是节点缩减与后续设备切换减少的主因；布局优化在本例不命中，因为它只在 NPU 入口非连续时才插入 contiguous。</div>
+</div>
+
 两个值得注意的细节：（a）`n7 k_t` 本身是 CPU 操作，被 attention 融合的转置解包吸收，这也是融合减少设备切换的一个来源；（b）论文 Table 10 中还有一个名为 "Device Constant" 的步骤（21 ms，+1 节点），它不在六个命名 pass 之列，论文未在正文描述其规则。
 
 **Phase 3：Lowering 到带虚拟寄存器的 NPUIR**
@@ -469,6 +583,80 @@ I9: cpu.aten.add                   r10 = add(r7, r9)                dev=CPU   de
 | B4 | r4 [3, 4] → r8 [7, 8] | v → GELU 输出 |
 
 **下界核对**【推导】：I4 执行瞬间存活的寄存器是 r0、r2、r3、r4，加上刚写入的 r5，共 5 个，因此任何分配都至少需要 5 个缓冲区；线性扫描恰好达到 5 个，本例最优。注意 B1 先后承载的张量尺寸差异很大（768 维 LayerNorm 输出、attention 输出、3072 维 FFN 输出），在按字节管理的片上内存中，这种"只看个数不看大小"的复用并不直接可用（§12 进一步讨论）。
+
+<div class="f13-figc">
+<style>
+.f13-figc{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45}
+.f13-figc-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f13-figc-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f13-figc-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 10px;padding:0;border:1px solid #999;border-radius:2px}
+.f13-figc-sub{font-weight:bold;font-size:12px;margin:8px 0 4px;color:#222}
+.f13-figc-scroll{overflow-x:auto}
+.f13-figc-grid{display:grid;grid-template-columns:210px repeat(10,34px);gap:3px;min-width:580px}
+.f13-figc-hd{height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;background:#fff;color:#222}
+.f13-figc-lb{height:34px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:12px;color:#222}
+.f13-figc-c{height:34px;display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid #cfd8dc;background:#eceff1;color:#222}
+.f13-figc-live{background:#e3f2fd}
+.f13-figc-w{background:#1565c0;color:#fff;font-weight:bold}
+.f13-figc-r{background:#90caf9}
+.f13-figc-R{background:#c8e6c9;border-color:#2e7d32;font-weight:bold}
+.f13-figc-b{background:#ffe0b2;border-color:#ef6c00}
+.f13-figc-steps{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:6px;min-width:680px}
+.f13-figc-s{border:2px solid #78909c;background:#fff;border-radius:4px;padding:4px 6px;color:#222}
+.f13-figc-s b{font-size:12px}
+.f13-figc-s small{display:block;font-size:11px;color:#333}
+.f13-figc-s-reuse{border-color:#2e7d32;background:#c8e6c9}
+.f13-figc-s-strict{border-color:#c62828;background:#ffcdd2}
+.f13-figc-note{font-size:12px;color:#222;margin-top:8px}
+</style>
+<div class="f13-figc-title">图 C（§7.2 Phase 4a/4b）：11 个虚拟寄存器的 liveness 区间（横条）与线性扫描分配出的 5 个物理缓冲区（下半）</div>
+<div class="f13-figc-lg">图例：<span class="f13-figc-sw f13-figc-w" style="margin-left:0"></span>W = 写入（区间起点 s）<span class="f13-figc-sw f13-figc-live"></span>存活中<span class="f13-figc-sw f13-figc-r"></span>r = 中间读取<span class="f13-figc-sw f13-figc-R"></span>R = 最后一次读取（区间终点 e）<span class="f13-figc-sw f13-figc-b"></span>物理缓冲区被占用（格内为所承载的 vreg）<span class="f13-figc-sw f13-figc-c"></span>空/不存活</div>
+<div class="f13-figc-sub">Phase 4a：liveness 区间（列为指令下标 I0–I9）</div>
+<div class="f13-figc-scroll">
+<div class="f13-figc-grid">
+<div class="f13-figc-hd"></div><div class="f13-figc-hd">I0</div><div class="f13-figc-hd">I1</div><div class="f13-figc-hd">I2</div><div class="f13-figc-hd">I3</div><div class="f13-figc-hd">I4</div><div class="f13-figc-hd">I5</div><div class="f13-figc-hd">I6</div><div class="f13-figc-hd">I7</div><div class="f13-figc-hd">I8</div><div class="f13-figc-hd">I9</div>
+<div class="f13-figc-lb">r0 输入 · [0, 9] 残差流</div><div class="f13-figc-c f13-figc-r">r</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-r">r</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-R">R</div>
+<div class="f13-figc-lb">r1 LN 输出 · [0, 3]</div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r2 q · [1, 4]</div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r3 k · [2, 4]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r4 v · [3, 4]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r5 attn 输出 · [4, 5]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r6 proj 输出 · [5, 6]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r7 残差和 · [6, 9]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-r">r</div><div class="f13-figc-c f13-figc-live">·</div><div class="f13-figc-c f13-figc-R">R</div>
+<div class="f13-figc-lb">r8 GELU 输出 · [7, 8]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-R">R</div><div class="f13-figc-c"></div>
+<div class="f13-figc-lb">r9 FFN 输出 · [8, 9]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div><div class="f13-figc-c f13-figc-R">R</div>
+<div class="f13-figc-lb">r10 输出 · [9, 9]</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-w">W</div>
+</div>
+</div>
+<div class="f13-figc-sub">Phase 4b：5 个物理缓冲区各自在哪个指令区间承载哪个 vreg（同一列最多 5 格同时被占，I4 处恰好满员）</div>
+<div class="f13-figc-scroll">
+<div class="f13-figc-grid">
+<div class="f13-figc-hd"></div><div class="f13-figc-hd">I0</div><div class="f13-figc-hd">I1</div><div class="f13-figc-hd">I2</div><div class="f13-figc-hd">I3</div><div class="f13-figc-hd">I4</div><div class="f13-figc-hd">I5</div><div class="f13-figc-hd">I6</div><div class="f13-figc-hd">I7</div><div class="f13-figc-hd">I8</div><div class="f13-figc-hd">I9</div>
+<div class="f13-figc-lb">B0 · r0 独占（全程）</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div><div class="f13-figc-c f13-figc-b">r0</div>
+<div class="f13-figc-lb">B1 · r1 → r5 → r9</div><div class="f13-figc-c f13-figc-b">r1</div><div class="f13-figc-c f13-figc-b">r1</div><div class="f13-figc-c f13-figc-b">r1</div><div class="f13-figc-c f13-figc-b">r1</div><div class="f13-figc-c f13-figc-b">r5</div><div class="f13-figc-c f13-figc-b">r5</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r9</div><div class="f13-figc-c f13-figc-b">r9</div>
+<div class="f13-figc-lb">B2 · r2 → r6 → r10</div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r2</div><div class="f13-figc-c f13-figc-b">r2</div><div class="f13-figc-c f13-figc-b">r2</div><div class="f13-figc-c f13-figc-b">r2</div><div class="f13-figc-c f13-figc-b">r6</div><div class="f13-figc-c f13-figc-b">r6</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r10</div>
+<div class="f13-figc-lb">B3 · r3 → r7</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r3</div><div class="f13-figc-c f13-figc-b">r3</div><div class="f13-figc-c f13-figc-b">r3</div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r7</div><div class="f13-figc-c f13-figc-b">r7</div><div class="f13-figc-c f13-figc-b">r7</div><div class="f13-figc-c f13-figc-b">r7</div>
+<div class="f13-figc-lb">B4 · r4 → r8</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r4</div><div class="f13-figc-c f13-figc-b">r4</div><div class="f13-figc-c"></div><div class="f13-figc-c"></div><div class="f13-figc-c f13-figc-b">r8</div><div class="f13-figc-c f13-figc-b">r8</div><div class="f13-figc-c"></div>
+</div>
+</div>
+<div class="f13-figc-sub">Phase 4b：线性扫描的 11 步（按区间起点排序；只有 e &lt; s 的严格不等式才回收空闲槽）</div>
+<div class="f13-figc-scroll">
+<div class="f13-figc-steps">
+<div class="f13-figc-s"><b>步 1 · r0 [0, 9]</b><small>回收：无 · 空闲池空</small><small>→ 新建 B0</small></div>
+<div class="f13-figc-s"><b>步 2 · r1 [0, 3]</b><small>回收：无 · 空闲池空</small><small>→ 新建 B1</small></div>
+<div class="f13-figc-s"><b>步 3 · r2 [1, 4]</b><small>回收：无 · 空闲池空</small><small>→ 新建 B2</small></div>
+<div class="f13-figc-s"><b>步 4 · r3 [2, 4]</b><small>回收：无 · 空闲池空</small><small>→ 新建 B3</small></div>
+<div class="f13-figc-s f13-figc-s-strict"><b>步 5 · r4 [3, 4]</b><small>回收：无（r1 的 3 &lt; 3 为假）</small><small>→ 新建 B4（保守不复用）</small></div>
+<div class="f13-figc-s f13-figc-s-reuse"><b>步 6 · r5 [4, 5]</b><small>回收：B1（3 &lt; 4）· 池 [B1]</small><small>→ 复用 B1</small></div>
+<div class="f13-figc-s f13-figc-s-reuse"><b>步 7 · r6 [5, 6]</b><small>回收：B2、B3、B4（4 &lt; 5）</small><small>→ 复用队首 B2</small></div>
+<div class="f13-figc-s f13-figc-s-reuse"><b>步 8 · r7 [6, 9]</b><small>回收：B1（5 &lt; 6）· 池 [B3, B4, B1]</small><small>→ 复用队首 B3</small></div>
+<div class="f13-figc-s f13-figc-s-reuse"><b>步 9 · r8 [7, 8]</b><small>回收：B2（6 &lt; 7）· 池 [B4, B1, B2]</small><small>→ 复用队首 B4</small></div>
+<div class="f13-figc-s f13-figc-s-strict"><b>步 10 · r9 [8, 9]</b><small>回收：无（r8 的 8 &lt; 8 为假，B4 不可用）· 池 [B1, B2]</small><small>→ 复用队首 B1</small></div>
+<div class="f13-figc-s f13-figc-s-reuse"><b>步 11 · r10 [9, 9]</b><small>回收：B4（8 &lt; 9）· 池 [B2, B4]</small><small>→ 复用队首 B2</small></div>
+</div>
+</div>
+<div class="f13-figc-note">看这张图要抓住的一点：I4 这一刻 r0、r2、r3、r4 与刚写入的 r5 同时存活，任何分配都至少需要 5 个缓冲区——线性扫描恰好达到这个下界（11 → 5，ρ = 6/11 = 54.5%）。但 B1 先后装过 768 维的 LayerNorm 输出、attention 输出和 3072 维的 FFN 输出，"只看个数不看字节数"的复用在片上 SRAM 上不能直接照搬。</div>
+</div>
 
 **Phase 4c：设备亲和调度**
 
@@ -605,6 +793,61 @@ $F$ 是一次前向的浮点运算数，$P_{\text{effective}}$ 是 NPU 的有效
 **DDR 字节**【推演】：按权重读取一次估算，GPT-2 每次前向约 248 MB，8B 约 8 GB；中间激活在 128 token 下每层仅数 MB，可忽略。因此本文场景的 DDR 流量由权重主导，缓冲区复用（减少的是中间张量的**个数**）对 DDR 字节影响很小，它的意义在峰值内存与分配抖动。这与端侧 Tile 级编译的场景不同——那里激活重读才是 DDR 流量大头（§12）。
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：论文的收益链是"融合减少分发与中间张量 → 调度减少切换 → 执行器消除运行时开销"。但用 Roofline 核对发现 1B 以上模型的实测延迟低于标称算力的计算下界，切换单价也与自身数据相差十倍。引用其数字前必须先核实测量口径。</div>
+
+<div class="f13-figd">
+<style>
+.f13-figd{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:12px;line-height:1.45;overflow-x:auto}
+.f13-figd-title{font-weight:bold;font-size:14px;margin-bottom:4px;color:#222}
+.f13-figd-lg{font-size:12px;color:#222;margin:4px 0 6px}
+.f13-figd-sw{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin:0 4px 0 10px;padding:0;border:1px solid #999;border-radius:2px}
+.f13-figd-note{font-size:12px;color:#222;margin-top:6px}
+</style>
+<div class="f13-figd-title">图 D（§9）：FORGE-UGC 相对基线的收益幅度——百分比类指标（左）与编译加速比（右），数字取 §10.3 复核后的口径</div>
+<div class="f13-figd-lg">图例：<span class="f13-figd-sw" style="margin-left:0;background:#90caf9;border-color:#1565c0"></span>相对基线的降幅区间（六/四个模型的最小–最大）<span class="f13-figd-sw" style="background:#a5d6a7;border-color:#2e7d32"></span>编译加速比区间（倍）<span class="f13-figd-sw" style="background:#ffe082;border-color:#f9a825"></span>摘要/正文常用的概括区间</div>
+<svg viewBox="0 0 680 300" style="width:100%;max-width:680px" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="680" height="300" fill="#ffffff" stroke="#e0e0e0"/>
+<text x="150" y="18" font-size="13" font-weight="bold" fill="#222">相对基线的降幅（%）</text>
+<text x="470" y="18" font-size="13" font-weight="bold" fill="#222">编译加速比（×）</text>
+<line x1="190" y1="26" x2="190" y2="186" stroke="#e0e0e0"/><line x1="230" y1="26" x2="230" y2="186" stroke="#e0e0e0"/><line x1="270" y1="26" x2="270" y2="186" stroke="#e0e0e0"/><line x1="310" y1="26" x2="310" y2="186" stroke="#e0e0e0"/><line x1="350" y1="26" x2="350" y2="186" stroke="#e0e0e0"/><line x1="390" y1="26" x2="390" y2="186" stroke="#e0e0e0"/><line x1="430" y1="26" x2="430" y2="186" stroke="#e0e0e0"/>
+<line x1="150" y1="186" x2="440" y2="186" stroke="#555"/>
+<text x="150" y="202" font-size="11" fill="#222" text-anchor="middle">0</text><text x="190" y="202" font-size="11" fill="#222" text-anchor="middle">10</text><text x="230" y="202" font-size="11" fill="#222" text-anchor="middle">20</text><text x="270" y="202" font-size="11" fill="#222" text-anchor="middle">30</text><text x="310" y="202" font-size="11" fill="#222" text-anchor="middle">40</text><text x="350" y="202" font-size="11" fill="#222" text-anchor="middle">50</text><text x="390" y="202" font-size="11" fill="#222" text-anchor="middle">60</text><text x="430" y="202" font-size="11" fill="#222" text-anchor="middle">70%</text>
+<text x="146" y="50" font-size="11" fill="#222" text-anchor="end">延迟降幅 · 对 OpenVINO（Table 7 复算）</text>
+<rect x="227.2" y="38" width="49.2" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="227.2" cy="47" r="3" fill="#1565c0"/><circle cx="276.4" cy="47" r="3" fill="#1565c0"/>
+<text x="284" y="51" font-size="11" font-weight="bold" fill="#222">19.3–31.6%</text>
+<text x="152" y="68" font-size="10" fill="#444">GPT-2 19.3% → 8B 31.6%（§9.3 消融表）</text>
+<text x="146" y="88" font-size="11" fill="#222" text-anchor="end">延迟降幅 · 对 ONNX Runtime（Table 7 复算）</text>
+<rect x="251.2" y="76" width="43.2" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="251.2" cy="85" r="3" fill="#1565c0"/><circle cx="294.4" cy="85" r="3" fill="#1565c0"/>
+<text x="302" y="89" font-size="11" font-weight="bold" fill="#222">25.3–36.1%</text>
+<text x="152" y="106" font-size="10" fill="#444">GPT-2 25.3% → 8B 36.1%</text>
+<text x="146" y="126" font-size="11" fill="#222" text-anchor="end">物理缓冲区缩减（Table 16，M/N ≈ 0.52–0.70）</text>
+<rect x="273.2" y="114" width="68" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="273.2" cy="123" r="3" fill="#1565c0"/><circle cx="341.2" cy="123" r="3" fill="#1565c0"/>
+<text x="349" y="127" font-size="11" font-weight="bold" fill="#222">30.8–47.8%</text>
+<text x="152" y="144" font-size="10" fill="#444">GPT-2 34.5%（333→218）· 8B 47.8%（896→468）</text>
+<text x="146" y="164" font-size="11" fill="#222" text-anchor="end">NPU–CPU 设备切换缩减（Table 21 复算）</text>
+<rect x="317.6" y="152" width="91.6" height="18" fill="#90caf9" stroke="#1565c0"/><circle cx="317.6" cy="161" r="3" fill="#1565c0"/><circle cx="409.2" cy="161" r="3" fill="#1565c0"/>
+<text x="417" y="165" font-size="11" font-weight="bold" fill="#222">41.9–64.8%</text>
+<text x="152" y="182" font-size="10" fill="#444">GPT-2 41.9%（86→50）· 8B 64.8%（264→93）</text>
+<line x1="510" y1="26" x2="510" y2="186" stroke="#e0e0e0"/><line x1="550" y1="26" x2="550" y2="186" stroke="#e0e0e0"/><line x1="590" y1="26" x2="590" y2="186" stroke="#e0e0e0"/><line x1="630" y1="26" x2="630" y2="186" stroke="#e0e0e0"/>
+<line x1="470" y1="186" x2="675" y2="186" stroke="#555"/>
+<text x="470" y="202" font-size="11" fill="#222" text-anchor="middle">0</text><text x="510" y="202" font-size="11" fill="#222" text-anchor="middle">2</text><text x="550" y="202" font-size="11" fill="#222" text-anchor="middle">4</text><text x="590" y="202" font-size="11" fill="#222" text-anchor="middle">6</text><text x="630" y="202" font-size="11" fill="#222" text-anchor="middle">8</text><text x="672" y="202" font-size="11" fill="#222" text-anchor="middle">10×</text>
+<text x="466" y="50" font-size="11" fill="#222" text-anchor="end">编译加速 · 对 OpenVINO</text>
+<rect x="603.8" y="38" width="40.2" height="18" fill="#a5d6a7" stroke="#2e7d32"/><circle cx="603.8" cy="47" r="3" fill="#2e7d32"/><circle cx="644" cy="47" r="3" fill="#2e7d32"/>
+<text x="598" y="51" font-size="11" font-weight="bold" fill="#222" text-anchor="end">6.69–8.70×</text>
+<text x="472" y="68" font-size="10" fill="#444">Table 4 复算（论文报 6.9–8.7×）</text>
+<text x="466" y="88" font-size="11" fill="#222" text-anchor="end">编译加速 · 对 ONNX Runtime</text>
+<rect x="611.6" y="76" width="43.4" height="18" fill="#a5d6a7" stroke="#2e7d32"/><circle cx="611.6" cy="85" r="3" fill="#2e7d32"/><circle cx="655" cy="85" r="3" fill="#2e7d32"/>
+<text x="606" y="89" font-size="11" font-weight="bold" fill="#222" text-anchor="end">7.08–9.25×</text>
+<text x="472" y="106" font-size="10" fill="#444">Table 4 复算（论文报 7.3–9.2×）</text>
+<text x="472" y="126" font-size="10" fill="#444">FORGE 编译时间 1.00–6.72 s；其中 78.4% 是 torch.export 捕获</text>
+<text x="472" y="144" font-size="10" fill="#444">编译时间均值降 86.7%、延迟均值降 26.1%（Table 20）</text>
+<text x="472" y="164" font-size="10" fill="#444">能耗降 30.2–40.9%（Table 9，功率 10.2 vs 11.8 / 12.1 W）</text>
+<text x="10" y="226" font-size="11" fill="#222">• 幅度最大的两项——缓冲区缩减（30.8–47.8%）与切换缩减（41.9–64.8%）——并不等于延迟收益：缓冲区复用减少的是中间张量个数而非 DDR 字节，切换减少对延迟的实测贡献只有 4.2–11.2%（Table 21）。</text>
+<text x="10" y="244" font-size="11" fill="#222">• 延迟收益的主体来自 attention 融合（16.6–29.6%）与算子融合；两项消融之和（8B：29.6% + 11.2%）超过总收益 31.6%，说明效果重叠、不可相加（§9.3）。</text>
+<text x="10" y="262" font-size="11" fill="#222">• 编译加速 6.69–8.70× 之外仍有一个瓶颈：FORGE 的编译时间里 78.4% 是 torch.export 捕获（GPT-2：773.5 ms），六个 pass + Lowering 合计只有 216 ms，继续提速只能靠更快的捕获（Figure 3）。</text>
+<text x="10" y="280" font-size="11" fill="#222">• 引用前先核实口径：≥1B 模型的实测延迟低于标称算力的计算下界（§9.2），切换单价按数据反推约 41–46 µs/次而非 0.3–0.8 ms（§9.3）。</text>
+</svg>
+<div class="f13-figd-note">看这张图要抓住的一点：把“幅度”与“收益”分开读——编译加速是实打实的省导出/IR 转换，延迟收益主要来自融合，而缓冲区与切换的大幅缩减更多体现在峰值内存与分发次数上。</div>
+</div>
 
 ## 10. 实验结果与证据
 

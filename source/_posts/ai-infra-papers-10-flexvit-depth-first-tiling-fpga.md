@@ -4,6 +4,7 @@ date: 2026-12-23 13:30:00
 categories: [论文精读, Depth-First 融合]
 tags: [论文精读, ai-infra-papers, AI-Infra, Depth-First, ViT, FPGA, 端侧, 算子融合]
 math: true
+mermaid: true
 ---
 
 > 论文：FlexViT: A Flexible FPGA-based Accelerator for Edge Vision Transformers（Hubert Dymarkowski, Xingjian Fu, Rappy Saha, Jude Haris, José Cano / School of Computing Science, University of Glasgow，arXiv 2026-06）· [arXiv:2606.31938](https://arxiv.org/abs/2606.31938) · [代码](https://github.com/gicLAB/FlexViT) · 本文约 1.2 万字，阅读约 35 分钟。覆盖范围：arXiv 全文 v1（§I–§VII、Table I–V、Algorithm 1、Figure 1–3；该版本没有附录）；另外阅读了 GitHub 仓库中 `src/src/secda_delegates/vit_delegate/v9/` 下的调度器、PE 与主机驱动源码，用于 §6 的搬运量公式与 §8 的实现分析。
@@ -158,6 +159,42 @@ N ┌───┬───┬───┐                        N ┌───�
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：FlexViT 的三项创新分别回答"算什么"（统一 GEMM）、"怎么分"（双模数据流）、"放哪里"（$K$ 单趟累加）。其中"depth-first tiling"指的是归约维 $K$ 不切分、部分和驻留寄存器，与跨层的 depth-first 层间融合正交。</div>
 
+**图 A（§5）：FlexViT 整体机制——主机侧 delegate 做 im2col / padding / 选模式，FPGA 侧一个 GEMM 引擎三个核心分 tile 计算，部分和不出片**
+
+```mermaid
+graph LR
+    subgraph HOST[主机 CPU 侧 TFLite delegate]
+        RT["TFLite 运行时<br/>INT8 ViT / DeiT / Swin / MobileViT"] --> IMP["拦截 FC / CONV 节点"]
+        IMP -->|"CONV"| I2C["im2col（在 CPU 上）<br/>输入变成 N×K 矩阵"]
+        IMP -->|"FC"| PAD["padding 对齐到 tile<br/>N~ · M~ · K~"]
+        I2C --> PAD
+        PAD --> EST["Algorithm 1<br/>EstimateTransferBytes 选 IB 或 WB"]
+    end
+    subgraph FPGA[FPGA 可编程逻辑 200 MHz]
+        SCH["调度器 Scheduler<br/>按模式做双重 tile 循环"]
+        SCH --> C0["核心 0<br/>PE 阵列 + PPU"]
+        SCH --> C1["核心 1<br/>PE 阵列 + PPU"]
+        SCH --> C2["核心 2<br/>PE 阵列 + PPU"]
+        C0 --> OBUF["DMA 接收缓冲"]
+        C1 --> OBUF
+        C2 --> OBUF
+    end
+    DDR[("DDR<br/>输入 N~×K int8<br/>权重 M~×K int8<br/>bias 与重定标参数<br/>输出 N~×M~ int8")]
+    EST -->|"AXI-Stream 参数流<br/>模式 / N~ M~ K~ / bias / tile 尺寸 / 重定标参数"| SCH
+    DDR -->|"IB 模式：输入 tile T_N×K 读 1 份广播<br/>权重 C 份 T_M×K 各核心私有"| SCH
+    DDR -->|"WB 模式：权重 tile T_M×K 读 1 份广播<br/>输入 C 份 T_N×K 各核心私有"| SCH
+    OBUF -->|"每个 tile 步写出 T_N×C·T_M 字节<br/>32 位部分和只在寄存器里"| DDR
+    DDR -->|"去掉 padding 的有效输出拷回"| RT
+    classDef host fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    classDef fpga fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef mem fill:#ffe0b2,stroke:#ef6c00,color:#000;
+    class RT,IMP,I2C,PAD,EST host;
+    class SCH,C0,C1,C2,OBUF fpga;
+    class DDR mem;
+```
+
+看这张图要抓住的一点：CONV 与 FC 在主机侧被统一成同一个 GEMM，FPGA 侧只有**一种**计算引擎；主机在每层开始前用搬运量估计选 IB 还是 WB，DDR 上流动的只有 int8 的输入 tile、权重 tile 和最终输出，32 位部分和从头到尾不出片。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -236,6 +273,146 @@ Input-Broadcast 省 1.56 倍，与 Algorithm 1 对 FC 层的启发式（$\tilde 
 
 **对照实例：MobileViT 早期卷积**【推演】。$N=65{,}536$、$M=32$、$K=144$，CONV 层（per-channel 重定标参数）。Input-Broadcast：$n_{tiles}=1024$，$m_{tiles}=\lceil32/192\rceil=1$，输入 $1024\times9{,}216=9{,}437{,}184$ B，每步权重+输出+参数 $=27{,}648+12{,}288+2{,}760=42{,}696$ B，合计 $1024\times42{,}696=43{,}724{,}904$ B，总计 **53.2 MB**。Weight-Broadcast：$m'_{tiles}=1$，$n'_{tiles}=\lceil65{,}536/192\rceil=342$，权重 9,216 B，每步 $27{,}648+12{,}288+1{,}608=41{,}544$ B，合计 $342\times41{,}544=14{,}208{,}048$ B，总计 **14.2 MB**。Weight-Broadcast 省 3.74 倍，因为 Input-Broadcast 要为 32 列加载 192 列的权重。
 
+<div class="fig-f10-b">
+<style>
+.fig-f10-b{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f10-b .f10b-title{font-weight:bold;margin-bottom:4px;}
+.fig-f10-b .f10b-legend{font-size:12px;color:#444;margin-bottom:10px;}
+.fig-f10-b .f10b-legend span{display:inline-block;margin-right:12px;}
+.fig-f10-b .f10b-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f10-b .f10b-panels{display:flex;flex-wrap:wrap;gap:14px;}
+.fig-f10-b .f10b-panel{flex:1 1 320px;min-width:320px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;overflow-x:auto;}
+.fig-f10-b .f10b-h{font-weight:bold;margin-bottom:6px;}
+.fig-f10-b .f10b-sub{font-size:12px;color:#555;margin:6px 0 3px;}
+.fig-f10-b .f10b-grid{display:inline-grid;gap:3px;}
+.fig-f10-b .f10b-cell{height:34px;line-height:34px;text-align:center;font-size:12px;border:1px solid #bbb;border-radius:3px;padding:0 4px;white-space:nowrap;box-sizing:border-box;}
+.fig-f10-b .f10b-in{background:#e3f2fd;}
+.fig-f10-b .f10b-wt{background:#ffe0b2;}
+.fig-f10-b .f10b-out{background:#c8e6c9;}
+.fig-f10-b .f10b-pad{background:#eceff1;color:#777;border-style:dashed;}
+.fig-f10-b .f10b-hdr{background:#eceff1;color:#555;font-size:11px;}
+.fig-f10-b .f10b-grp{border-left:3px solid #ef6c00;}
+.fig-f10-b .f10b-traffic{margin-top:8px;font-size:12px;}
+.fig-f10-b .f10b-bar{display:flex;align-items:center;margin:2px 0;}
+.fig-f10-b .f10b-bar .lbl{width:70px;flex:none;color:#333;}
+.fig-f10-b .f10b-bar .trk{flex:1;background:#eceff1;border-radius:3px;height:14px;overflow:hidden;min-width:120px;}
+.fig-f10-b .f10b-bar .fil{display:block;height:14px;}
+.fig-f10-b .f10b-bar .fil.in{background:#90caf9;}
+.fig-f10-b .f10b-bar .fil.wt{background:#ffcc80;}
+.fig-f10-b .f10b-bar .fil.out{background:#a5d6a7;}
+.fig-f10-b .f10b-bar .fil.par{background:#b0bec5;}
+.fig-f10-b .f10b-bar .val{width:150px;flex:none;margin-left:6px;color:#222;}
+.fig-f10-b .f10b-total{font-weight:bold;margin-top:4px;font-size:13px;}
+.fig-f10-b .f10b-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f10b-title">图 B（§6.3）：ViT-T QKV 层（N=197, M=576, K=192）的两种数据流——每一步加载哪些块、片外一共搬多少</div>
+<div class="f10b-legend"><span><i class="f10b-sw" style="background:#e3f2fd;"></i>输入 A 的行块（片上缓冲，T_N=64 行 × K=192）</span><span><i class="f10b-sw" style="background:#ffe0b2;"></i>权重 W 的 tile（T_M=64 行 × K=192）</span><span><i class="f10b-sw" style="background:#c8e6c9;"></i>输出 tile 步（写出 T_N×C·T_M）</span><span><i class="f10b-sw" style="background:#eceff1;"></i>padding</span><span>×k = 从 DDR 读取的次数</span></div>
+<div class="f10b-panels">
+<div class="f10b-panel">
+<div class="f10b-h">① Input-Broadcast（输入复用）——Algorithm 1 为 QKV 选中的模式</div>
+<div class="f10b-sub">输入 A：N=197 补到 N~=256 → 4 个行块（n_tiles=4），每块只加载 1 次，广播给 3 个核心</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(4,118px);">
+<div class="f10b-cell f10b-in">A 行块 0 ×1</div>
+<div class="f10b-cell f10b-in">A 行块 1 ×1</div>
+<div class="f10b-cell f10b-in">A 行块 2 ×1</div>
+<div class="f10b-cell f10b-in">A 行块 3 ×1（仅 5 行有效）</div>
+</div>
+<div class="f10b-sub">权重 W：M=576 → 9 个 tile（T_M=64 行），每个行块都要把它们重读一遍（m_tiles=3，每步 3 核心各拿 1 个）</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(9,52px);">
+<div class="f10b-cell f10b-wt">W0 ×4</div>
+<div class="f10b-cell f10b-wt">W1 ×4</div>
+<div class="f10b-cell f10b-wt">W2 ×4</div>
+<div class="f10b-cell f10b-wt f10b-grp">W3 ×4</div>
+<div class="f10b-cell f10b-wt">W4 ×4</div>
+<div class="f10b-cell f10b-wt">W5 ×4</div>
+<div class="f10b-cell f10b-wt f10b-grp">W6 ×4</div>
+<div class="f10b-cell f10b-wt">W7 ×4</div>
+<div class="f10b-cell f10b-wt">W8 ×4</div>
+</div>
+<div class="f10b-sub">输出 tile 步：外循环沿 N（4 步），内循环沿 M（每步推进 C·T_M=192 列，3 步），共 12 步，每步写出 64×192 B</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(3,118px);">
+<div class="f10b-cell f10b-out">步 1 · n=0, m=0</div>
+<div class="f10b-cell f10b-out">步 2 · n=0, m=192</div>
+<div class="f10b-cell f10b-out">步 3 · n=0, m=384</div>
+<div class="f10b-cell f10b-out">步 4 · n=64, m=0</div>
+<div class="f10b-cell f10b-out">步 5 · n=64, m=192</div>
+<div class="f10b-cell f10b-out">步 6 · n=64, m=384</div>
+<div class="f10b-cell f10b-out">步 7 · n=128, m=0</div>
+<div class="f10b-cell f10b-out">步 8 · n=128, m=192</div>
+<div class="f10b-cell f10b-out">步 9 · n=128, m=384</div>
+<div class="f10b-cell f10b-out">步 10 · n=192, m=0</div>
+<div class="f10b-cell f10b-out">步 11 · n=192, m=192</div>
+<div class="f10b-cell f10b-out">步 12 · n=192, m=384</div>
+</div>
+<div class="f10b-traffic">
+<div class="f10b-bar"><span class="lbl">输入</span><span class="trk"><span class="fil in" style="width:7.4%;"></span></span><span class="val">49,152 B（4×64×192）</span></div>
+<div class="f10b-bar"><span class="lbl">权重</span><span class="trk"><span class="fil wt" style="width:66.7%;"></span></span><span class="val">442,368 B（12×36,864）</span></div>
+<div class="f10b-bar"><span class="lbl">输出</span><span class="trk"><span class="fil out" style="width:22.2%;"></span></span><span class="val">147,456 B（12×12,288）</span></div>
+<div class="f10b-bar"><span class="lbl">bias 等</span><span class="trk"><span class="fil par" style="width:2.2%;"></span></span><span class="val">14,688 B（2,304+9,216+3,072+96）</span></div>
+<div class="f10b-total">合计 653,664 B ≈ 654 KB</div>
+</div>
+</div>
+<div class="f10b-panel">
+<div class="f10b-h">② Weight-Broadcast（权重复用）——同一层如果换模式</div>
+<div class="f10b-sub">权重 W：M=576 → 9 个 tile（m'_tiles=9），每个 tile 只加载 1 次，广播给 3 个核心</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(9,52px);">
+<div class="f10b-cell f10b-wt">W0 ×1</div>
+<div class="f10b-cell f10b-wt">W1 ×1</div>
+<div class="f10b-cell f10b-wt">W2 ×1</div>
+<div class="f10b-cell f10b-wt">W3 ×1</div>
+<div class="f10b-cell f10b-wt">W4 ×1</div>
+<div class="f10b-cell f10b-wt">W5 ×1</div>
+<div class="f10b-cell f10b-wt">W6 ×1</div>
+<div class="f10b-cell f10b-wt">W7 ×1</div>
+<div class="f10b-cell f10b-wt">W8 ×1</div>
+</div>
+<div class="f10b-sub">输入 A：N=197 补到 N~=384（几乎一半是 padding）→ 2 个行块（n'_tiles=2，每块 192 行 = 3 个核心 tile），每个列块都要把它们重读一遍</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(2,118px);">
+<div class="f10b-cell f10b-in">A 行块 0 ×9（3 核心 tile）</div>
+<div class="f10b-cell f10b-in">A 行块 1 ×9（仅 5 行有效）</div>
+</div>
+<div class="f10b-sub">输出 tile 步：外循环沿 M（9 步），内循环沿 N（每步推进 C·T_N=192 行，2 步），共 18 步，每步写出 192×64 B；数字是步序</div>
+<div class="f10b-grid" style="grid-template-columns:repeat(9,52px);">
+<div class="f10b-cell f10b-hdr">m'=0</div>
+<div class="f10b-cell f10b-hdr">m'=64</div>
+<div class="f10b-cell f10b-hdr">m'=128</div>
+<div class="f10b-cell f10b-hdr">m'=192</div>
+<div class="f10b-cell f10b-hdr">m'=256</div>
+<div class="f10b-cell f10b-hdr">m'=320</div>
+<div class="f10b-cell f10b-hdr">m'=384</div>
+<div class="f10b-cell f10b-hdr">m'=448</div>
+<div class="f10b-cell f10b-hdr">m'=512</div>
+<div class="f10b-cell f10b-out">步 1</div>
+<div class="f10b-cell f10b-out">步 3</div>
+<div class="f10b-cell f10b-out">步 5</div>
+<div class="f10b-cell f10b-out">步 7</div>
+<div class="f10b-cell f10b-out">步 9</div>
+<div class="f10b-cell f10b-out">步 11</div>
+<div class="f10b-cell f10b-out">步 13</div>
+<div class="f10b-cell f10b-out">步 15</div>
+<div class="f10b-cell f10b-out">步 17</div>
+<div class="f10b-cell f10b-out">步 2</div>
+<div class="f10b-cell f10b-out">步 4</div>
+<div class="f10b-cell f10b-out">步 6</div>
+<div class="f10b-cell f10b-out">步 8</div>
+<div class="f10b-cell f10b-out">步 10</div>
+<div class="f10b-cell f10b-out">步 12</div>
+<div class="f10b-cell f10b-out">步 14</div>
+<div class="f10b-cell f10b-out">步 16</div>
+<div class="f10b-cell f10b-out">步 18</div>
+</div>
+<div class="f10b-traffic">
+<div class="f10b-bar"><span class="lbl">权重</span><span class="trk"><span class="fil wt" style="width:16.7%;"></span></span><span class="val">110,592 B（9×64×192）</span></div>
+<div class="f10b-bar"><span class="lbl">输入</span><span class="trk"><span class="fil in" style="width:100%;"></span></span><span class="val">663,552 B（18×192×192）</span></div>
+<div class="f10b-bar"><span class="lbl">输出</span><span class="trk"><span class="fil out" style="width:33.3%;"></span></span><span class="val">221,184 B（18×192×64）</span></div>
+<div class="f10b-bar"><span class="lbl">bias 等</span><span class="trk"><span class="fil par" style="width:3.5%;"></span></span><span class="val">23,184 B（18×(256+256+768+8)）</span></div>
+<div class="f10b-total">合计 1,018,512 B ≈ 1.02 MB（Input-Broadcast 省 1.56 倍）</div>
+</div>
+</div>
+</div>
+<div class="f10b-key">看这张图要抓住的一点：两种模式的输出写入量只差 padding，真正的差别在"谁被重复读"——Input-Broadcast 把权重在 4 个行块上重读 4 遍，但 QKV 层的输入（197 行）远小于权重（576 行），所以广播输入更省；形状反过来时结论也反过来：MobileViT 早期卷积只有 M=32 列，Input-Broadcast 要为它加载 192 列的权重，于是 Weight-Broadcast 省 3.74 倍。此外 N=197 在 WB 下要补到 384，近一半输入流量是 padding。</div>
+</div>
+
 ### 6.4 单趟累加的成立条件与部分和代价
 
 **成立条件**：一个 tile 的输入子块与权重子块都要完整驻留片上，所以 $K\le T_K$。片上缓冲需求为 $C\,T_N T_K+C\,T_M T_K$ 字节（INT8）；取 Table III 的参数得 $3\times64\times1024\times2=393{,}216$ B，约 384 KB。
@@ -312,13 +489,119 @@ $$A=\begin{bmatrix}1&2&3\\4&5&6\\7&8&9\end{bmatrix},\qquad W_{m,\cdot}=[m+1,\ 1,
 
 **第二个 tile 步**（$n=0$，$m=4$）：核心 0 拿 $m=4,5$，得到 10、11、31、35；核心 1 拿 $m=6,7$——这是 padding，权重全 0，四个输出都是 0，**这 4 个结果是无效计算**。输入行块没有被重新加载。
 
-**第三、四个 tile 步**（$n=2$，输入行块 $\{[7,8,9],[0,0,0]\}$）：得到 24、31、38、45 和 52、59，以及 8 个 padding 导致的 0。
+**第三、四个 tile 步**（$n=2$，输入行块 $\{[7,8,9],[0,0,0]\}$）：得到 24、31、38、45 和 52、59，以及 10 个 padding 导致的 0（$n=3$ 的填充列贡献 6 个，$m=6,7$ 的填充行再贡献 4 个；加上第 2 步的 4 个，合计 14 个无效输出，即下文 $32-18$）。
 
 **统计**：有效输出 18 个，实际计算 $4\times2\times2\times2=32$ 个，利用率 56.25%；搬运量：输入 $2\times(2\times3)=12$ B，权重 $4\times(4\times3)=48$ B，输出 $4\times8=32$ B，合计 92 B。
 
 **反事实：如果用 Weight-Broadcast**。$m'_{tiles}=3$（列块 $\{0,1\},\{2,3\},\{4,5\}$），$n'_{tiles}=\lceil3/4\rceil=1$（行块 $\{0,1\}$ 给核心 0，$\{2,3\}$ 给核心 1）。每个列块加载权重 6 B 一次，输入 $4\times3=12$ B，输出 8 B；合计权重 18 B + 输入 36 B + 输出 24 B = **78 B**，计算的 24 个输出中 18 个有效，利用率 75%。
 
 **被淘汰的方案与结论**：这个例子里 Algorithm 1 的 FC 启发式选了 Input-Broadcast，但按字节数算 Weight-Broadcast 更省（78 B 对 92 B）。原因是启发式只看 $\tilde M$ 是否够宽，没有考虑 $M=6$ 要被补到 8 的 padding 浪费。这并不说明启发式错误——在 ViT-T 的真实 FC 层上（§6.3）它选出了正确模式——而是说明：**对小矩阵应直接比较两种模式的估计字节数**，源码把这一判断留给了 CONV 层，FC 层仍走启发式。
+
+<div class="fig-f10-c">
+<style>
+.fig-f10-c{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f10-c .f10c-title{font-weight:bold;margin-bottom:4px;}
+.fig-f10-c .f10c-legend{font-size:12px;color:#444;margin-bottom:10px;}
+.fig-f10-c .f10c-legend span{display:inline-block;margin-right:12px;}
+.fig-f10-c .f10c-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f10-c .f10c-sec{font-weight:bold;margin:10px 0 6px;}
+.fig-f10-c .f10c-kloop{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;}
+.fig-f10-c .f10c-card{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;flex:1 1 200px;min-width:200px;}
+.fig-f10-c .f10c-card-h{font-weight:bold;font-size:12px;margin-bottom:4px;}
+.fig-f10-c .f10c-line{font-size:12px;margin:3px 0;}
+.fig-f10-c .f10c-vec{display:inline-grid;grid-template-columns:repeat(3,30px);gap:3px;vertical-align:middle;margin-right:6px;}
+.fig-f10-c .f10c-vec i{display:block;width:30px;height:26px;line-height:26px;text-align:center;font-style:normal;font-size:12px;border:1px solid #999;border-radius:3px;}
+.fig-f10-c .f10c-vec.a i{background:#e3f2fd;}
+.fig-f10-c .f10c-vec.w i{background:#ffe0b2;}
+.fig-f10-c .f10c-vec i.on{background:#ffe082;box-shadow:inset 0 0 0 2px #f9a825;}
+.fig-f10-c .f10c-vec i.off{opacity:.4;}
+.fig-f10-c .f10c-reg{display:inline-block;background:#eceff1;border:1px solid #90a4ae;border-radius:4px;padding:1px 8px;font-weight:bold;}
+.fig-f10-c .f10c-reg.hot{background:#ffe082;}
+.fig-f10-c .f10c-steps{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;}
+.fig-f10-c .f10c-step{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;flex:1 1 230px;min-width:230px;}
+.fig-f10-c .f10c-step-h{font-weight:bold;font-size:12px;margin-bottom:4px;}
+.fig-f10-c .f10c-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;border:1px solid #999;}
+.fig-f10-c .f10c-tag.in{background:#e3f2fd;}
+.fig-f10-c .f10c-tag.wt{background:#ffe0b2;}
+.fig-f10-c .f10c-tag.res{background:#eceff1;color:#555;}
+.fig-f10-c .f10c-ogrid{display:inline-grid;grid-template-columns:repeat(4,46px);gap:3px;margin-top:4px;}
+.fig-f10-c .f10c-ogrid i{display:block;height:28px;line-height:28px;text-align:center;font-style:normal;font-size:12px;border:1px solid #999;border-radius:3px;}
+.fig-f10-c .f10c-ogrid i.ok{background:#c8e6c9;}
+.fig-f10-c .f10c-ogrid i.pad{background:#ef9a9a;color:#5d1010;}
+.fig-f10-c .f10c-ogrid i.c1{border-left:3px double #1565c0;}
+.fig-f10-c .f10c-ogrid-h{font-size:11px;color:#555;margin-top:4px;}
+.fig-f10-c .f10c-accs{display:inline-grid;grid-template-columns:repeat(4,150px);gap:6px;margin-top:4px;}
+.fig-f10-c .f10c-acc{background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:4px 6px;font-size:12px;}
+.fig-f10-c .f10c-sum{margin-top:10px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f10-c .f10c-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f10c-title">图 C（§7.3）：Input-Broadcast 单趟累加手推——K 按 K_f=2 分段累加、部分和全程驻留寄存器，4 个 tile 步各自加载什么、算出什么</div>
+<div class="f10c-legend"><span><i class="f10c-sw" style="background:#e3f2fd;"></i>本步从 DDR 加载的输入行块</span><span><i class="f10c-sw" style="background:#ffe0b2;"></i>本步加载的权重行</span><span><i class="f10c-sw" style="background:#ffe082;"></i>正在累加的 k 段 / 累加器</span><span><i class="f10c-sw" style="background:#eceff1;"></i>驻留片上、不重新加载</span><span><i class="f10c-sw" style="background:#c8e6c9;"></i>有效输出</span><span><i class="f10c-sw" style="background:#ef9a9a;"></i>padding 导致的无效计算</span></div>
+<div class="f10c-sec">① 一个累加器的单趟 K 循环：第 1 步、核心 0、累加器 (0,0) = y[0,0]，a₀=[1,2,3]，w₀=[1,1,1]</div>
+<div class="f10c-kloop">
+<div class="f10c-card">
+<div class="f10c-card-h">k = {0,1}：第一段（K_f=2 个乘加同时做）</div>
+<div class="f10c-line"><span class="f10c-vec a"><i class="on">1</i><i class="on">2</i><i class="off">3</i></span>×<span class="f10c-vec w"><i class="on">1</i><i class="on">1</i><i class="off">1</i></span></div>
+<div class="f10c-line">acc ← 1·1 + 2·1 = <span class="f10c-reg hot">3</span></div>
+<div class="f10c-line">acc 是核心里的 32 位寄存器，不写回内存</div>
+</div>
+<div class="f10c-card">
+<div class="f10c-card-h">k = {2}：第二段，接着累加</div>
+<div class="f10c-line"><span class="f10c-vec a"><i class="off">1</i><i class="off">2</i><i class="on">3</i></span>×<span class="f10c-vec w"><i class="off">1</i><i class="off">1</i><i class="on">1</i></span></div>
+<div class="f10c-line">acc ← 3 + 3·1 = <span class="f10c-reg hot">6</span></div>
+<div class="f10c-line">仍是同一个寄存器，没有中间写读</div>
+</div>
+<div class="f10c-card">
+<div class="f10c-card-h">K=3 ≤ T_K：点积结束</div>
+<div class="f10c-line"><span class="f10c-vec a"><i>1</i><i>2</i><i>3</i></span>·<span class="f10c-vec w"><i>1</i><i>1</i><i>1</i></span> = <span class="f10c-reg">6</span></div>
+<div class="f10c-line">PPU 加 bias、重定标后写出量化结果 y[0,0] = 6</div>
+<div class="f10c-line">从开始到结束，32 位部分和一次也没有落到 DDR</div>
+</div>
+</div>
+<div class="f10c-accs">
+<div class="f10c-acc">累加器 (0,0)：k={0,1} 后 3 → k={2} 后 <b>6</b></div>
+<div class="f10c-acc">累加器 (0,1)：k={0,1} 后 4 → k={2} 后 <b>7</b></div>
+<div class="f10c-acc">累加器 (1,0)：k={0,1} 后 9 → k={2} 后 <b>15</b></div>
+<div class="f10c-acc">累加器 (1,1)：k={0,1} 后 13 → k={2} 后 <b>19</b></div>
+</div>
+<div class="f10c-sec">② 四个 tile 步（N=3, M=6, K=3；T_N=T_M=2，C=2；N~ 补到 4，M~ 补到 8）</div>
+<div class="f10c-steps">
+<div class="f10c-step">
+<div class="f10c-step-h">tile 步 1：n=0, m=0</div>
+<div class="f10c-line"><span class="f10c-tag in">加载</span> 输入行块 {0,1}：[1,2,3] / [4,5,6]，广播给 2 个核心</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 0</span> W 行 m=0,1：[1,1,1] / [2,1,1]</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 1</span> W 行 m=2,3：[3,1,1] / [4,1,1]</div>
+<div class="f10c-ogrid"><i class="ok">6</i><i class="ok">7</i><i class="ok c1">8</i><i class="ok">9</i><i class="ok">15</i><i class="ok">19</i><i class="ok c1">23</i><i class="ok">27</i></div>
+<div class="f10c-ogrid-h">每格 = 一个累加器；左 2 列核心 0，右 2 列核心 1 → 有效 8 / 8</div>
+</div>
+<div class="f10c-step">
+<div class="f10c-step-h">tile 步 2：n=0, m=4</div>
+<div class="f10c-line"><span class="f10c-tag res">驻留</span> 输入行块 {0,1} 留在输入缓冲，不重新加载</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 0</span> W 行 m=4,5：[5,1,1] / [6,1,1]</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 1</span> W 行 m=6,7：padding，权重全 0</div>
+<div class="f10c-ogrid"><i class="ok">10</i><i class="ok">11</i><i class="pad c1">0</i><i class="pad">0</i><i class="ok">31</i><i class="ok">35</i><i class="pad c1">0</i><i class="pad">0</i></div>
+<div class="f10c-ogrid-h">M=6 补到 8：第 2 个核心算的 4 个结果全是无效计算 → 有效 4 / 8</div>
+</div>
+<div class="f10c-step">
+<div class="f10c-step-h">tile 步 3：n=2, m=0</div>
+<div class="f10c-line"><span class="f10c-tag in">加载</span> 输入行块 {2,3}：[7,8,9] / [0,0,0]（行 3 是 padding）</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 0</span> W 行 m=0,1</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 1</span> W 行 m=2,3</div>
+<div class="f10c-ogrid"><i class="ok">24</i><i class="ok">31</i><i class="ok c1">38</i><i class="ok">45</i><i class="pad">0</i><i class="pad">0</i><i class="pad c1">0</i><i class="pad">0</i></div>
+<div class="f10c-ogrid-h">N=3 补到 4：第 2 行是 padding → 有效 4 / 8</div>
+</div>
+<div class="f10c-step">
+<div class="f10c-step-h">tile 步 4：n=2, m=4</div>
+<div class="f10c-line"><span class="f10c-tag res">驻留</span> 输入行块 {2,3} 不重新加载</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 0</span> W 行 m=4,5</div>
+<div class="f10c-line"><span class="f10c-tag wt">核心 1</span> W 行 m=6,7：padding，权重全 0</div>
+<div class="f10c-ogrid"><i class="ok">52</i><i class="ok">59</i><i class="pad c1">0</i><i class="pad">0</i><i class="pad">0</i><i class="pad">0</i><i class="pad c1">0</i><i class="pad">0</i></div>
+<div class="f10c-ogrid-h">行 padding 与列 padding 叠在一起 → 有效 2 / 8</div>
+</div>
+</div>
+<div class="f10c-sum"><b>统计（与正文一致）</b>：有效输出 18 个，实际计算 4×2×2×2 = 32 个，利用率 56.25%；片外搬运 = 输入 2×(2×3) = 12 B + 权重 4×(4×3) = 48 B + 输出 4×8 = 32 B，合计 <b>92 B</b>。反事实 Weight-Broadcast：78 B、利用率 75%——Algorithm 1 的 FC 启发式（M~=6 ≥ C·T_M=4）选了 Input-Broadcast，但没有考虑 M=6 要补到 8 的 padding 浪费，所以对小矩阵应直接比较两种模式的估计字节数。</div>
+<div class="f10c-key">看这张图要抓住的一点：K 循环在一个 tile 步内部一次走完（k={0,1} → k={2}），acc 从 3 到 6 全程在寄存器里；跨 tile 步时被复用的只有输入行块（第 2、4 步不重载），权重每个 tile 步都要重新加载——这正是 Input-Broadcast"广播输入、切分权重"的含义。</div>
+</div>
 
 ## 8. 深入工程实现
 
@@ -410,6 +693,70 @@ $$T_{compute}=\frac{F}{P_{effective}}=\frac{1.074\times10^{9}}{38.4\times10^{9}}
 - **双模数据流与单趟累加的收益**：论文没有给出消融数据，无法从 Table V 直接分离这两项各自的贡献（见 §10）。
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：实测有效算力约 3 GMAC/s、带宽需求约 90 MB/s，都远低于硬件峰值；FlexViT 的端到端收益主要来自"用并行核心替代 NEON 核"，而 tile 级同步握手是下一步最值得优化的瓶颈。</div>
+
+<div class="fig-f10-d">
+<style>
+.fig-f10-d{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.fig-f10-d .f10d-title{font-weight:bold;margin-bottom:4px;}
+.fig-f10-d .f10d-legend{font-size:12px;color:#444;margin-bottom:10px;}
+.fig-f10-d .f10d-legend span{display:inline-block;margin-right:12px;}
+.fig-f10-d .f10d-sw{display:inline-block;width:12px;height:12px;border:1px solid #999;vertical-align:-2px;margin-right:3px;border-radius:2px;}
+.fig-f10-d .f10d-panels{display:flex;flex-wrap:wrap;gap:14px;}
+.fig-f10-d .f10d-panel{flex:1 1 300px;min-width:300px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;}
+.fig-f10-d .f10d-h{font-weight:bold;margin-bottom:6px;}
+.fig-f10-d .f10d-group{font-size:12px;color:#555;margin-top:8px;font-weight:bold;}
+.fig-f10-d .f10d-bar{display:flex;align-items:center;margin:3px 0;}
+.fig-f10-d .f10d-bar .lbl{width:170px;flex:none;font-size:12px;}
+.fig-f10-d .f10d-bar .trk{flex:1;background:#eceff1;border-radius:3px;height:16px;min-width:100px;}
+.fig-f10-d .f10d-bar .fil{height:16px;border-radius:3px;display:block;}
+.fig-f10-d .f10d-bar .fil.ib{background:#90caf9;}
+.fig-f10-d .f10d-bar .fil.wb{background:#ffcc80;}
+.fig-f10-d .f10d-bar .fil.cpu{background:#ef9a9a;}
+.fig-f10-d .f10d-bar .fil.acc{background:#a5d6a7;}
+.fig-f10-d .f10d-bar .val{margin-left:6px;font-size:12px;white-space:nowrap;}
+.fig-f10-d .f10d-note{font-size:12px;color:#555;margin-top:2px;}
+.fig-f10-d .f10d-cards{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;}
+.fig-f10-d .f10d-card{flex:1 1 180px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;}
+.fig-f10-d .f10d-card b{display:block;font-size:18px;}
+.fig-f10-d .f10d-card span{font-size:12px;color:#555;}
+.fig-f10-d .f10d-key{margin-top:10px;font-size:13px;}
+</style>
+<div class="f10d-title">图 D（§9）：双模数据流决定搬运量，而实测的算力 / 带宽利用率都很低——算子级 2.74× 到端到端只剩 1.40×</div>
+<div class="f10d-legend"><span><i class="f10d-sw" style="background:#90caf9;"></i>Input-Broadcast</span><span><i class="f10d-sw" style="background:#ffcc80;"></i>Weight-Broadcast</span><span><i class="f10d-sw" style="background:#ef9a9a;"></i>CPU 基线（Cortex-A9 + NEON）</span><span><i class="f10d-sw" style="background:#a5d6a7;"></i>CPU + FPGA 加速器</span><span>① 每组按组内最大值归一化；② 全部按 CPU 端到端 2.04 s 归一化</span></div>
+<div class="f10d-panels">
+<div class="f10d-panel">
+<div class="f10d-h">① 单层片外搬运量（本文按 §6.3 公式估算，非实测）</div>
+<div class="f10d-group">ViT-T QKV 层（N=197, M=576, K=192）：行少列宽 → 广播输入</div>
+<div class="f10d-bar"><span class="lbl">Input-Broadcast（选中）</span><span class="trk"><span class="fil ib" style="width:64.2%;"></span></span><span class="val">654 KB</span></div>
+<div class="f10d-bar"><span class="lbl">Weight-Broadcast</span><span class="trk"><span class="fil wb" style="width:100%;"></span></span><span class="val">1.02 MB</span></div>
+<div class="f10d-note">Input-Broadcast 省 1.56 倍；N=197 在 WB 下要补到 384，近一半输入流量是 padding</div>
+<div class="f10d-group">MobileViT 早期卷积（N=65,536, M=32, K=144）：行多列窄 → 广播权重</div>
+<div class="f10d-bar"><span class="lbl">Input-Broadcast</span><span class="trk"><span class="fil ib" style="width:100%;"></span></span><span class="val">53.2 MB</span></div>
+<div class="f10d-bar"><span class="lbl">Weight-Broadcast（选中）</span><span class="trk"><span class="fil wb" style="width:26.7%;"></span></span><span class="val">14.2 MB</span></div>
+<div class="f10d-note">Weight-Broadcast 省 3.74 倍；IB 要为 32 列加载 192 列的权重</div>
+</div>
+<div class="f10d-panel">
+<div class="f10d-h">② 延迟（PYNQ-Z2 实测，INT8 TFLite，100 次平均）</div>
+<div class="f10d-group">算子级：FC + CONV 的执行时间，DeiT-T</div>
+<div class="f10d-bar"><span class="lbl">CPU（NEON）</span><span class="trk"><span class="fil cpu" style="width:47.1%;"></span></span><span class="val">0.96 s</span></div>
+<div class="f10d-bar"><span class="lbl">CPU + FPGA</span><span class="trk"><span class="fil acc" style="width:17.2%;"></span></span><span class="val">0.35 s → 2.74×</span></div>
+<div class="f10d-group">算子级：FC + CONV 的执行时间，ViT-T</div>
+<div class="f10d-bar"><span class="lbl">CPU（NEON）</span><span class="trk"><span class="fil cpu" style="width:46.1%;"></span></span><span class="val">0.94 s</span></div>
+<div class="f10d-bar"><span class="lbl">CPU + FPGA</span><span class="trk"><span class="fil acc" style="width:17.6%;"></span></span><span class="val">0.36 s → 2.61×</span></div>
+<div class="f10d-group">端到端：ViT-T 整网（含不卸载的 Other 算子）</div>
+<div class="f10d-bar"><span class="lbl">CPU（NEON）</span><span class="trk"><span class="fil cpu" style="width:100%;"></span></span><span class="val">2.04 s</span></div>
+<div class="f10d-bar"><span class="lbl">CPU + FPGA</span><span class="trk"><span class="fil acc" style="width:71.6%;"></span></span><span class="val">1.46 s → 1.40×</span></div>
+<div class="f10d-note">差距由 Amdahl 定律决定：f ≈ 0.46、s ≈ 2.6 → S_e2e ≈ 1.40</div>
+</div>
+</div>
+<div class="f10d-cards">
+<div class="f10d-card"><b>2.98 GMAC/s</b><span>实测有效算力，只有峰值 38.4 GMAC/s 的约 7.8%</span></div>
+<div class="f10d-card"><b>0.81 ms / tile 步</b><span>ViT-T 共 442 步；一个 QKV tile 步的纯计算只需约 61 µs</span></div>
+<div class="f10d-card"><b>≈ 90 MB/s</b><span>卸载层约 32 MB 的带宽需求，远低于 DDR 可用带宽</span></div>
+<div class="f10d-card"><b>2.19–2.29 W</b><span>整板功耗；ViT-T 能量 3.53 J → 3.31 J（1.07×）</span></div>
+</div>
+<div class="f10d-key">看这张图要抓住的一点：左图说明"选对数据流"能把单层搬运量压下 1.5–3.7 倍，右图说明实测瓶颈根本不在搬运也不在算力——有效算力不到峰值的 8%、带宽需求只有约 90 MB/s，时间花在 tile 级同步握手上，所以 2.74× 的算子级加速经 Amdahl 定律稀释后只剩 1.40×。</div>
+</div>
 
 ## 10. 实验结果与证据
 

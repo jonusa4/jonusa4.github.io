@@ -132,20 +132,64 @@ mermaid: true
 层融合的数据流（【推导】根据 §IV 文字与 Fig. 4 图注整理）：
 
 ```mermaid
-flowchart LR
-    X[输入 X<br/>H×W×C<br/>来自 SRAM] --> PW1[PW1: 1×1 扩张<br/>C → E·C]
-    W1[权重 W1<br/>C×E·C] --> PW1
-    PW1 --> T[T 分块 t1<br/>沿 X、C 分块<br/>存本地存储]
-    T -->|步骤 2：立即消费| PW2[PW2: 1×1 投影<br/>E·C → C<br/>部分和累加]
-    W2[权重 W2<br/>E·C×C] --> PW2
-    PW2 --> O[输出分块 o1<br/>32 bit 部分和<br/>跨 C 块累加]
-    O -->|全部 C 块完成| Q[量化 → 写回 SRAM/DRAM]
-    T -.->|丢弃，不落 DRAM| D(( ))
+graph LR
+    X["输入 X<br/>H×W×C<br/>来自 SRAM"] --> PW1["PW1: 1×1 扩张<br/>C → E·C"]
+    W1["权重 W1<br/>C×E·C"] --> PW1
+    PW1 --> T["T 分块 t1<br/>沿 X、C 分块<br/>存本地存储"]
+    T -->|"步骤 2：立即消费"| PW2["PW2: 1×1 投影<br/>E·C → C<br/>部分和累加"]
+    W2["权重 W2<br/>E·C×C"] --> PW2
+    PW2 --> O["输出分块 o1<br/>32 bit 部分和<br/>跨 C 块累加"]
+    O -->|"全部 C 块完成"| Q["量化 → 写回 SRAM/DRAM"]
+    T -.->|"丢弃，不落 DRAM"| D(("丢弃"))
 ```
 
 ### 5.5 哪些是真正的新思想，哪些是组合与工程贡献
 
 【推演】(1) 可重构数据流阵列属于**工程实现贡献**：多数据流阵列在加速器文献中已有先例，本文的贡献是针对 hybrid ViT 的层类型分布选出了最小的一组模式（两种），并把开销压到 1.1%。(2) 像素级时间循环顺序属于**已有技术的新用法**：时间循环重排是映射研究的经典工具，但"用顺序换取非线性层可在线计算"并把写回缓冲复用为非线性引擎，是本文的巧思。(3) 层融合的**思想**（fused-layer，让中间分块不落片外）在 CNN 加速器研究中已有渊源（见第 16 节 Alwani 等 2016 年的工作），本文的新意在于把它用在 inverted bottleneck 的两个逐点卷积之间，并给出 X、C 双维分块与可编程操作数来源的实现方式。
+
+**图 A（§5）：加速器整体机制——离线 ZigZag 选映射与循环顺序，片上 FSM 按指令驱动阵列、写回缓冲与层融合，只有未融合的中间张量 T 才经过片外 DRAM**（【推导】按 §II–§V 整理）
+图例：橙色 = 离线（主机）；蓝色 = 片上；橙黄圆柱 = 片外 DRAM；边上标注搬运的内容与大小（大小取第 6.3 节的 56×56×48 块）。
+
+```mermaid
+graph TD
+    subgraph OFF["离线：主机上的 ZigZag 映射"]
+        M1["逐层选空间映射<br/>C∣K：Conv / PW / GeMM<br/>C∣FX：DW 卷积"]
+        M2["选时间循环顺序<br/>像素级 x→y→c（后接 LN/softmax 时）"]
+        M3["生成指令序列<br/>操作数来源 / 目标可编程"]
+        M1 --> M3
+        M2 --> M3
+    end
+    subgraph ACC["加速器芯片（片上）"]
+        FSM["可编程 FSM 控制器<br/>32 bit 指令总线"]
+        IB["输入存储 8 kB<br/>X 分块，沿一维多播"]
+        WB["PE 本地权重存储<br/>权重驻留，单播"]
+        PE["16×16 可重构 PE 阵列<br/>C∣K：列方向加法树累加<br/>C∣FX：输出沿行传播，跨周期累加"]
+        OR["输出寄存器堆 24 kB<br/>32 bit 结果"]
+        WR["写回缓冲<br/>缓存一个像素的全部 K 通道"]
+        NL["非线性引擎<br/>LN / softmax / 量化 / 激活"]
+        SRAM[("全局 SRAM 512 kB")]
+        FSM -->|"按指令装 X 分块"| IB
+        FSM -->|"按指令装权重"| WB
+        IB -->|"多播输入"| PE
+        WB -->|"单播权重"| PE
+        PE -->|"32 bit 结果"| OR
+        OR -->|"同一像素的 K 个通道"| WR
+        WR --> NL
+        NL -->|"写回"| SRAM
+    end
+    DDR[("片外 DRAM<br/>100 pJ/byte")]
+    M3 -->|"指令"| FSM
+    SRAM -->|"未融合：T 整张写出（例 602 kB，放不下）"| DDR
+    DDR -->|"未融合：T 读回做 PW2"| SRAM
+    classDef off fill:#fff3e0,stroke:#ef6c00,color:#000;
+    classDef chip fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef dram fill:#ffe0b2,stroke:#e65100,color:#000;
+    class M1,M2,M3 off;
+    class FSM,IB,WB,PE,OR,WR,NL,SRAM chip;
+    class DDR dram;
+```
+
+要点：三项创新分别作用在"映射（M1/M2）""写回缓冲 WR→NL""层融合时 T 不再走 SRAM↔DDR 的两条边"上；图里唯一通向 DRAM 的数据边就是未融合时 T 的那一写一读。
 
 ## 6. 数学建模与公式推导
 
@@ -239,6 +283,46 @@ $$\rho=\frac{\Delta Q}{Q_{\text{unfused}}}=\frac{AE}{A+AE+EC}=\frac{1}{1/E+1+C/A
 
 按论文的 100 pJ/byte：融合前 DRAM 能量 $1.5237\text{ MB}\times100\text{ pJ/B}\approx152.4\ \mu\text{J}$，融合后 $\approx31.9\ \mu\text{J}$，单块每帧省 $120.4\ \mu\text{J}$【推演】。
 
+<div class="f07-figB">
+<style>
+.f07-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f07-figB .f07-title{font-weight:bold;margin-bottom:4px;}
+.f07-figB .f07-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f07-figB .f07-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f07-figB .f07-h{font-weight:bold;font-size:12px;margin:10px 0 4px;}
+.f07-figB .f07-scroll{overflow-x:auto;padding-bottom:4px;}
+.f07-figB .f07-tensor{display:flex;align-items:center;gap:10px;margin:4px 0;}
+.f07-figB .f07-tlabel{flex:0 0 190px;font-size:12px;text-align:right;line-height:1.3;}
+.f07-figB .f07-depth{display:inline-grid;gap:3px;}
+.f07-figB .f07-depth span{display:block;height:34px;line-height:34px;text-align:center;font-size:12px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#e3f2fd;}
+.f07-figB .f07-depth span.f07-ddr{background:#ffe0b2;}
+.f07-figB .f07-chain{display:flex;align-items:stretch;gap:4px;margin:6px 0;}
+.f07-figB .f07-chainname{flex:0 0 100px;display:flex;align-items:center;font-weight:bold;font-size:12px;line-height:1.3;}
+.f07-figB .f07-op{flex:0 0 auto;min-width:108px;border:1px solid #777;border-radius:4px;padding:4px 6px;text-align:center;font-size:12px;background:#eceff1;line-height:1.3;}
+.f07-figB .f07-op b{display:block;}
+.f07-figB .f07-op.f07-ddr{background:#ffe0b2;}
+.f07-figB .f07-op.f07-onchip{background:#e3f2fd;}
+.f07-figB .f07-op.f07-pass{background:#c8e6c9;}
+.f07-figB .f07-ar{flex:0 0 auto;align-self:center;color:#444;font-size:13px;padding:0 1px;}
+.f07-figB .f07-total{flex:0 0 auto;align-self:center;font-weight:bold;white-space:nowrap;padding-left:8px;font-size:12px;}
+.f07-figB .f07-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f07-title">图 B（§6.3）：inverted bottleneck 块（56×56×48，E=4）的逐算子张量与片外字节——融合前 T 整张落 DDR，融合后 T 分块只在片上直通</div>
+<div class="f07-legend">色块图例：<span class="f07-sw" style="background:#e3f2fd;"></span>仅片上（X、O、权重）<span class="f07-sw" style="background:#ffe0b2;"></span>经过片外 DRAM（T）<span class="f07-sw" style="background:#c8e6c9;"></span>融合后片上直通、0 B 片外（T 分块）。通道条每个色块 = 12 个通道，三张量的空间尺寸都是 56×56。</div>
+<div class="f07-h">① 逐算子张量尺寸（8 bit/元素）：T 的通道数是 X、O 的 E = 4 倍</div>
+<div class="f07-scroll">
+<div class="f07-tensor"><div class="f07-tlabel">X 块输入 56×56×48<br/>150,528 B（片上）</div><div class="f07-depth" style="grid-template-columns:repeat(4,34px);"><span></span><span></span><span></span><span></span></div></div>
+<div class="f07-tensor"><div class="f07-tlabel">T 中间张量 56×56×192<br/>602,112 B（放不进 512 kB SRAM）</div><div class="f07-depth" style="grid-template-columns:repeat(16,34px);"><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span><span class="f07-ddr"></span></div></div>
+<div class="f07-tensor"><div class="f07-tlabel">O 块输出 56×56×48<br/>150,528 B（片上）</div><div class="f07-depth" style="grid-template-columns:repeat(4,34px);"><span></span><span></span><span></span><span></span></div></div>
+</div>
+<div class="f07-h">② 片外 DRAM 字节账（每个方块 = 一次 DRAM 读或写，数字为字节数）</div>
+<div class="f07-scroll">
+<div class="f07-chain"><div class="f07-chainname">融合前<br/>逐算子独立执行</div><div class="f07-op f07-onchip"><b>读 X</b>150,528 B</div><div class="f07-ar">→</div><div class="f07-op"><b>PW1 读 W₁</b>9,216 B</div><div class="f07-ar">→</div><div class="f07-op f07-ddr"><b>写 T</b>602,112 B</div><div class="f07-ar">→</div><div class="f07-op f07-ddr"><b>读 T</b>602,112 B</div><div class="f07-ar">→</div><div class="f07-op"><b>PW2 读 W₂</b>9,216 B</div><div class="f07-ar">→</div><div class="f07-op f07-onchip"><b>写 O</b>150,528 B</div><div class="f07-total">Q<sub>unfused</sub> = 1,523,712 B</div></div>
+<div class="f07-chain"><div class="f07-chainname">融合后<br/>depth-first 层融合</div><div class="f07-op f07-onchip"><b>读 X</b>150,528 B</div><div class="f07-ar">→</div><div class="f07-op"><b>PW1 读 W₁</b>9,216 B</div><div class="f07-ar">→</div><div class="f07-op f07-pass"><b>T 分块片上直通</b>即产即消，0 B 片外</div><div class="f07-ar">→</div><div class="f07-op"><b>PW2 读 W₂</b>9,216 B</div><div class="f07-ar">→</div><div class="f07-op f07-onchip"><b>写 O</b>150,528 B</div><div class="f07-total">Q<sub>fused</sub> = 319,488 B</div></div>
+</div>
+<div class="f07-note">要点：两种执行方式的计算量完全相同（57.8 MMAC），差别只在 T——融合前它一写一读共 1,204,224 B 必须经过 DRAM（占全部片外字节的 79.0%），融合后这部分为 0；按 100 pJ/byte 折算，单块 DRAM 能量从 152.4 µJ 降到 31.9 µJ【推演】。</div>
+</div>
+
 **分块后的片上占用（【推演】，论文未给出具体 $T_X,C_t$）：** 若沿 X 取 $T_X=8$ 列、沿 C 取 $C_t=64$，则 $T$ 分块 $=8\cdot56\cdot64=28{,}672$ 字节（28 kB）；输出部分和 $8\cdot56\cdot48\times4=86{,}016$ 字节（84 kB），需跨 $192/64=3$ 个 C 块累加；X 方向共 $56/8=7$ 个带。片上峰值约 114 kB，远小于未融合时的 602 kB，这就是"把容量需求压回片内"的来源。
 
 **边界情况：** 若 $HWEC<\text{SRAM}$ 容量，未融合时 $T$ 也可以不落 DRAM，$\Delta Q$ 归零，融合只剩省 SRAM 往返的收益；若两层之间有 $3\times3$ DW 卷积，则 $T$ 分块需要额外一列（或一行）halo，见第 11、12 节。
@@ -317,6 +401,56 @@ for x in 1..X:                         # 像素级：列优先
 
 **手推 LN 数值**：用第 6.2 节的像素值 $[1,2,3,6]$，得到输出 $[-1.069,-0.535,0,1.604]$；若后续需要 8 bit 量化，取缩放 $s=0.1$（【假设】示例值），输出整数 $[-11,-5,0,16]$。
 
+<div class="f07-figC1">
+<style>
+.f07-figC1{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f07-figC1 .f07-title{font-weight:bold;margin-bottom:4px;}
+.f07-figC1 .f07-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f07-figC1 .f07-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f07-figC1 .f07-h{font-weight:bold;font-size:12px;margin:10px 0 4px;}
+.f07-figC1 .f07-scroll{overflow-x:auto;padding-bottom:4px;}
+.f07-figC1 .f07-fm{display:inline-grid;grid-template-columns:44px repeat(3,54px);grid-auto-rows:34px;gap:3px;}
+.f07-figC1 .f07-fm span{display:block;height:34px;line-height:34px;text-align:center;font-size:12px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#eceff1;}
+.f07-figC1 .f07-fm span.f07-hd{background:#fff;border-style:dashed;color:#555;}
+.f07-figC1 .f07-fm span.f07-act{background:#ffe082;font-weight:bold;}
+.f07-figC1 .f07-cards{display:flex;gap:6px;}
+.f07-figC1 .f07-card{flex:0 0 130px;border:1px solid #777;border-radius:4px;padding:5px 7px;font-size:12px;background:#eceff1;line-height:1.35;}
+.f07-figC1 .f07-card b{display:block;margin-bottom:3px;}
+.f07-figC1 .f07-card.f07-act{background:#ffe082;}
+.f07-figC1 .f07-card.f07-done{background:#c8e6c9;}
+.f07-figC1 .f07-card.f07-bad{background:#ef9a9a;}
+.f07-figC1 .f07-kv{display:flex;justify-content:space-between;}
+.f07-figC1 .f07-kv i{font-style:normal;color:#555;}
+.f07-figC1 .f07-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f07-title">图 C-1（§7.4）：像素级顺序 x→y→c 下，每个像素的全部通道连续到达写回缓冲——以 (x=1,y=1) 的 4 个通道值 [1,2,3,6] 为例，Welford 统计量随通道到达逐个更新，第 4 个值一到就能算 LN</div>
+<div class="f07-legend">色块图例：<span class="f07-sw" style="background:#ffe082;"></span>当前步 / 刚到达的通道<span class="f07-sw" style="background:#c8e6c9;"></span>已完成（通道已计入统计量 / 像素已完成 LN）<span class="f07-sw" style="background:#eceff1;"></span>待处理<span class="f07-sw" style="background:#ef9a9a;"></span>被淘汰的方案（通道优先）</div>
+<div class="f07-h">① 像素级顺序：通道向量到达写回缓冲的先后（X=3 列，Y=2 行；格内数字为步序）</div>
+<div class="f07-scroll">
+<div class="f07-fm"><span class="f07-hd"></span><span class="f07-hd">x=1</span><span class="f07-hd">x=2</span><span class="f07-hd">x=3</span><span class="f07-hd">y=1</span><span class="f07-act">步 1</span><span>步 3</span><span>步 5</span><span class="f07-hd">y=2</span><span>步 2</span><span>步 4</span><span>步 6</span></div>
+</div>
+<div class="f07-h">② 步 1 内部：像素 (x=1,y=1) 的 4 个通道值陆续到达，Welford 状态 (n, mean, M₂) 逐个更新——每一步只缓存这 4 个值</div>
+<div class="f07-scroll">
+<div class="f07-cards">
+<div class="f07-card f07-done"><b>到达 x[0] = 1</b><div class="f07-kv"><i>n</i><span>1</span></div><div class="f07-kv"><i>δ = x − mean</i><span>1</span></div><div class="f07-kv"><i>新 mean</i><span>1.0</span></div><div class="f07-kv"><i>x − 新 mean</i><span>0</span></div><div class="f07-kv"><i>M₂</i><span>0</span></div></div>
+<div class="f07-card f07-done"><b>到达 x[1] = 2</b><div class="f07-kv"><i>n</i><span>2</span></div><div class="f07-kv"><i>δ</i><span>1</span></div><div class="f07-kv"><i>新 mean</i><span>1.5</span></div><div class="f07-kv"><i>x − 新 mean</i><span>0.5</span></div><div class="f07-kv"><i>M₂</i><span>0.5</span></div></div>
+<div class="f07-card f07-done"><b>到达 x[2] = 3</b><div class="f07-kv"><i>n</i><span>3</span></div><div class="f07-kv"><i>δ</i><span>1.5</span></div><div class="f07-kv"><i>新 mean</i><span>2.0</span></div><div class="f07-kv"><i>x − 新 mean</i><span>1.0</span></div><div class="f07-kv"><i>M₂</i><span>2.0</span></div></div>
+<div class="f07-card f07-act"><b>到达 x[3] = 6（通道齐）</b><div class="f07-kv"><i>n</i><span>4</span></div><div class="f07-kv"><i>δ</i><span>4</span></div><div class="f07-kv"><i>新 mean</i><span>3.0</span></div><div class="f07-kv"><i>x − 新 mean</i><span>3.0</span></div><div class="f07-kv"><i>M₂</i><span>14.0</span></div></div>
+<div class="f07-card f07-done"><b>立即做 LN（不访存）</b><div class="f07-kv"><i>σ² = M₂ / n</i><span>14 / 4 = 3.5</span></div><div class="f07-kv"><i>σ</i><span>1.8708</span></div><div class="f07-kv"><i>归一化</i><span>[−1.069, −0.535, 0, 1.604]</span></div><div class="f07-kv"><i>γ=1, β=0 → 输出</i><span>[−1.069, −0.535, 0, 1.604]</span></div><div class="f07-kv"><i>写回</i><span>写回 SRAM</span></div></div>
+</div>
+</div>
+<div class="f07-h">③ 反例：通道优先顺序 c→y→x 被淘汰——每一步产出的是一个通道在全部 6 个像素上的值</div>
+<div class="f07-scroll">
+<div class="f07-cards">
+<div class="f07-card f07-bad"><b>第 1 步</b>通道 1 在全部 6 个像素上的值（6 个）</div>
+<div class="f07-card f07-bad"><b>第 2 步</b>通道 2 的 6 个值</div>
+<div class="f07-card f07-bad"><b>第 3 步</b>通道 3 的 6 个值</div>
+<div class="f07-card f07-bad"><b>第 4 步</b>通道 4 的 6 个值——此时才有第一个像素的全部通道</div>
+</div>
+</div>
+<div class="f07-note">要点：像素级顺序让 LN 的"沿 C 统计"在每个像素的最后一个通道到达时就地完成，缓冲只需 4 个值；通道优先顺序要凑齐一个像素就得等整张图，缓冲需容纳 3·2·4 = 24 个值（整张特征图），放不下就只能整图写回 SRAM 再作为独立 LN 层读两遍。</div>
+</div>
+
 ### 7.5 最小非平凡例子：手推 inverted bottleneck 层融合
 
 【推演】取 $X=4$ 列、$Y=2$ 行、$C=2$、$E=2$，则 $EC=4$。分块：$T_X=2$ 列、$C_t=2$ 个扩张通道，于是 X 方向 2 个带、C 方向 2 个块，共 4 个 $T$ 块。权重与激活如下（ReLU）：
@@ -339,6 +473,51 @@ for x in 1..X:                         # 像素级：列优先
 4. **同 X 带，C 块 2**：$(x{=}3,y{=}1)$：$T_3=6,T_4=2$，$q=(8,-4)$；$(x{=}4,y{=}1)$：$T_3=2,T_4=0$，$q=(2,-2)$；$(x{=}3,y{=}2)$：$T_3=5,T_4=-3\to0$，$q=(5,-5)$；$(x{=}4,y{=}2)$：$T_3=2,T_4=2$，$q=(4,0)$。最终：$(x{=}3,y{=}1)=(2+8,\,4-4)=(10,0)$；$(x{=}4,y{=}1)=(1+2,\,1-2)=(3,-1)$；$(x{=}3,y{=}2)=(4+5,\,1-5)=(9,-4)$；$(x{=}4,y{=}2)=(0+4,\,2+0)=(4,2)$。
 
 **状态变化小结**：$T$ 块峰值占用 $2\cdot2\cdot2=8$ 个值（8 bit），$O$ 部分和峰值 $2\cdot2\cdot2=8$ 个 32 bit 值；$T$ 的 DRAM 写读为 **0**。若未融合，$T$ 整张 $4\cdot2\cdot4=32$ 个值要写 DRAM 再读回，且网络放大到 $56\times56\times192$ 时就是 602 kB。被淘汰的方案是"两层独立执行"，最终选择是"X 带 × C 块"的联合分块。
+
+<div class="f07-figC2">
+<style>
+.f07-figC2{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f07-figC2 .f07-title{font-weight:bold;margin-bottom:4px;}
+.f07-figC2 .f07-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f07-figC2 .f07-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f07-figC2 .f07-h{font-weight:bold;font-size:12px;margin:10px 0 4px;}
+.f07-figC2 .f07-scroll{overflow-x:auto;padding-bottom:4px;}
+.f07-figC2 .f07-sched{display:inline-grid;grid-template-columns:120px repeat(2,150px);grid-auto-rows:34px;gap:3px;}
+.f07-figC2 .f07-sched span{display:block;height:34px;line-height:34px;text-align:center;font-size:12px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#eceff1;}
+.f07-figC2 .f07-sched span.f07-hd{background:#fff;border-style:dashed;color:#555;}
+.f07-figC2 .f07-sched span.f07-act{background:#ffe082;font-weight:bold;}
+.f07-figC2 .f07-cards{display:flex;gap:8px;align-items:stretch;}
+.f07-figC2 .f07-card{flex:0 0 200px;border:1px solid #777;border-radius:4px;padding:6px 8px;font-size:12px;background:#eceff1;line-height:1.35;}
+.f07-figC2 .f07-card.f07-act{background:#fff;border-color:#c62828;}
+.f07-figC2 .f07-card b{display:block;margin-bottom:4px;}
+.f07-figC2 .f07-card.f07-act b{background:#ffe082;margin:-6px -8px 6px;padding:5px 8px;border-radius:3px 3px 0 0;}
+.f07-figC2 .f07-sub{font-size:11px;color:#555;margin:4px 0 2px;}
+.f07-figC2 .f07-g{display:grid;grid-template-columns:28px repeat(2,72px);grid-auto-rows:28px;gap:2px;}
+.f07-figC2 .f07-g span{display:block;height:28px;line-height:28px;text-align:center;font-size:12px;border:1px solid #999;border-radius:3px;box-sizing:border-box;background:#fff;}
+.f07-figC2 .f07-g span.f07-lb{border:none;background:transparent;color:#555;}
+.f07-figC2 .f07-g span.f07-t{background:#ffe0b2;}
+.f07-figC2 .f07-g span.f07-p{background:#eceff1;}
+.f07-figC2 .f07-g span.f07-o{background:#e3f2fd;}
+.f07-figC2 .f07-act-line{margin-top:6px;font-weight:bold;}
+.f07-figC2 .f07-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f07-title">图 C-2（§7.5）：X 带 × C 块联合分块的 4 步执行序列（X=4 列，Y=2 行，C=2，E=2；T_X=2 列，C_t=2 个扩张通道）——T 块即产即消，O 的 32 bit 部分和跨 C 块累加</div>
+<div class="f07-legend">色块图例：<span class="f07-sw" style="background:#ffe082;"></span>当前步（示例高亮步骤 1）<span class="f07-sw" style="background:#ffe0b2;"></span>本步产出的 T 块（8 bit，用完即丢弃，不落 DRAM）<span class="f07-sw" style="background:#eceff1;"></span>本步 PW2 部分和 / 待执行<span class="f07-sw" style="background:#e3f2fd;"></span>片上 O 部分和（32 bit，跨 C 块累加）</div>
+<div class="f07-h">① 调度顺序：外层按 X 带、内层按 C 块（每格 = 一个 T 块的产出与消费）</div>
+<div class="f07-scroll">
+<div class="f07-sched"><span class="f07-hd"></span><span class="f07-hd">C 块 1 {T₁, T₂}</span><span class="f07-hd">C 块 2 {T₃, T₄}</span><span class="f07-hd">X 带 x∈{1,2}</span><span class="f07-act">步骤 1 → 丢弃 T 块</span><span>步骤 2 → 写出 O 的前 2 列</span><span class="f07-hd">X 带 x∈{3,4}</span><span>步骤 3 → 丢弃 T 块</span><span>步骤 4 → 写出 O 的后 2 列</span></div>
+</div>
+<div class="f07-h">② 每一步的片上状态（每格为 (通道 0, 通道 1)；行 y=1、y=2；列对应该 X 带的两列）</div>
+<div class="f07-scroll">
+<div class="f07-cards">
+<div class="f07-card f07-act"><b>步骤 1 · X 带 x∈{1,2} × C 块 1</b><div class="f07-sub">T 块（T₁, T₂），ReLU 不变</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-t">(1, 2)</span><span class="f07-t">(3, 1)</span><span class="f07-lb">y=2</span><span class="f07-t">(2, 0)</span><span class="f07-t">(1, 3)</span></div><div class="f07-sub">PW2 部分和 p = (act T₁, act T₂)</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-p">(1, 2)</span><span class="f07-p">(3, 1)</span><span class="f07-lb">y=2</span><span class="f07-p">(2, 0)</span><span class="f07-p">(1, 3)</span></div><div class="f07-sub">O 部分和（累加后）</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-o">(1, 2)</span><span class="f07-o">(3, 1)</span><span class="f07-lb">y=2</span><span class="f07-o">(2, 0)</span><span class="f07-o">(1, 3)</span></div><div class="f07-act-line">动作：丢弃 T 块，等待 C 块 2</div></div>
+<div class="f07-card"><b>步骤 2 · 同 X 带 × C 块 2</b><div class="f07-sub">T 块（T₃, T₄），ReLU 后</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-t">(3, 1)</span><span class="f07-t">(4, 0)</span><span class="f07-lb">y=2</span><span class="f07-t">(2, 0)</span><span class="f07-t">(4, 2)</span></div><div class="f07-sub">q = (T₃+T₄, −T₃+T₄)</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-p">(4, −2)</span><span class="f07-p">(4, −4)</span><span class="f07-lb">y=2</span><span class="f07-p">(2, −2)</span><span class="f07-p">(6, −2)</span></div><div class="f07-sub">O 累加后 = 步骤 1 + 步骤 2</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-o">(5, 0)</span><span class="f07-o">(7, −3)</span><span class="f07-lb">y=2</span><span class="f07-o">(4, −2)</span><span class="f07-o">(7, 1)</span></div><div class="f07-act-line">动作：写出 O 的前 2 列，丢弃 T 块</div></div>
+<div class="f07-card"><b>步骤 3 · X 带 x∈{3,4} × C 块 1</b><div class="f07-sub">T 块（T₁, T₂）</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-t">(2, 4)</span><span class="f07-t">(1, 1)</span><span class="f07-lb">y=2</span><span class="f07-t">(4, 1)</span><span class="f07-t">(0, 2)</span></div><div class="f07-sub">PW2 部分和 p</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-p">(2, 4)</span><span class="f07-p">(1, 1)</span><span class="f07-lb">y=2</span><span class="f07-p">(4, 1)</span><span class="f07-p">(0, 2)</span></div><div class="f07-sub">O 部分和（新带，从 0 起）</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-o">(2, 4)</span><span class="f07-o">(1, 1)</span><span class="f07-lb">y=2</span><span class="f07-o">(4, 1)</span><span class="f07-o">(0, 2)</span></div><div class="f07-act-line">动作：丢弃 T 块，等待 C 块 2</div></div>
+<div class="f07-card"><b>步骤 4 · 同 X 带 × C 块 2</b><div class="f07-sub">T 块（T₃, T₄），ReLU 后</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-t">(6, 2)</span><span class="f07-t">(2, 0)</span><span class="f07-lb">y=2</span><span class="f07-t">(5, 0)</span><span class="f07-t">(2, 2)</span></div><div class="f07-sub">q = (T₃+T₄, −T₃+T₄)</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-p">(8, −4)</span><span class="f07-p">(2, −2)</span><span class="f07-lb">y=2</span><span class="f07-p">(5, −5)</span><span class="f07-p">(4, 0)</span></div><div class="f07-sub">O 最终 = 步骤 3 + 步骤 4</div><div class="f07-g"><span class="f07-lb">y=1</span><span class="f07-o">(10, 0)</span><span class="f07-o">(3, −1)</span><span class="f07-lb">y=2</span><span class="f07-o">(9, −4)</span><span class="f07-o">(4, 2)</span></div><div class="f07-act-line">动作：写出 O 的后 2 列</div></div>
+</div>
+</div>
+<div class="f07-note">要点：T 块的峰值占用始终是 2·2·2 = 8 个 8 bit 值，O 部分和峰值 8 个 32 bit 值，T 的 DRAM 写读为 0；若两层独立执行，T 整张 4·2·4 = 32 个值必须先写 DRAM 再读回——放大到 56×56×192 就是 602 kB。被淘汰：两层独立执行；最终选择：X 带 × C 块的联合分块。</div>
+</div>
 
 ## 8. 深入工程实现
 
@@ -413,6 +592,64 @@ $$T_{\text{compute}}=\frac{F}{P_{\text{effective}}},\qquad T_{\text{memory}}=\fr
 | 可重构阵列 $C\mid(K\vee FX)$ | $P_{\text{effective}}\uparrow$（利用率） | DW 层的空间停顿减少 | 延迟 −18%【原文 §II】 |
 | 像素级顺序 + 写回缓冲 | SRAM 往返 $\downarrow$、时间停顿 $\downarrow$ | LN/softmax 不再整图流入流出 | Fig. 8 中的延迟/能量分量（图内数值本文读不到） |
 | 层融合 | $Q_{\text{DRAM}}\downarrow$ | $T$ 不落 DRAM，块内最多省 $E/(E+1)$ | 系统能耗 −37.6%【原文 Fig. 5 图注】 |
+
+<div class="f07-figD">
+<style>
+.f07-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f07-figD .f07-title{font-weight:bold;margin-bottom:4px;}
+.f07-figD .f07-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f07-figD .f07-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f07-figD svg{display:block;width:100%;max-width:680px;height:auto;}
+.f07-figD .f07-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f07-title">图 D（§9）：一个 56×56×48 inverted bottleneck 块的片外 DRAM 字节（融合前 vs 融合后，第 6.3 节手算），以及论文报告的两项整网收益（延迟 −18%、系统能耗 −37.6%）</div>
+<div class="f07-legend">色块图例：<span class="f07-sw" style="background:#c8e6c9;"></span>读 X / 写 O（不可省）<span class="f07-sw" style="background:#eceff1;"></span>权重 W₁ / W₂（各 9,216 B）<span class="f07-sw" style="background:#ef9a9a;"></span>T 的写 / 读（融合后为 0）<span class="f07-sw" style="background:#ffe082;"></span>本文方案保留的基线比例</div>
+<svg viewBox="0 0 680 275" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="融合前后片外字节与整网收益对比">
+<defs>
+<marker id="f07-arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#555"/></marker>
+</defs>
+<text x="10" y="20" font-size="13" font-weight="bold" fill="#222">① 片外 DRAM 字节（B）：条长按字节等比例，总长 = 1,523,712 B</text>
+<text x="10" y="60" font-size="12" font-weight="bold" fill="#222">融合前</text>
+<text x="10" y="74" font-size="11" fill="#555">逐算子独立执行</text>
+<text x="10" y="90" font-size="12" font-weight="bold" fill="#222">合计 1,523,712 B</text>
+<rect x="130" y="48" width="53.4" height="26" fill="#c8e6c9" stroke="#777"/>
+<rect x="183.4" y="48" width="3.3" height="26" fill="#eceff1" stroke="#777"/>
+<rect x="186.7" y="48" width="213.4" height="26" fill="#ef9a9a" stroke="#777"/>
+<rect x="400.1" y="48" width="213.4" height="26" fill="#ef9a9a" stroke="#777"/>
+<rect x="613.5" y="48" width="3.3" height="26" fill="#eceff1" stroke="#777"/>
+<rect x="616.8" y="48" width="53.4" height="26" fill="#c8e6c9" stroke="#777"/>
+<text x="293" y="65" font-size="11" text-anchor="middle" fill="#222">写 T 602,112</text>
+<text x="507" y="65" font-size="11" text-anchor="middle" fill="#222">读 T 602,112</text>
+<text x="156" y="42" font-size="11" text-anchor="middle" fill="#222">读 X 150,528</text>
+<text x="643" y="42" font-size="11" text-anchor="middle" fill="#222">写 O 150,528</text>
+<text x="185" y="90" font-size="10" text-anchor="middle" fill="#555">W₁</text>
+<text x="615" y="90" font-size="10" text-anchor="middle" fill="#555">W₂</text>
+<text x="10" y="116" font-size="12" font-weight="bold" fill="#222">融合后</text>
+<text x="10" y="130" font-size="11" fill="#555">depth-first 层融合</text>
+<text x="10" y="146" font-size="12" font-weight="bold" fill="#222">合计 319,488 B</text>
+<rect x="130" y="104" width="53.4" height="26" fill="#c8e6c9" stroke="#777"/>
+<rect x="183.4" y="104" width="3.3" height="26" fill="#eceff1" stroke="#777"/>
+<rect x="186.7" y="104" width="3.3" height="26" fill="#eceff1" stroke="#777"/>
+<rect x="190" y="104" width="53.4" height="26" fill="#c8e6c9" stroke="#777"/>
+<text x="130" y="146" font-size="11" fill="#222">读 X 150,528 · W₁ 9,216 · W₂ 9,216 · 写 O 150,528</text>
+<line x1="246" y1="156" x2="670" y2="156" stroke="#c62828" stroke-dasharray="4 3" marker-start="url(#f07-arr)" marker-end="url(#f07-arr)"/>
+<text x="458" y="172" font-size="12" text-anchor="middle" fill="#c62828">省去 T 的一写一读 1,204,224 B → 片外字节 −79.0%</text>
+<text x="10" y="196" font-size="13" font-weight="bold" fill="#222">② 论文报告的整网收益（估计值，条全长 = 基线 100%）</text>
+<text x="10" y="220" font-size="11" fill="#222">延迟</text>
+<rect x="150" y="206" width="246" height="20" fill="#ffe082" stroke="#777"/>
+<rect x="396" y="206" width="54" height="20" fill="#ef9a9a" stroke="#777"/>
+<text x="273" y="220" font-size="11" text-anchor="middle" fill="#222">保留 82%</text>
+<text x="401" y="220" font-size="11" fill="#222">−18%</text>
+<text x="460" y="220" font-size="11" fill="#555">可重构阵列 C∣(K∨FX) vs 固定 OX∣C；整网延迟</text>
+<text x="10" y="254" font-size="11" fill="#222">系统能耗</text>
+<rect x="150" y="240" width="187.2" height="20" fill="#ffe082" stroke="#777"/>
+<rect x="337.2" y="240" width="112.8" height="20" fill="#ef9a9a" stroke="#777"/>
+<text x="243" y="254" font-size="11" text-anchor="middle" fill="#222">保留 62.4%</text>
+<text x="342" y="254" font-size="11" fill="#222">−37.6%</text>
+<text x="460" y="254" font-size="11" fill="#555">加入层融合后；DRAM 按 100 pJ/byte 估计</text>
+</svg>
+<div class="f07-note">要点：块一级的账（①）解释了整网收益（②）从哪里来——T 的一写一读占块内片外字节的 79.0%，而 inverted bottleneck 占 EdgeNeXt-S 全部 DRAM 传输的 63.6%、DRAM 最多占总能耗 52%【原文 §IV】，所以让 T 不落 DDR 能把系统能耗拉低 37.6%（估计值，口径见 10.1）。两项收益口径不同：18% 是延迟，37.6% 是能耗。</div>
+</div>
 
 ## 10. 实验结果与证据
 

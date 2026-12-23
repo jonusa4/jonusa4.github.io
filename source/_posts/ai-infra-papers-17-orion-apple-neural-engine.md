@@ -4,6 +4,7 @@ date: 2026-12-23 17:00:00
 categories: [论文精读, LLM on NPU]
 tags: [论文精读, ai-infra-papers, AI-Infra, LLM, NPU, 端侧, ANE, 推理, 性能优化, Compiler]
 math: true
+mermaid: true
 ---
 
 > 论文：Orion: Characterizing and Programming Apple's Neural Engine for LLM Training and Inference（Ramchand Kumaresan；arXiv HTML 作者栏未标注机构，仅给出代码仓库链接；arXiv 2026-03）· [arXiv:2603.06728](https://arxiv.org/abs/2603.06728) · [代码（MIT）](https://github.com/mechramc/Orion) · 本文约 12500 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（正文 §1–§11、表 1–12、图 1–10；该版本无附录）；另外核对了代码仓库目录树，以及 `core/ane_runtime.m`、`compiler/pipeline.c`、`core/lora_adapter.m` 中的关键函数（只做了定向检索，未通读源码）。
@@ -132,6 +133,49 @@ $$T_{\mathrm{step}}^{\mathrm{v1}}=908+60\times70=908+4{,}200=5{,}108\ \mathrm{ms
 
 【推导，据 §5 与图 2 整理】
 
+**图 A（§5）：Orion 的分层结构——13 个前端 → 图 IR → 优化 pass → MIL → _ANECompiler → E5 微码；运行时经 IOSurface 零拷贝派发，程序缓存命中则跳过编译，训练每步用增量重载刷新权重**
+
+```mermaid
+graph TD
+  subgraph OFF["编译期（启动时，一次性）"]
+    FE["13 个已验证前端<br/>GPT-2 推理 5 个 · Stories110M 训练 8 个"] --> IR["图 IR：27 种操作，带显式张量形状"]
+    IR --> PASS["优化 pass（定点循环，最多 20 次）<br/>DCE · 恒等消除 · cast 融合"]
+    PASS --> PASS2["SRAM 标注（32 MB 片上预算）<br/>ANE 约束校验（20 条）"]
+    PASS2 --> MIL["MIL 代码生成<br/>文本 MIL + BLOBFILE 权重引用"]
+    MIL --> ANEC["_ANECompiler：MIL → E5 微码"]
+  end
+  subgraph RT["运行时（Objective-C，私有 API 经 dlopen 加载）"]
+    CACHE[("程序缓存<br/>键 = 模型名 + 层号 + 序列长度 + 权重版本")] --> HIT{"命中？"}
+    HIT -->|"是"| LOAD["跳过编译，直接加载"]
+    HIT -->|"否"| ANEC
+    ANEC --> LOAD
+    LOAD --> PROG["程序对象 P_k<br/>模型句柄 M_k + tmpDir（目录名即 hexStringIdentifier）"]
+    PROG --> EVAL["_ANEClient 评估：把 E5 微码派发到 ANE"]
+    IO["IOSurface 共享内存（零拷贝）<br/>CPU 侧 [seq, d_model] → 运行时转置为 [1, C, 1, S] fp16"] --> EVAL
+    EVAL --> OUT["输出 IOSurface<br/>多输出必须等大、按字母序命名"]
+  end
+  subgraph ANE["Apple Neural Engine（M4 Max，16 个 ANE 核）"]
+    CORE["E5 微码在 ANE 上执行<br/>权重已固化在程序中"]
+  end
+  EVAL --> CORE
+  subgraph UPD["增量编译（训练每步，对 60 个带权 kernel 各做一次）"]
+    UL["M_k.unloadWithQoS(21)"] --> WR["把新权重写入 tmpDir_k 下的 BLOBFILE<br/>偏移量从 64 字节块头起算"]
+    WR --> LD["M_k.loadWithQoS(21)<br/>不调 ANECCompile，hexStringIdentifier 不变"]
+  end
+  PROG --> UL
+  LD --> PROG
+  classDef c fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef r fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef a fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  classDef u fill:#ef9a9a,stroke:#c62828,color:#000;
+  class FE,IR,PASS,PASS2,MIL,ANEC c;
+  class CACHE,HIT,LOAD,PROG,EVAL,IO,OUT r;
+  class CORE a;
+  class UL,WR,LD u;
+```
+
+看这张图要抓住的一点：ANE 只认"编译后派发"——程序（MIL + 固化权重）必须先经 `_ANECompiler` 做成 E5 微码，运行时只能经 IOSurface 喂数据。Orion 的两处"绕开编译器"分别落在图中的两个红框与黄框：程序缓存让推理首调之后的调用不再编译，增量重载让训练每步只改磁盘上的 BLOBFILE 而不重新编译。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -193,6 +237,66 @@ $$\Delta T=N_{\mathrm{wb}}\,(t_{\mathrm{desc}}+t_{\mathrm{cc}}+t_{\mathrm{id}}-t
 - 适配器字节：$A$ 为 $768\times8\times2=12{,}288$ B，$B$ 为 $8\times768\times2=12{,}288$ B。注意力块的 LoRA 前端有 8 个适配器矩阵（Q、K、V、O 各一对），共 $196{,}608$ B。
 - 约束 #18 要求同一程序的所有输入 IOSurface 分配大小相同；若块内最大输入是 $X$（$16\times768\times2=24{,}576$ B），则 8 个适配器都要按 24,576 B 分配，适配器实际数据只占一半；约束 #20 要求从缓冲区起始处紧凑写入。
 
+<div class="f17-figB">
+<style>
+.f17-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f17-figB .f17-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f17-figB .f17-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f17-figB .f17-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f17-figB .f17-sub{font-weight:bold;font-size:12px;color:#222;margin:10px 0 4px;}
+.f17-figB .f17-flow{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;}
+.f17-figB .f17-box{border:1px solid #999;border-radius:4px;padding:5px 8px;font-size:12px;background:#eceff1;color:#222;flex:1 1 130px;min-width:130px;}
+.f17-figB .f17-box b{display:block;font-size:12px;}
+.f17-figB .f17-box.cpu{background:#e3f2fd;border-color:#1565c0;}
+.f17-figB .f17-box.ane{background:#c8e6c9;border-color:#2e7d32;}
+.f17-figB .f17-box.io{background:#ffe082;border-color:#f9a825;}
+.f17-figB .f17-arrow{align-self:center;color:#555;font-size:14px;flex:none;}
+.f17-figB .f17-wrap{overflow-x:auto;}
+.f17-figB .f17-grid{display:inline-grid;grid-template-columns:64px repeat(16,34px);gap:3px;margin:4px 0;}
+.f17-figB .f17-cell{height:34px;font-size:12px;line-height:34px;text-align:center;border:1px solid #bbb;background:#eceff1;color:#333;}
+.f17-figB .f17-cell.h{background:#fff;border:none;color:#222;font-weight:bold;}
+.f17-figB .f17-cell.lab{background:#fff;border:1px solid #fff;text-align:right;padding-right:4px;color:#222;}
+.f17-figB .f17-cell.real{background:#ffe082;border-color:#f9a825;font-weight:bold;}
+.f17-figB .f17-bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0;}
+.f17-figB .f17-bar .lab{width:250px;flex:none;color:#222;}
+.f17-figB .f17-track{position:relative;width:260px;height:18px;background:#eceff1;border:1px solid #999;flex:none;}
+.f17-figB .f17-fill{position:absolute;left:0;top:0;height:100%;background:#ffe0b2;border-right:1px solid #ef6c00;}
+.f17-figB .f17-note{font-size:12px;color:#333;margin-top:8px;}
+</style>
+<div class="f17-title">图 B（§6.4 / §7.3）：IOSurface 零拷贝数据流，以及一个 [1, 768, 1, 16] 输入面的物理样子（解码 1 个 token）</div>
+<div class="f17-legend"><span class="f17-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>CPU 侧数据与转置<span class="f17-sw" style="background:#ffe082;border-color:#f9a825;"></span>IOSurface 共享内存（真实数据 / 输入输出面）<span class="f17-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>ANE 上执行的程序<span class="f17-sw" style="background:#eceff1;border-color:#999;"></span>为满足约束而填充的字节</div>
+<div class="f17-sub">① 零拷贝数据流：CPU 与 ANE 映射同一块物理内存，"传递"只是让 ANE 从这块内存读取</div>
+<div class="f17-flow">
+<div class="f17-box cpu"><b>CPU 侧激活</b>[seq, d_model] fp16，解码 1 个 token 时为 [1, 768]</div>
+<div class="f17-arrow">→</div>
+<div class="f17-box"><b>运行时转置</b>core/iosurface_tensor.m：[seq, d_model] → [1, d_model, 1, seq]</div>
+<div class="f17-arrow">→</div>
+<div class="f17-box io"><b>输入 IOSurface</b>[1, C, 1, S] fp16，等大分配、按字母序绑定；LoRA 的 A、B 也从这里进入</div>
+<div class="f17-arrow">→</div>
+<div class="f17-box ane"><b>ANE 程序（E5 微码）</b>基座 W_base 固化在程序中；解码时 12 层各跑注意力与 FFN 两个程序，共 24 个</div>
+<div class="f17-arrow">→</div>
+<div class="f17-box io"><b>输出 IOSurface</b>多输出必须等大、按字母序命名；logits 回到 CPU 做采样</div>
+</div>
+<div class="f17-sub">② 输入面 [1, 768, 1, 16]：真实数据只占第一列，其余 15 列是填充（每格 = 一个通道的一个 fp16 值）</div>
+<div class="f17-wrap">
+<div class="f17-grid">
+<div class="f17-cell h lab">C ＼ S</div><div class="f17-cell h">0</div><div class="f17-cell h">1</div><div class="f17-cell h">2</div><div class="f17-cell h">3</div><div class="f17-cell h">4</div><div class="f17-cell h">5</div><div class="f17-cell h">6</div><div class="f17-cell h">7</div><div class="f17-cell h">8</div><div class="f17-cell h">9</div><div class="f17-cell h">10</div><div class="f17-cell h">11</div><div class="f17-cell h">12</div><div class="f17-cell h">13</div><div class="f17-cell h">14</div><div class="f17-cell h">15</div>
+<div class="f17-cell h lab">c = 0</div><div class="f17-cell real">x</div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div>
+<div class="f17-cell h lab">c = 1</div><div class="f17-cell real">x</div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div>
+<div class="f17-cell h lab">⋮</div><div class="f17-cell" style="grid-column:2 / span 16;">⋮（共 768 行通道，每行 16 个 fp16，即 32 字节）</div>
+<div class="f17-cell h lab">c = 767</div><div class="f17-cell real">x</div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div><div class="f17-cell"></div>
+</div>
+</div>
+<div class="f17-note" style="margin-top:2px;">总字节 768 × 16 × 2 = 24,576 B。约束 #4 要求评估用的 IOSurface 不能太小（序列维填充到 ≥ 16），约束 #20 要求 ANE 从缓冲区字节 0 开始按紧凑的 [1, C, 1, S] 读取——所以运行时必须按 ANE 的通道优先顺序写入，而不是 CPU 习惯的 [S, C] 顺序，否则不报错但数据错位。</div>
+<div class="f17-sub">③ 约束 #18：同一程序的多个输入面必须等大分配——小张量只用到一半</div>
+<div class="f17-bars">
+<div class="f17-bar"><span class="lab">输入 X：16 × 768 × 2 = 24,576 B</span><span class="f17-track"><span class="f17-fill" style="width:100%;"></span></span><span>实际数据 24,576 B（100%）</span></div>
+<div class="f17-bar"><span class="lab">LoRA A：数据 768 × 8 × 2 = 12,288 B</span><span class="f17-track"><span class="f17-fill" style="width:50%;"></span></span><span>按 24,576 B 分配，数据占一半</span></div>
+<div class="f17-bar"><span class="lab">LoRA B：数据 8 × 768 × 2 = 12,288 B</span><span class="f17-track"><span class="f17-fill" style="width:50%;"></span></span><span>按 24,576 B 分配，数据占一半</span></div>
+</div>
+<div class="f17-note">看这张图要抓住的一点：IOSurface 零拷贝让"把 LoRA 的 A、B 当输入"几乎没有搬运成本，但代价是一组沉默的约束——填充到 ≥ 16 的序列维、多输入等大、按字母序绑定、从字节 0 紧凑读取；注意力块的 8 个适配器矩阵（Q、K、V、O 各一对）共 196,608 B，而额外的计算只有基座的约 2.1%。</div>
+</div>
+
 ### 6.5 fp16 钳位
 
 **公式**【原文，式 2】：$\hat x_i=\mathrm{clamp}(x_i,-65504,+65504)$。**含义**：fp16 最大有限值为 65,504，超出即变为 $\pm\infty$，经 softmax 与交叉熵传播为 NaN；钳位只影响本就异常的激活。**边界**【推演】：若正常激活本身接近 65,504，钳位会引入偏差；对 LayerNorm 前的输入而言，这通常意味着上游已经溢出，钳位只是把 NaN 变成"大数"，根因仍需排查。
@@ -229,6 +333,75 @@ $$\Delta T=N_{\mathrm{wb}}\,(t_{\mathrm{desc}}+t_{\mathrm{cc}}+t_{\mathrm{id}}-t
 **第 6 步：继续下一步训练。** 单进程，无 `exec()` 重启，编译计数不变。
 
 **状态变化汇总**【推导】：ANE 上驻留的程序数在卸载瞬间减 1、重载后恢复；磁盘上 60 组 BLOBFILE 被覆盖；`hexStringIdentifier` 全部不变；编译计数保持启动时的 72（60 带权 + 12 静态）。被淘汰的方案：v1.0 的"新建描述符 + 编译 + 新身份"（每 kernel 约 70 ms）与"每步 `exec()` 重启"（约 50 ms 且丢失所有缓存）。
+
+**图 B′（§7.1）：增量编译在一个带权 kernel 上的时序——卸载、改写 BLOBFILE、重载，三步都不经过 `_ANECompiler`**
+
+```mermaid
+sequenceDiagram
+  participant CPU as CPU（Objective-C 运行时）
+  participant D as 磁盘 tmpDir_k（目录名 = hexStringIdentifier）
+  participant ANE as ANE（驻留程序 P_k）
+  CPU->>CPU: Adam 更新得到新权重 W′，梯度已做 sanitization
+  loop 对 k = 1 到 60 逐个执行，每个约 8.23 ms
+    CPU->>ANE: M_k.unloadWithQoS(21)，程序移出 ANE，loaded 置假
+    CPU->>D: 把 W′ 写到 tmpDir_k 下的 BLOBFILE，偏移从 64 字节块头起算
+    CPU->>ANE: M_k.loadWithQoS(21)，不新建描述符，不调 ANECCompile
+    ANE-->>CPU: MIL 与权重字典的键未变，hexStringIdentifier 不变，认作同一程序
+  end
+  Note over CPU,ANE: 60 个 kernel 合计约 494 ms，编译计数保持 72，无 exec() 重启
+  CPU->>CPU: 继续下一步训练
+```
+
+<div class="f17-figC">
+<style>
+.f17-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f17-figC .f17-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f17-figC .f17-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f17-figC .f17-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f17-figC .f17-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;}
+.f17-figC .f17-card{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;background:#fff;}
+.f17-figC .f17-card b{display:block;font-size:13px;color:#222;margin-bottom:4px;}
+.f17-figC .f17-card span{font-size:12px;color:#222;}
+.f17-figC .f17-card.k0{background:#e3f2fd;border-color:#1565c0;}
+.f17-figC .f17-card.k1,.f17-figC .f17-card.k3{background:#ffe082;border-color:#f9a825;}
+.f17-figC .f17-card.k2{background:#ef9a9a;border-color:#c62828;}
+.f17-figC .f17-card.k4{background:#eceff1;}
+.f17-figC .f17-card.k5{background:#c8e6c9;border-color:#2e7d32;}
+.f17-figC .f17-card.k6{background:#fff;}
+.f17-figC .f17-sub{font-weight:bold;font-size:12px;color:#222;margin:10px 0 4px;}
+.f17-figC .f17-bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0;}
+.f17-figC .f17-bar .lab{width:170px;flex:none;color:#222;}
+.f17-figC .f17-track{display:flex;width:440px;max-width:100%;height:22px;border:1px solid #999;background:#fff;flex:none;}
+.f17-figC .f17-seg{height:100%;font-size:11px;line-height:22px;text-align:center;color:#222;overflow:hidden;white-space:nowrap;}
+.f17-figC .f17-seg.c{background:#e3f2fd;border-right:1px solid #1565c0;}
+.f17-figC .f17-seg.r{background:#ef9a9a;border-right:1px solid #c62828;}
+.f17-figC .f17-seg.g{background:#c8e6c9;border-right:1px solid #2e7d32;}
+.f17-figC .f17-state{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
+.f17-figC .f17-state span{display:inline-block;padding:3px 8px;border:1px solid #bbb;border-radius:4px;font-size:12px;background:#fff;color:#222;}
+.f17-figC .f17-state span.same{background:#e3f2fd;border-color:#1565c0;}
+.f17-figC .f17-state span.chg{background:#ffe082;border-color:#f9a825;}
+.f17-figC .f17-state span.out{background:#ef9a9a;border-color:#c62828;}
+.f17-figC .f17-note{font-size:12px;color:#333;margin-top:8px;}
+</style>
+<div class="f17-title">图 C（§7.1）：训练第 t 步权重更新的逐步卡片——"卸载 → 改写 BLOBFILE → 重载"与每 kernel 耗时对比</div>
+<div class="f17-legend"><span class="f17-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>CPU 侧准备<span class="f17-sw" style="background:#ffe082;border-color:#f9a825;"></span>卸载 / 重载（ANE 程序对象）<span class="f17-sw" style="background:#ef9a9a;border-color:#c62828;"></span>磁盘写入（BLOBFILE）<span class="f17-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>继续训练<span class="f17-sw" style="background:#eceff1;border-color:#999;"></span>所有权移交（仅新建程序对象时）</div>
+<div class="f17-cards">
+<div class="f17-card k0"><b>第 0 步 · Adam 更新（CPU）</b><span>用 cblas_sgemm 算 ∇W，CPU 做 Adam 得到 W′；梯度已 sanitization：NaN → 0，±∞ → ±65504。带权 kernel 共 60 个。</span></div>
+<div class="f17-card k1"><b>第 1 步 · 卸载（k = 1）</b><span>M_1.unloadWithQoS(21)：程序移出 ANE，loaded 标志置假；ANE 上驻留的程序数瞬间减 1。</span></div>
+<div class="f17-card k2"><b>第 2 步 · 改写权重文件</b><span>遍历 W′ 的每个路径 p，去掉 @model_path/ 前缀，writeToFile:atomically:NO 直接覆盖 tmpDir_1/p；偏移量从 64 字节块头起算（约束 #8，写错得到"垃圾权重"而不报错）。</span></div>
+<div class="f17-card k3"><b>第 3 步 · 重载（k = 1）</b><span>M_1.loadWithQoS(21)：不创建新描述符、不解析 MIL、不调 ANECCompile()；MIL 文本与权重字典的键未变，ANE 仍认它是同一个程序。</span></div>
+<div class="f17-card k1"><b>第 4 步 · 对 k = 2 … 60 重复第 1–3 步</b><span>每个 kernel 约 8.23 ms，60 个合计约 494 ms。</span></div>
+<div class="f17-card k4"><b>第 5 步 · 所有权移交（只在新建程序对象的路径上）</b><span>以旧程序为捐赠者创建新程序时两者共享 tmpDir；源码在 donor->tmpDir 上先 CFRelease 再置空，否则旧程序析构时会删掉共享目录，下次重载即失败。</span></div>
+<div class="f17-card k5"><b>第 6 步 · 继续下一步训练</b><span>单进程，无 exec() 重启；编译计数保持启动时的 72（60 带权 + 12 静态）。</span></div>
+</div>
+<div class="f17-sub">每个带权 kernel 的更新耗时（ms）：v1.0 三项之和约 70 ms，v2.0 一项约 8.23 ms（同一比例尺）</div>
+<div class="f17-bar"><span class="lab">v1.0：新建描述符 + 编译 + 加载新身份</span><span class="f17-track"><span class="f17-seg c" style="width:4.3%;">3</span><span class="f17-seg r" style="width:52.8%;">37 ANECCompile()</span><span class="f17-seg c" style="width:42.9%;">30</span></span><span>≈ 70 ms</span></div>
+<div class="f17-bar"><span class="lab">v2.0：卸载 → 写文件 → 重载</span><span class="f17-track"><span class="f17-seg g" style="width:11.8%;">8.23</span></span><span>≈ 8.23 ms（8.5×）</span></div>
+<div class="f17-bar"><span class="lab">60 个 kernel 合计</span><span class="f17-track"><span class="f17-seg r" style="width:100%;">v1.0 约 4,200 ms</span></span><span>v2.0 约 494 ms</span></div>
+<div class="f17-sub">一次重载前后的状态</div>
+<div class="f17-state"><span class="same">不变：hexStringIdentifier（目录名）</span><span class="same">不变：MIL 文本、E5 微码</span><span class="same">不变：编译计数 72</span><span class="chg">变化：60 组 BLOBFILE 的权重字节</span><span class="chg">变化：ANE 驻留程序数（卸载瞬间 −1，重载后恢复）</span><span class="out">被淘汰：每 kernel 新建描述符 + 编译 + 新身份（约 70 ms）</span><span class="out">被淘汰：每步 exec() 重启（约 50 ms，且丢失所有缓存）</span></div>
+<div class="f17-note">看这张图要抓住的一点：增量编译没有改任何计算，它只是把"权重更新"从编译器的三项（描述符、编译、身份）换成运行时的三步（卸载、写文件、重载）；成立的前提是程序身份只由 MIL 文本与权重字典的键决定，与权重字节无关。</div>
+</div>
 
 ### 7.2 推理流水线与训练流水线
 
@@ -343,6 +516,49 @@ for step in 1..1000:
 **单个算子的收益**【原文，表 11】：词表 32,000 的 softmax 在 ANE 上 2.40 ms、CPU 81.11 ms（33.8×）；分类器前向 1.06 ms 对 10.77 ms（10.2×）；RMSNorm 反向 0.21 ms 对 0.18 ms（约 1×）。这说明 ANE 对"大宽度、可并行"的算子有优势，对小算子或串行逻辑没有。
 
 **理想模型的适用性**：对 ANE 上的单个程序，$T_{\mathrm{compute}}=F/P_{\mathrm{effective}}$ 与 $T_{\mathrm{memory}}=Q/BW_{\mathrm{effective}}$ 之和再叠加固定的派发与 IOSurface 往返开销，才能解释实测；对解码这种 $F$ 极小的情形，固定开销项占主导，这也是 maderix 发现"16–64 算子的深图利用率 94%、单算子约 30%"的原因【原文，§2.3】。
+
+<div class="f17-figD">
+<style>
+.f17-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f17-figD .f17-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f17-figD .f17-legend{font-size:12px;color:#444;margin-bottom:6px;}
+.f17-figD .f17-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f17-figD .f17-note{font-size:12px;color:#333;margin-top:6px;}
+.f17-figD svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#222;}
+</style>
+<div class="f17-title">图 D（§9）：Stories110M 训练每步时间的构成（v1.0 vs v2.0）与 GPT-2 124M 在 ANE 上的推理吞吐</div>
+<div class="f17-legend"><span class="f17-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>前向 + 反向计算<span class="f17-sw" style="background:#ef9a9a;border-color:#c62828;"></span>v1.0 每步重编译（60 个 kernel）<span class="f17-sw" style="background:#ffe082;border-color:#f9a825;"></span>v2.0 增量重载（60 个 kernel）<span class="f17-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>ANE 吞吐<span class="f17-sw" style="background:#eceff1;border-color:#90a4ae;"></span>CPU 基线</div>
+<svg viewBox="0 0 720 240" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg">
+<text x="0" y="16" font-size="12" font-weight="bold">训练每步时间（ms，越短越好；同一比例尺）</text>
+<text x="0" y="42" font-size="11">v1.0：每步全量重编译</text>
+<rect x="170" y="28" width="86.3" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="213" y="42" font-size="11" text-anchor="middle">908</text>
+<rect x="256.3" y="28" width="399" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="455" y="42" font-size="11" text-anchor="middle">每步重编译 4,200 ms</text>
+<text x="660" y="42" font-size="12" font-weight="bold">5,108</text>
+<text x="0" y="72" font-size="11">v2.0：增量重载</text>
+<rect x="170" y="58" width="80.7" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="210" y="72" font-size="11" text-anchor="middle">849</text>
+<rect x="250.7" y="58" width="46.9" height="20" fill="#ffe082" stroke="#f9a825"/>
+<text x="274" y="72" font-size="11" text-anchor="middle">494</text>
+<text x="303" y="72" font-size="12" font-weight="bold">1,345（表 6）</text>
+<text x="470" y="72" font-size="12" font-weight="bold" fill="#c62828">重编译 4,200 → 494 ms（8.5×）</text>
+<text x="470" y="90" font-size="12" font-weight="bold" fill="#c62828">整步 5,108 / 1,345 = 3.8×</text>
+<text x="170" y="104" font-size="11" fill="#333">重编译占每步：v1.0 82.2% → v2.0 36.8%；1,000 步训练约 85 min → 22.4 min（计算时间几乎不变，加速全部来自重编译）</text>
+<text x="0" y="134" font-size="12" font-weight="bold">GPT-2 124M 推理吞吐（tok/s，越高越好）</text>
+<text x="0" y="156" font-size="11">ANE 解码</text>
+<rect x="170" y="142" width="238" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="414" y="156" font-size="12" font-weight="bold">170 tok/s（5.88 ms / token）</text>
+<text x="0" y="184" font-size="11">CPU 解码（cblas_sgemm）</text>
+<rect x="170" y="170" width="396.2" height="18" fill="#eceff1" stroke="#90a4ae"/>
+<text x="572" y="184" font-size="12" font-weight="bold">283 tok/s（3.53 ms / token）</text>
+<text x="0" y="212" font-size="11">ANE 预填充（程序缓存命中后）</text>
+<rect x="170" y="198" width="231" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="407" y="212" font-size="12" font-weight="bold">165 tok/s</text>
+<text x="480" y="212" font-size="11" fill="#333">首调 12 tok/s：含约 1,015 ms 编译（24 个程序）</text>
+</svg>
+<div class="f17-note">看这张图要抓住的一点：v2.0 的整步 3.8× 加速完全来自"重编译 4,200 → 494 ms"，计算时间 908 → 849 ms 几乎不变；而"170+ tok/s"是表 9 的 ANE 解码吞吐，同一张表里 CPU 解码为 283 tok/s——单 token 解码时 24 个程序的派发与 IOSurface 往返无法摊薄，ANE 解码慢于 CPU，预填充缓存后 165 tok/s 也低于解码（论文未解释）。</div>
+</div>
 
 ## 10. 实验结果与证据
 

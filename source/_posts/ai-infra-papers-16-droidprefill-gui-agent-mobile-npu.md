@@ -4,6 +4,7 @@ date: 2026-12-23 16:30:00
 categories: [论文精读, LLM on NPU]
 tags: [论文精读, ai-infra-papers, AI-Infra, LLM, NPU, 端侧, Prefill, 推理, 性能优化]
 math: true
+mermaid: true
 ---
 
 > 论文：Building Fully On-Device GUI Agents with Mobile NPUs（Zhe Dong、Guanyu Cai、Jiliang Wang / 清华大学，Yuchen Jiang / 北京理工大学，arXiv 2026-11）· [arXiv:2611.20772](https://arxiv.org/abs/2611.20772) · 代码：论文未给出公开代码链接 · 本文约 13000 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（正文 §1–§7、图 1–7、表 1–2；该版本无附录）。
@@ -147,6 +148,41 @@ B 的总 token 更多，却快 2.9 倍。结论：在 $\rho$ 很大的硬件上�
                                    ⑥ 校验候选仍有效 → 执行 → 确定性更新 L_{t+1}
 ```
 
+**图 A（§5）：DroidPrefill 每个交互步的机制总图——候选编译 → 预算内组装 → 一次 prefill 读 logits → SPAD / SDR 分流 → Select-then-Fill → 执行并更新账本**
+
+```mermaid
+graph TD
+  subgraph CPU["主机 / CPU 侧（每个交互步）"]
+    OBS["observe_ui()：无障碍树 s_t"] --> COMP["① 候选编译<br/>C_t = F(q, L_t, G(s_t))<br/>每个候选绑定 1 个 token 标签"]
+    LED["有界状态账本 L_t<br/>确定性更新，不调用模型"] --> COMP
+    COMP --> ASM["② 预算内组装 x_t<br/>静态前缀（字节级不变）+ 动态后缀<br/>候选表置于末尾，以 Decision: 结尾"]
+  end
+  subgraph NPU["NPU（QAIRT W4A16：prefill 1,473 tok/s，decode 17.9 tok/s）"]
+    ASM --> PF["③ 一次 Prefill<br/>时间 ≈ C_req / P_prefill<br/>不提交任何 token"]
+    PF --> LG["读候选标签 logits z_t,i<br/>取前两名，m_t = z(1) − z(2)"]
+    LG --> GATE{"m_t ≥ τ = 0.6<br/>且操作类型合格？"}
+  end
+  subgraph ACT["执行路径"]
+    GATE -->|"是：24.7% 的决策"| SPAD["④a SPAD 立即派发<br/>关键路径 0 个 decode token，约 0.9 s"]
+    GATE -->|"否"| SDR["④b SDR 续写<br/>屏蔽首位置标签，从同一 KV cache 续写<br/>Pending=…，Evidence=…，Action=X，约 5.8 s"]
+    SPAD --> FILL["⑤ Select-then-Fill<br/>仅带值槽的操作（Type、Speak）额外生成 v_t"]
+    SDR --> FILL
+    FILL --> EXE["⑥ 校验候选仍有效 → 执行<br/>→ 确定性更新账本"]
+  end
+  EXE --> OBS
+  EXE --> LED
+  classDef cpu fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef npu fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef act fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  classDef dec fill:#ef9a9a,stroke:#c62828,color:#000;
+  class OBS,COMP,LED,ASM cpu;
+  class PF,LG,SDR npu;
+  class SPAD,FILL,EXE act;
+  class GATE dec;
+```
+
+看这张图要抓住的一点：模型只在 NPU 上做"一次 prefill + 读标签 logits"，动作选择在边界处完成；只有裕度或类型不合格时才进入 decode（SDR），而候选编译与账本更新全在 CPU 侧、不调用模型。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -194,6 +230,51 @@ $$T_{\mathrm{model}}\approx\frac{1}{P_{\mathrm{prefill}}}\sum_{t=1}^{T}\left(C_{
 对 llama.cpp/Q4_0 路径同样计算：T3A+ 为 $4917.4/897.7=5.478$ s 加 $249.4/19.6=12.724$ s，合计 $18.20$ s，实测 $34.8$ s；DroidPrefill 为 $1833.4/897.7=2.042$ s 加 $33.0/19.6=1.684$ s，合计 $3.73$ s，实测 $5.2$ s【推导】。
 
 **解读**：（i）传统路径的 decode 占比接近 87%，这是"以 prefill 为中心"能奏效的根本原因；（ii）即使 DroidPrefill 把解码压到 26.7 个 token，decode 仍占模型估计的一半以上，说明在 $\rho\approx80$ 的硬件上，decode 的边际成本极高；（iii）实测与估计的差距在 T3A+ 的 llama.cpp 路径上最大（18.2 s 对 34.8 s），与原文"KV 占用接近容量时吞吐下降"的观察一致【原文，§2.3】。
+
+<div class="f16-figB">
+<style>
+.f16-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f16-figB .f16-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f16-figB .f16-legend{font-size:12px;color:#444;margin-bottom:6px;}
+.f16-figB .f16-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f16-figB .f16-note{font-size:12px;color:#333;margin-top:6px;}
+.f16-figB svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#222;}
+</style>
+<div class="f16-title">图 B（§6.2）：传统自回归路径 vs prefill 中心路径的单步模型时间线（QAIRT/W4A16，恒定吞吐估计，一条泳道 = 一个交互步的模型关键路径）</div>
+<div class="f16-legend"><span class="f16-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>Prefill（1,473 tok/s）<span class="f16-sw" style="background:#ffe0b2;border-color:#ef6c00;"></span>Decode（17.9 tok/s）<span class="f16-sw" style="background:#fff;border:1px dashed #999;"></span>实测中未被模型解释的运行时开销<span class="f16-sw" style="background:#fff;"></span>横轴：秒（同一比例尺）</div>
+<svg viewBox="0 0 720 250" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg">
+<line x1="130" y1="215" x2="700" y2="215" stroke="#999" stroke-width="1"/>
+<line x1="130" y1="212" x2="130" y2="218" stroke="#999"/><text x="130" y="232" font-size="11" text-anchor="middle">0</text>
+<line x1="245" y1="212" x2="245" y2="218" stroke="#999"/><text x="245" y="232" font-size="11" text-anchor="middle">5</text>
+<line x1="360" y1="212" x2="360" y2="218" stroke="#999"/><text x="360" y="232" font-size="11" text-anchor="middle">10</text>
+<line x1="475" y1="212" x2="475" y2="218" stroke="#999"/><text x="475" y="232" font-size="11" text-anchor="middle">15</text>
+<line x1="590" y1="212" x2="590" y2="218" stroke="#999"/><text x="590" y="232" font-size="11" text-anchor="middle">20 s</text>
+<text x="0" y="50" font-size="13" font-weight="bold">T3A+</text>
+<text x="0" y="66" font-size="11" fill="#555">输入 4,023 tok</text>
+<text x="0" y="80" font-size="11" fill="#555">输出 318.6 tok</text>
+<rect x="130" y="40" width="62.8" height="30" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="161" y="60" font-size="11" text-anchor="middle">2.731</text>
+<rect x="192.8" y="40" width="409.4" height="30" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="397" y="60" font-size="12" text-anchor="middle">decode 17.799 s（318.6 tok ÷ 17.9 tok/s）</text>
+<rect x="602.2" y="40" width="84.4" height="30" fill="none" stroke="#999" stroke-dasharray="4,3"/>
+<text x="130" y="34" font-size="11" fill="#1565c0">prefill 2.731 s（4,023 ÷ 1,473）</text>
+<text x="687" y="34" font-size="11" fill="#777" text-anchor="end">未解释 3.67 s</text>
+<text x="130" y="86" font-size="11" fill="#333">模型估计合计 20.53 s · 实测 24.2 s · decode 占模型估计 86.7%</text>
+<text x="0" y="135" font-size="13" font-weight="bold">DroidPrefill</text>
+<text x="0" y="149" font-size="11" fill="#555">A11y-only</text>
+<text x="0" y="163" font-size="11" fill="#555">输入 1,830.4 tok</text>
+<text x="0" y="177" font-size="11" fill="#555">输出 26.7 tok</text>
+<rect x="130" y="125" width="28.6" height="30" fill="#e3f2fd" stroke="#1565c0"/>
+<rect x="158.6" y="125" width="34.3" height="30" fill="#ffe0b2" stroke="#ef6c00"/>
+<rect x="192.9" y="125" width="42.9" height="30" fill="none" stroke="#999" stroke-dasharray="4,3"/>
+<text x="130" y="119" font-size="11" fill="#1565c0">prefill 1.243 s</text>
+<text x="158.6" y="171" font-size="11" fill="#ef6c00">decode 1.492 s</text>
+<text x="242" y="145" font-size="11" fill="#777">← 未解释 1.87 s</text>
+<text x="242" y="160" font-size="11" fill="#333">模型估计合计 2.73 s · 实测 4.6 s</text>
+<text x="130" y="196" font-size="11" fill="#333">decode 占模型估计 54.5%；即使只解码 26.7 个 token，decode 仍占模型时间一半以上</text>
+</svg>
+<div class="f16-note">看这张图要抓住的一点：相位比 ρ = 1,473 / 17.9 = 82.3，1 个 decode token 的时间约等于 82 个 prefill token。T3A+ 的 318.6 个输出 token 把 86.7% 的模型时间压在 decode 上；DroidPrefill 靠"边界读 logits + 有界续写"把 decode 压到 26.7 个 token，模型估计从 20.53 s 降到 2.73 s（实测 24.2 s → 4.6 s）。</div>
+</div>
 
 ### 6.3 式 4 与式 7：静态档位下的预算约束
 
@@ -289,6 +370,35 @@ for each interaction step t:
     s_{t+1} <- observe_ui(); L_{t+1} <- update(L_t, s_t, a_t, s_{t+1})
 ```
 
+**图 B′（§7.1）：一个交互步内主机 / CPU、NPU 运行时与执行器之间的时序——SPAD 与 SDR 的分叉点在"读完 logits 之后"**
+
+```mermaid
+sequenceDiagram
+  participant C as 主机 / CPU
+  participant N as NPU 运行时
+  participant E as 执行器
+  C->>C: ① 候选编译 C_t，每个候选 1 个 token 标签
+  C->>C: ② 预算内组装 x_t，静态前缀在前
+  C->>N: prefill_only(x_t)，不提交任何 token
+  N-->>C: KV 句柄 + 末位置 logits
+  C->>C: 读标签 logits z_t,i，取前两名得 m_t
+  alt m_t ≥ 0.6 且操作类型合格：SPAD 快路径
+    C->>E: 立即执行候选动作
+    N-->>N: 后台继续解码做一致性记录，不计入关键路径
+  else 裕度不足或类型不合格：SDR
+    C->>N: continue_decode，屏蔽首位置标签，停于 Action=
+    N-->>C: Pending=…，Evidence=…，Action=X
+    C->>C: 在 Action= 后重读标签 logits
+  end
+  opt 候选带值槽（Type、Speak）
+    C->>N: fill：独立有界请求，生成 v_t
+    N-->>C: 文本值 v_t
+  end
+  C->>E: 校验候选仍有效，执行 Φ(候选, v_t)
+  E-->>C: 新观察 s_t+1
+  C->>C: 确定性更新账本 L_t+1
+```
+
 **为什么 SDR 要屏蔽首位置的候选标签？**【推导】如果允许模型在续写的第一个位置就输出标签，那么 greedy 解码的第一步仍然会输出 $\hat c_t$（与 6.5 节同理），SDR 就退化成"再读一次同样的 logits"。屏蔽之后，模型必须先生成 "Pending=" 等内容，这些 token 进入 KV cache 后改变了上下文，"Action=" 之后读出的标签才有可能不同于第一眼判断。
 
 ### 7.2 最小非平凡例子：三步完整手推
@@ -314,12 +424,76 @@ for each interaction step t:
 **第 3 步**。$s_3$：回到列表，"7:30 闹钟，已关闭"。
 
 - ① 候选：A. Tap [Add alarm]；B. Tap [7:30 alarm; currently disabled]；C. Press Back；D. Complete the task。
-- ③ $z=[-1.0,\,-0.5,\,0.3,\,2.5]$，$m=2.3\ge0.6$，但第一名 Complete **不合格** → SDR："Pending=none; Evidence=7:30 alarm disabled; Action=D"（12 个 token，$0.67$ s）→ 执行 Complete。
+- ③ $z=[-1.0,\,-0.5,\,0.3,\,2.5]$，$m=2.5-0.3=2.2\ge0.6$，但第一名 Complete **不合格** → SDR："Pending=none; Evidence=7:30 alarm disabled; Action=D"（12 个 token，$0.67$ s）→ 执行 Complete。
 - 本步 $1{,}780/1473+12/17.9=1.21+0.67=1.88$ s。
 
 **第 4 步（填充分支，简述）**。若任务改为"搜索牛奶"，某步候选含 "C. Type [Search box]"，$\sigma\ne\varnothing$。$z$ 使 C 以 $m=1.1$ 居首且 Type 合格 → 派发"操作 + 目标"；⑤ 发起独立填充请求生成 $v=$"milk"；⑥ 校验搜索框仍在后执行 Type(#42, "milk")。
 
 **三步汇总**【推演】：按恒定吞吐模型，三步平均 $(1.22+2.97+1.88)/3=2.02$ s，其中 1 步走快路径、2 步走 SDR（含 1 步因类型不合格被拒）。对照原文的总体统计：24.7% 走快路径、快路径 0.9 s、SDR 5.8 s，加权 $0.247\times0.9+0.753\times5.8=4.59$ s，与表 2 的 4.4 s 接近【推导】。
+
+<div class="f16-figC">
+<style>
+.f16-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f16-figC .f16-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f16-figC .f16-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f16-figC .f16-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f16-figC .f16-gate{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font-size:12px;color:#222;}
+.f16-figC .f16-gate span{display:inline-block;padding:4px 8px;border:1px solid #bbb;border-radius:4px;background:#eceff1;color:#222;}
+.f16-figC .f16-gate span.y{background:#ffe082;border-color:#f9a825;}
+.f16-figC .f16-gate span.g{background:#c8e6c9;border-color:#2e7d32;}
+.f16-figC .f16-gate span.r{background:#ef9a9a;border-color:#c62828;}
+.f16-figC .f16-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px;}
+.f16-figC .f16-card{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;background:#fff;}
+.f16-figC .f16-card h4{margin:0 0 6px;font-size:13px;color:#222;}
+.f16-figC table{border-collapse:collapse;width:100%;font-size:12px;margin-bottom:4px;}
+.f16-figC th,.f16-figC td{border:1px solid #ddd;padding:2px 6px;text-align:left;color:#222;vertical-align:top;}
+.f16-figC th{background:#eceff1;font-weight:normal;}
+.f16-figC td.top{background:#ffe082;}
+.f16-figC td.chosen{background:#c8e6c9;}
+.f16-figC td.rej{background:#ef9a9a;}
+.f16-figC .f16-time{font-size:12px;color:#333;margin-top:4px;border-top:1px dashed #ccc;padding-top:4px;}
+.f16-figC .f16-note{font-size:12px;color:#333;margin-top:8px;}
+</style>
+<div class="f16-title">图 C（§7.2）：三步手推的逐步卡片——τ = 0.6 下的 SPAD 接受 / SDR 回退判定与 Select-then-Fill 分支</div>
+<div class="f16-legend"><span class="f16-sw" style="background:#ffe082;border-color:#f9a825;"></span>prefill 边界 logits 的第一名<span class="f16-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>最终执行的动作<span class="f16-sw" style="background:#ef9a9a;border-color:#c62828;"></span>被裕度或类型规则拒绝<span class="f16-sw" style="background:#eceff1;border-color:#999;"></span>其他候选</div>
+<div class="f16-gate"><span>③ 一次 prefill，不提交 token</span>→<span>读 A–D 标签 logits z</span>→<span>取前两名 m = z(1) − z(2)</span>→<span class="y">m ≥ 0.6？</span>→<span class="y">操作类型 ∈ {OpenApp, Wait, Type, Tap}？</span>→<span class="g">都满足：④a SPAD，关键路径 0 个 decode token</span><span class="r">任一不满足：④b SDR，屏蔽标签后续写，在 Action= 后重读</span>→<span>⑤ 候选带值槽 → Select-then-Fill</span></div>
+<div class="f16-cards">
+<div class="f16-card"><h4>第 1 步 · s1 = 时钟主界面（"添加闹钟"按钮 + "7:30 闹钟，已开启"）</h4>
+<table><tr><th>候选</th><th>z</th><th>状态</th></tr>
+<tr><td>A. Tap [Add alarm]</td><td>−0.5</td><td></td></tr>
+<tr><td>B. Tap [7:30 alarm; currently enabled]</td><td class="top">3.4</td><td class="top">第一名，Tap 合格</td></tr>
+<tr><td>C. Press Back</td><td>0.2</td><td>第二名</td></tr>
+<tr><td>D. Complete the task</td><td>−2.0</td><td></td></tr>
+<tr><td colspan="3">m = 3.4 − 0.2 = 3.2 ≥ 0.6，第一名合格 → ④a SPAD 派发</td></tr>
+<tr><td colspan="3" class="chosen">执行 Tap(节点 #17)；⑥ 观察到闹钟详情页，账本记"打开闹钟详情 ✓"</td></tr></table>
+<div class="f16-time">② 组装 600 + 1,200 = 1,800 token · ③ prefill 1,800 / 1,473 = 1.22 s · 关键路径解码 0 token · 本步 ≈ 1.22 s</div></div>
+<div class="f16-card"><h4>第 2 步 · s2 = 详情页（"删除""保存"按钮 + "已开启"开关）</h4>
+<table><tr><th>候选</th><th>z（边界）</th><th>z′（Action= 后）</th><th>状态</th></tr>
+<tr><td>A. Tap [Delete]</td><td class="top">2.4</td><td>0.9</td><td class="rej">裕度不足，拒绝</td></tr>
+<tr><td>B. Tap [Save]</td><td>0.3</td><td>0.1</td><td></td></tr>
+<tr><td>C. Tap [7:30 alarm switch; currently on; tapping turns it off]</td><td>2.1</td><td class="chosen">3.0</td><td class="chosen">SDR 选中</td></tr>
+<tr><td>D. Press Back</td><td>−0.5</td><td>−1.2</td><td></td></tr>
+<tr><td colspan="4">m = 2.4 − 2.1 = 0.3 &lt; 0.6 → ④b SDR：续写 "Pending=Turn off the 7:30 alarm; Evidence=switch currently on, tapping turns it off; Action="，31 token；决策由"删除"翻转为"关闭开关"</td></tr>
+<tr><td colspan="4" class="chosen">开关无值槽，跳过 ⑤；执行 Tap 开关；账本记"已关闭 7:30 闹钟"</td></tr></table>
+<div class="f16-time">③ prefill 1,820 / 1,473 = 1.24 s · SDR 31 / 17.9 = 1.73 s · 本步关键路径 1.24 + 1.73 = 2.97 s</div></div>
+<div class="f16-card"><h4>第 3 步 · s3 = 回到列表（"7:30 闹钟，已关闭"）</h4>
+<table><tr><th>候选</th><th>z（边界）</th><th>状态</th></tr>
+<tr><td>A. Tap [Add alarm]</td><td>−1.0</td><td></td></tr>
+<tr><td>B. Tap [7:30 alarm; currently disabled]</td><td>−0.5</td><td></td></tr>
+<tr><td>C. Press Back</td><td>0.3</td><td>第二名</td></tr>
+<tr><td>D. Complete the task</td><td class="top">2.5</td><td class="rej">第一名，但 Complete 不合格</td></tr>
+<tr><td colspan="3">m = 2.5 − 0.3 = 2.2 ≥ 0.6，但类型不合格 → ④b SDR："Pending=none; Evidence=7:30 alarm disabled; Action=D"，12 token</td></tr>
+<tr><td colspan="3" class="chosen">在 Action= 后读到 D → 执行 Complete</td></tr></table>
+<div class="f16-time">③ prefill 1,780 / 1,473 = 1.21 s · SDR 12 / 17.9 = 0.67 s · 本步 1.21 + 0.67 = 1.88 s</div></div>
+<div class="f16-card"><h4>第 4 步（填充分支，简述）· 任务改为"搜索牛奶"</h4>
+<table><tr><th>候选</th><th>状态</th></tr>
+<tr><td>C. Type [Search box]（σ ≠ ∅）</td><td class="top">z 使 C 以 m = 1.1 居首，Type 合格</td></tr>
+<tr><td colspan="2">m = 1.1 ≥ 0.6 且类型合格 → ④a SPAD 派发"操作 + 目标"</td></tr>
+<tr><td colspan="2" class="chosen">⑤ 独立有界填充请求生成 v = "milk"（不能改变已选操作与目标）→ ⑥ 校验搜索框仍在 → Type(#42, "milk")</td></tr></table>
+<div class="f16-time">Tap、Back、Home、Swipe、Wait、Complete 无值槽，不需要这一步；只有 Type、Speak 这类带值槽的操作才额外生成文本</div></div>
+</div>
+<div class="f16-note">看这张图要抓住的一点：三步平均 (1.22 + 2.97 + 1.88) / 3 = 2.02 s——1 步走 SPAD 快路径、2 步走 SDR（其中 1 步不是输在裕度，而是输在"Complete 不属于合格类型"）。SPAD 的覆盖率取决于合格类型集合与 τ，而不是模型置信度本身。</div>
+</div>
 
 ## 8. 深入工程实现
 
@@ -368,6 +542,52 @@ for each interaction step t:
 **端到端收益与局部收益的区别**：SPAD 对被派发决策的局部收益是 84.9%（5.8 → 0.9 s），但对整体平均只有 21.2%，因为覆盖率只有 24.7%【原文，§4.4】。
 
 **SPAD 的期望延迟模型**【推导】：设覆盖率为 $\phi$，快路径决策的就绪时间为 $T_{\mathrm{fast}}$，续写决策的时间为 $T_{\mathrm{SDR}}$，则每步平均关键路径为 $\mathbb{E}[T]=\phi\,T_{\mathrm{fast}}+(1-\phi)\,T_{\mathrm{SDR}}$。代入原文数据 $\phi=0.247$、$T_{\mathrm{fast}}=0.9$ s、$T_{\mathrm{SDR}}=5.8$ s，得 $0.222+4.367=4.59$ s，与表 2 的 4.4 s 相符（差异来自平均值与加权值的不完全对应）。若要把平均延迟压到 3 s 以下，在 $T_{\mathrm{SDR}}$ 不变的前提下需要 $\phi\ge(5.8-3.0)/(5.8-0.9)=57\%$，远高于当前的 24.7%——这说明 SPAD 的下一步瓶颈是**覆盖率**（合格类型与阈值的扩展），而不是快路径本身的速度。
+
+<div class="f16-figD">
+<style>
+.f16-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f16-figD .f16-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f16-figD .f16-legend{font-size:12px;color:#444;margin-bottom:6px;}
+.f16-figD .f16-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f16-figD .f16-note{font-size:12px;color:#333;margin-top:6px;}
+.f16-figD svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#222;}
+</style>
+<div class="f16-title">图 D（§9）：DroidPrefill 相对 T3A+ 的单步延迟与 AndroidWorld Easy 成功率（两种运行时，同一 Qwen3-4B 检查点）</div>
+<div class="f16-legend"><span class="f16-sw" style="background:#eceff1;border-color:#90a4ae;"></span>基线 T3A+（AndroidLab XML 压缩）<span class="f16-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>DroidPrefill-A11y<span class="f16-sw" style="background:#fff;border:1px solid #fff;"></span>条上数值为正文表 1 数据</div>
+<svg viewBox="0 0 720 262" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg">
+<text x="0" y="16" font-size="12" font-weight="bold">单步延迟（秒 / 步，模型关键路径，越短越好）</text>
+<text x="0" y="39" font-size="11">QAIRT/W4A16 · T3A+</text>
+<rect x="170" y="26" width="314.6" height="18" fill="#eceff1" stroke="#90a4ae"/>
+<text x="490" y="39" font-size="12" font-weight="bold">24.2 s</text>
+<text x="0" y="61" font-size="11">QAIRT/W4A16 · DroidPrefill</text>
+<rect x="170" y="48" width="59.8" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="236" y="61" font-size="12" font-weight="bold">4.6 s</text>
+<text x="640" y="61" font-size="12" font-weight="bold" fill="#c62828">−81.0%</text>
+<text x="0" y="89" font-size="11">llama.cpp/Q4_0 · T3A+</text>
+<rect x="170" y="76" width="452.4" height="18" fill="#eceff1" stroke="#90a4ae"/>
+<text x="628" y="89" font-size="12" font-weight="bold">34.8 s</text>
+<text x="0" y="111" font-size="11">llama.cpp/Q4_0 · DroidPrefill</text>
+<rect x="170" y="98" width="67.6" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="244" y="111" font-size="12" font-weight="bold">5.2 s</text>
+<text x="640" y="111" font-size="12" font-weight="bold" fill="#c62828">−85.0%</text>
+<text x="0" y="146" font-size="12" font-weight="bold">AndroidWorld Easy 成功率（%，越高越好）</text>
+<text x="0" y="169" font-size="11">QAIRT/W4A16 · T3A+</text>
+<rect x="170" y="156" width="117.7" height="18" fill="#eceff1" stroke="#90a4ae"/>
+<text x="294" y="169" font-size="12" font-weight="bold">10.7%</text>
+<text x="0" y="191" font-size="11">QAIRT/W4A16 · DroidPrefill</text>
+<rect x="170" y="178" width="253" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="429" y="191" font-size="12" font-weight="bold">23.0%</text>
+<text x="640" y="191" font-size="12" font-weight="bold" fill="#c62828">+12.3 pp</text>
+<text x="0" y="219" font-size="11">llama.cpp/Q4_0 · T3A+</text>
+<rect x="170" y="206" width="144.1" height="18" fill="#eceff1" stroke="#90a4ae"/>
+<text x="320" y="219" font-size="12" font-weight="bold">13.1%</text>
+<text x="0" y="241" font-size="11">llama.cpp/Q4_0 · DroidPrefill</text>
+<rect x="170" y="228" width="414.7" height="18" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="590" y="241" font-size="12" font-weight="bold">37.7%</text>
+<text x="640" y="241" font-size="12" font-weight="bold" fill="#c62828">+24.6 pp</text>
+</svg>
+<div class="f16-note">看这张图要抓住的一点：头条数字 85.0% 来自 llama.cpp/Q4_0 下 (34.8 − 5.2) / 34.8，24.6 个百分点来自 Easy 成功率 37.7 − 13.1；QAIRT/W4A16 下对应为 81.0% 与 12.3 个百分点。口径：延迟只计模型关键路径（SPAD 派发后的后台续写不计入），成功率只在 Easy split 上有明显增益，Medium+Hard 上 DroidPrefill 仍 ≤ 7.3%。</div>
+</div>
 
 ## 10. 实验结果与证据
 

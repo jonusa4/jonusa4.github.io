@@ -168,6 +168,52 @@ GNNE 与 PG 按节点 / 边的独立重要性选边，解释子图**不保证连
 
 <div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>要点</b>：本文的价值在于把"无效融合组"从一个只能丢弃或随机处理的搜索副产品，变成一个可解释、可代价感知修复的对象；代价是多训练一个 GNN。</div>
 
+```mermaid
+graph LR
+  subgraph SRCH["搜索算法（RS / LS / NSGA-II）"]
+    PHI["划分方案 Φ：互不相交、弱连通的融合组 φ_n"]
+  end
+  subgraph CHK["有效性检查（Fig. 2a）"]
+    FB["分析式检查器 F_β<br/>逐组判定 F_β(φ_n) ≤ β ？"]
+  end
+  subgraph EXPL["图解释（Fig. 2b–c）"]
+    GNN["GNN θ：模仿 F_β 的二分类器<br/>测试准确率与 F1 > 95%"]
+    GET["GET Θ（GNNE / PG / RG）<br/>输出解释边集 ε"]
+    SKIP["跳连多边切除（§III-C）<br/>被跳连包围 → 一并删；嵌套跳连 → 递归追加"]
+  end
+  subgraph SPLIT["代价感知切分（Algorithm 1，Fig. 2d）"]
+    CUT["对 ε 中每条边 (i,j) 切分<br/>F_β 检查两侧 → Cat.1 / Cat.2 / Cat.3"]
+    REC["Cat.1 取 min F_D；Cat.2 取最大有效组 + 递归<br/>Cat.3 双路递归取总 F_D 最小"]
+    MEM["记忆化缓存<br/>以原无效组为键"]
+  end
+  subgraph OUT["输出"]
+    FD["有效划分 Φ*<br/>目标 Eq. 2：Σ F_D(φ_n) 最小"]
+  end
+  PHI --> FB
+  FB -->|"有效"| FD
+  FB -->|"无效组 φ_n"| GNN
+  GNN --> GET
+  GET --> SKIP
+  SKIP -->|"解释边集 ε"| CUT
+  CUT --> REC
+  REC -->|"仍无效的子组"| CUT
+  REC --> MEM
+  MEM -->|"命中即返回"| REC
+  REC -->|"有效子组"| FD
+  classDef f03in fill:#fff3e0,stroke:#ef6c00,color:#000;
+  classDef f03chk fill:#eceff1,stroke:#607d8b,color:#000;
+  classDef f03exp fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef f03spl fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef f03out fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  class PHI f03in;
+  class FB f03chk;
+  class GNN,GET,SKIP f03exp;
+  class CUT,REC,MEM f03spl;
+  class FD f03out;
+```
+
+图 A（§5）：整体机制——搜索算法给出划分 Φ，F_β 逐组判有效性；无效组交给 GNN + GET 得到解释边集 ε（跳连需多边切除），再按 Algorithm 1 对 ε 中的边切分、分类、递归，直到所有组都有效。看这张图要抓住的一点：**GET 把"切哪里"从随机试探变成有依据的少量候选**，F_β 与 F_D 的查询因此变少、切分点更可能一次命中有效组。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -284,6 +330,28 @@ $$
 4. 按 Cat.1 → Cat.2 → Cat.3 的优先级返回或递归。
 5. 用记忆化缓存递归结果（以原无效组为键）、以及每个融合组的 $F_\beta$、$F_D$ 值（§IV-B）。
 
+```mermaid
+sequenceDiagram
+  participant SA as 搜索算法（RS / LS / NSGA-II）
+  participant FB as F_β 分析式检查器
+  participant GE as GNN θ + GET Θ
+  participant SP as Split 递归拆分（Algorithm 1）
+  participant MEM as 记忆化缓存
+  SA->>FB: 划分方案 Φ，逐组检查
+  FB-->>SA: 有效组通过；无效组 φ_n 送解释
+  SA->>GE: 无效组 φ_n 与容量 β
+  GE-->>SP: 解释边集 ε（已含跳连多边增补）
+  loop 对 ε 中每条边 (i,j)
+    SP->>FB: 切分两侧 φ_i、φ_j 的 F_β
+    FB-->>SP: 两侧有效性 → Cat.1 / Cat.2 / Cat.3
+  end
+  SP->>MEM: 以原无效组为键写入拆分结果
+  MEM-->>SP: 再次遇到同一无效组时直接返回
+  SP-->>SA: 有效子组（Cat.1 最小 F_D / Cat.2 递归 / Cat.3 双路递归）
+```
+
+编译期一次"无效组修复"的交互时序（§7.1 五步）：F_β 查询只发生在"逐组检查"与"切分后检查两侧"两处；解释边集 ε 越小、递归越浅，查询越少。
+
 ### 7.2 伪代码（按 Algorithm 1 整理，补全被截断的不等号）
 
 ```text
@@ -352,6 +420,83 @@ $\mathcal{S}_1=\emptyset$，$\mathcal{S}_2$ 有两个解。贪心选择**有效�
 - 网络输出写回：12.25 KB。
 - 合计 $F_D\approx 147+147+24+3.8+12\approx 334$ KB。
 
+<div class="f03b-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;margin:14px 0;color:#222;overflow-x:auto;">
+<svg class="f03b" viewBox="0 0 680 392" style="width:100%;max-width:680px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f03b-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#455a64"/></marker></defs>
+<text x="8" y="18" font-size="14" font-weight="bold" fill="#222">图 B（§7.3）：5 节点倒残差块 + 跳连的计算图，框选最终融合组 {0} | {1} | {2,3,4}，并标出每个张量的活跃区间</text>
+<text x="8" y="38" font-size="11" fill="#222">虚线框 = 融合组（β = 12 KB 下全部有效）；下方横条 = 张量在哪些组里被读 / 写：<tspan fill="#f9a825" font-weight="bold">■ 经 DRAM</tspan>　<tspan fill="#2e7d32" font-weight="bold">■ 片上直接传递</tspan>。字节数取自 §6.4 表。</text>
+<rect x="70" y="54" width="104" height="70" fill="none" stroke="#2e7d32" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="72" y="50" font-size="11" font-weight="bold" fill="#2e7d32">{0}</text>
+<rect x="180" y="54" width="104" height="70" fill="none" stroke="#2e7d32" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="182" y="50" font-size="11" font-weight="bold" fill="#2e7d32">{1}</text>
+<rect x="290" y="54" width="334" height="70" fill="none" stroke="#2e7d32" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="292" y="50" font-size="11" font-weight="bold" fill="#2e7d32">{2,3,4}</text>
+<rect x="8" y="62" width="52" height="54" fill="#fff3e0" stroke="#ef6c00"/>
+<text x="34" y="84" font-size="10" fill="#222" text-anchor="middle">X 输入</text>
+<text x="34" y="100" font-size="10" fill="#222" text-anchor="middle">12.25 KB</text>
+<rect x="76" y="62" width="92" height="54" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="122" y="78" font-size="10" fill="#222" text-anchor="middle">0 · Conv1×1 16→96</text>
+<text x="122" y="92" font-size="10" fill="#222" text-anchor="middle">权重 1536 B</text>
+<text x="122" y="106" font-size="10" fill="#222" text-anchor="middle">输出 73.5 KB</text>
+<rect x="186" y="62" width="92" height="54" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="232" y="78" font-size="10" fill="#222" text-anchor="middle">1 · DWConv3×3 96</text>
+<text x="232" y="92" font-size="10" fill="#222" text-anchor="middle">权重 864 B</text>
+<text x="232" y="106" font-size="10" fill="#222" text-anchor="middle">输出 73.5 KB</text>
+<rect x="296" y="62" width="92" height="54" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="342" y="78" font-size="10" fill="#222" text-anchor="middle">2 · Conv1×1 96→16</text>
+<text x="342" y="92" font-size="10" fill="#222" text-anchor="middle">权重 1536 B</text>
+<text x="342" y="106" font-size="10" fill="#222" text-anchor="middle">输出 12.25 KB</text>
+<rect x="406" y="62" width="92" height="54" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="452" y="78" font-size="10" fill="#222" text-anchor="middle">3 · Add(X, 节点 2)</text>
+<text x="452" y="92" font-size="10" fill="#222" text-anchor="middle">权重 0</text>
+<text x="452" y="106" font-size="10" fill="#222" text-anchor="middle">输出 12.25 KB</text>
+<rect x="516" y="62" width="92" height="54" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="562" y="78" font-size="10" fill="#222" text-anchor="middle">4 · ReLU</text>
+<text x="562" y="92" font-size="10" fill="#222" text-anchor="middle">权重 0</text>
+<text x="562" y="106" font-size="10" fill="#222" text-anchor="middle">输出 12.25 KB</text>
+<line x1="60" y1="89" x2="74" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<line x1="168" y1="89" x2="184" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<line x1="278" y1="89" x2="294" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<line x1="388" y1="89" x2="404" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<line x1="498" y1="89" x2="514" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<line x1="608" y1="89" x2="640" y2="89" stroke="#455a64" stroke-width="1.5" marker-end="url(#f03b-arrow)"/>
+<text x="644" y="93" font-size="10" fill="#222">输出</text>
+<path d="M34,116 L34,150 L452,150 L452,118" fill="none" stroke="#c62828" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#f03b-arrow)"/>
+<text x="243" y="146" font-size="10" fill="#c62828" text-anchor="middle">跳连 X → 3（源节点 X 在组外）</text>
+<text x="128" y="206" font-size="11" font-weight="bold" fill="#2e7d32" text-anchor="middle">组 {0}</text>
+<text x="238" y="206" font-size="11" font-weight="bold" fill="#2e7d32" text-anchor="middle">组 {1}</text>
+<text x="460" y="206" font-size="11" font-weight="bold" fill="#2e7d32" text-anchor="middle">组 {2,3,4}</text>
+<line x1="183" y1="212" x2="183" y2="330" stroke="#2e7d32" stroke-dasharray="3,3"/>
+<line x1="293" y1="212" x2="293" y2="330" stroke="#2e7d32" stroke-dasharray="3,3"/>
+<text x="8" y="226" font-size="10" fill="#222">X 12.25 KB</text>
+<rect x="80" y="214" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="128" y="226" font-size="10" fill="#222" text-anchor="middle">读 ← DRAM</text>
+<rect x="300" y="214" width="320" height="16" fill="#ffe082" stroke="#f9a825"/><text x="460" y="226" font-size="10" fill="#222" text-anchor="middle">读 ← DRAM（Add 的跳连输入）</text>
+<text x="8" y="234" font-size="9" fill="#222">读 2 次 = 24.5 KB</text>
+<text x="8" y="246" font-size="10" fill="#222">节点 0 输出 73.5 KB</text>
+<rect x="80" y="234" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="128" y="246" font-size="10" fill="#222" text-anchor="middle">写 → DRAM</text>
+<rect x="190" y="234" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="238" y="246" font-size="10" fill="#222" text-anchor="middle">读 ← DRAM</text>
+<text x="8" y="254" font-size="9" fill="#222">跨组边 (0,1)：×2 = 147 KB</text>
+<text x="8" y="266" font-size="10" fill="#222">节点 1 输出 73.5 KB</text>
+<rect x="190" y="254" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="238" y="266" font-size="10" fill="#222" text-anchor="middle">写 → DRAM</text>
+<rect x="300" y="254" width="320" height="16" fill="#ffe082" stroke="#f9a825"/><text x="460" y="266" font-size="10" fill="#222" text-anchor="middle">读 ← DRAM</text>
+<text x="8" y="274" font-size="9" fill="#222">跨组边 (1,2)：×2 = 147 KB</text>
+<text x="8" y="286" font-size="10" fill="#222">节点 2 输出 12.25 KB</text>
+<rect x="300" y="274" width="320" height="16" fill="#c8e6c9" stroke="#2e7d32"/><text x="460" y="286" font-size="10" fill="#222" text-anchor="middle">产生 → 消费，都在组 {2,3,4} 内：片上传递</text>
+<text x="8" y="294" font-size="9" fill="#222">组内：0</text>
+<text x="8" y="306" font-size="10" fill="#222">网络输出 12.25 KB</text>
+<rect x="300" y="294" width="320" height="16" fill="#ffe082" stroke="#f9a825"/><text x="460" y="306" font-size="10" fill="#222" text-anchor="middle">写 → DRAM（网络输出写回）</text>
+<text x="8" y="314" font-size="9" fill="#222">写回 = 12.25 KB</text>
+<text x="8" y="326" font-size="10" fill="#222">权重</text>
+<rect x="80" y="314" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="128" y="326" font-size="10" fill="#222" text-anchor="middle">加载 W0 1536 B</text>
+<rect x="190" y="314" width="96" height="16" fill="#ffe082" stroke="#f9a825"/><text x="238" y="326" font-size="10" fill="#222" text-anchor="middle">加载 W1 864 B</text>
+<rect x="300" y="314" width="320" height="16" fill="#ffe082" stroke="#f9a825"/><text x="460" y="326" font-size="10" fill="#222" text-anchor="middle">加载 W2 1536 B</text>
+<text x="8" y="334" font-size="9" fill="#222">各一次 = 3.8 KB</text>
+<text x="8" y="356" font-size="12" font-weight="bold" fill="#222">合计 F_D ≈ 147 + 147 + 24 + 3.8 + 12 ≈ 334 KB</text>
+<text x="8" y="374" font-size="11" fill="#222">看图要点：12 KB 缓冲下这个块只能切成 3 组，扩展层的两个 73.5 KB 激活各自跨越一条组边界，于是一写一读各计两次——</text>
+<text x="8" y="388" font-size="11" fill="#222">334 KB 里几乎全是这两次往返（147 + 147）；整块融合（β ≥ 16.1 KB）时它们在片上直接传递，F_D 只剩约 28 KB。</text>
+</svg>
+</div>
+
 **第六步：与其他切法对比。**
 
 | 方案 | 来源 | 组数 | 跨组张量 | $F_D$ | $F_\beta$ 查询次数 |
@@ -361,6 +506,45 @@ $\mathcal{S}_1=\emptyset$，$\mathcal{S}_2$ 有两个解。贪心选择**有效�
 | 整块 | 若 $\beta\ge16.1$ KB | 1 | 无 | ≈28 KB | — |
 
 整块融合只需约 28 KB 的 DRAM 访问，而 12 KB 缓冲下最优可行方案需要 334 KB（11.8×）——多出来的几乎全是扩展层 73.5 KB 激活的两次往返。这说明在小缓冲下，MobileNetV2 的扩展层天然是融合断点，而**选在 (1,2) 而不是 (0,1)** 的差别是 25 KB 与更少的组数。
+
+<div class="f03c-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:10px 12px;margin:14px 0;color:#222;overflow-x:auto;">
+<style>
+.f03c-fig .f03c-title{font-size:15px;font-weight:bold;color:#222;margin:0 0 4px 0;}
+.f03c-fig .f03c-legend{font-size:12px;color:#222;line-height:1.9;margin:0 0 8px 0;}
+.f03c-fig .f03c-sw{display:inline-block;width:12px;height:12px;border:1px solid #90a4ae;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px;}
+.f03c-fig .f03c-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;}
+.f03c-fig .f03c-card{border:1px solid #e0e0e0;border-left-width:5px;border-radius:6px;padding:8px;background:#fff;}
+.f03c-fig .f03c-card.f03c-bad{border-left-color:#c62828;background:#fff3f3;}
+.f03c-fig .f03c-card.f03c-look{border-left-color:#f9a825;background:#fffde7;}
+.f03c-fig .f03c-card.f03c-exp{border-left-color:#1565c0;background:#f3f8fd;}
+.f03c-fig .f03c-card.f03c-op{border-left-color:#ef6c00;background:#fff8f0;}
+.f03c-fig .f03c-card.f03c-res{border-left-color:#2e7d32;background:#f1f8f1;}
+.f03c-fig .f03c-step{font-size:13px;font-weight:bold;color:#222;}
+.f03c-fig .f03c-desc{font-size:12px;color:#222;line-height:1.65;margin:4px 0;}
+.f03c-fig .f03c-strip{display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:4px 0;}
+.f03c-fig .f03c-n{display:inline-block;min-width:24px;text-align:center;font-size:11px;font-weight:bold;border:1px solid #90a4ae;border-radius:3px;padding:2px 5px;color:#222;background:#eceff1;}
+.f03c-fig .f03c-n.f03c-ok{background:#c8e6c9;border-color:#2e7d32;}
+.f03c-fig .f03c-n.f03c-badn{background:#ef9a9a;border-color:#c62828;}
+.f03c-fig .f03c-n.f03c-cur{background:#ffe082;border-color:#f9a825;}
+.f03c-fig .f03c-cut{color:#c62828;font-weight:bold;font-size:12px;padding:0 2px;}
+.f03c-fig .f03c-chip{display:inline-block;font-size:11px;background:#eceff1;border:1px solid #e0e0e0;border-radius:3px;padding:1px 6px;color:#222;margin:1px 3px 1px 0;}
+.f03c-fig .f03c-chip.f03c-hot{background:#ffe082;border-color:#f9a825;font-weight:bold;}
+.f03c-fig .f03c-chip.f03c-red{background:#ef9a9a;border-color:#c62828;}
+.f03c-fig .f03c-chip.f03c-green{background:#c8e6c9;border-color:#2e7d32;}
+.f03c-fig .f03c-note{font-size:12px;color:#222;margin:8px 0 0 0;line-height:1.7;border-top:1px dashed #e0e0e0;padding-top:6px;}
+</style>
+<p class="f03c-title">图 C（§7.3）：手推过程——无效判定 → 边重要性打分 → 跳连多边切除 → 两层贪心递归 → 最终分组 {0} | {1} | {2,3,4}</p>
+<p class="f03c-legend">节点方块：<span class="f03c-sw" style="background:#ef9a9a"></span>无效（F_β &gt; β）<span class="f03c-sw" style="background:#c8e6c9"></span>有效<span class="f03c-sw" style="background:#ffe082"></span>当前候选边 / 被选中的切法<span class="f03c-sw" style="background:#eceff1"></span>未判定；<span class="f03c-cut">✂</span> = 切分边。β = 12 KB = 12288 B，所有数值取自 §6.4 / §7.3 表。</p>
+<div class="f03c-cards">
+<div class="f03c-card f03c-bad"><div class="f03c-step">① 判定无效</div><div class="f03c-strip"><span class="f03c-n f03c-badn">0</span><span class="f03c-n f03c-badn">1</span><span class="f03c-n f03c-badn">2</span><span class="f03c-n f03c-badn">3</span><span class="f03c-n f03c-badn">4</span></div><div class="f03c-desc">F_β^LBDF({0,…,4}) = <span class="f03c-chip f03c-red">16480 B = 16.09 KB</span> &gt; β = <span class="f03c-chip">12288 B</span> → 整块无效，送入 GNN θ + GET Θ。</div></div>
+<div class="f03c-card f03c-look"><div class="f03c-step">② 边重要性打分（GNNE 的透明代理）</div><div class="f03c-desc">imp(i,j) = F_β(φ) − max(F_β(φⁱ), F_β(φʲ))：<br/><span class="f03c-chip">(0,1)：{0} 4672 | {1,2,3,4} 14048 → max 14048</span><span class="f03c-chip f03c-hot">imp 2432 B ✓</span><br/><span class="f03c-chip">(1,2)：{0,1} 14496 | {2,3,4} 5120 → max 14496</span><span class="f03c-chip f03c-hot">imp 1984 B ✓</span><br/><span class="f03c-chip">(2,3)：{0,1,2} 16480 | {3,4} 896 → max 16480</span><span class="f03c-chip f03c-red">imp 0 ✗</span><br/><span class="f03c-chip">(3,4)：{0,1,2,3} 16480 | {4} 448 → max 16480</span><span class="f03c-chip f03c-red">imp 0 ✗</span><br/>阈值 1 KB → 解释边集 <span class="f03c-chip f03c-hot">ε = {(0,1), (1,2)}</span>。权重 3.9 KB 与扩展层行缓冲 8 KB 都集中在块的前半部分，切 (2,3)、(3,4) 完全不降低峰值。</div></div>
+<div class="f03c-card f03c-exp"><div class="f03c-step">③ 跳连多边切除（§III-C）</div><div class="f03c-desc">本组：跳连 X→3 的源节点 X 在组外 → 删任一内部边都能把组分离，<b>无需增补</b>。<br/>若把上一块的 ReLU（节点 5，输出 X）并入：<br/><span class="f03c-chip">(5,0) 被 (5,3) 包围 → 必须与 (5,3) 一同删</span><br/><span class="f03c-chip">(5,3) 本身是跳连 → 追加 (5,0)</span><br/>两个候选给出同一个解 <span class="f03c-chip f03c-green">{5} | {0,…,4}</span>，最小化后只剩一个。</div></div>
+<div class="f03c-card f03c-op"><div class="f03c-step">④ 第一层贪心：对 ε 中两条边切分并分类</div><div class="f03c-desc">候选 (0,1)：</div><div class="f03c-strip"><span class="f03c-n f03c-ok">0 ✓ 4.56 KB</span><span class="f03c-cut">✂ (0,1)</span><span class="f03c-n f03c-badn">1</span><span class="f03c-n f03c-badn">2</span><span class="f03c-n f03c-badn">3</span><span class="f03c-n f03c-badn">4 ✗ 13.72 KB</span><span class="f03c-chip">Cat.2 · 有效组 1 个节点</span></div><div class="f03c-desc">候选 (1,2)：</div><div class="f03c-strip"><span class="f03c-n f03c-badn">0</span><span class="f03c-n f03c-badn">1 ✗ 14.16 KB</span><span class="f03c-cut">✂ (1,2)</span><span class="f03c-n f03c-ok">2</span><span class="f03c-n f03c-ok">3</span><span class="f03c-n f03c-ok">4 ✓ 5.00 KB</span><span class="f03c-chip f03c-hot">Cat.2 · 有效组 3 个节点 → 选中</span></div><div class="f03c-desc">S1 = ∅，S2 有两个解 → 取<b>有效组节点数最多</b>者 (1,2)：接受 {2,3,4}，对 {0,1} 递归。</div></div>
+<div class="f03c-card f03c-res"><div class="f03c-step">⑤ 第二层递归：Split({0,1})</div><div class="f03c-desc">F_β = 14496 B 无效；ε′ = {(0,1)}；切分得：</div><div class="f03c-strip"><span class="f03c-n f03c-ok">0 ✓ 4.56 KB</span><span class="f03c-cut">✂ (0,1)</span><span class="f03c-n f03c-ok">1 ✓ 11.34 KB</span><span class="f03c-chip f03c-green">Cat.1 · S1 只有一个解 → 返回</span></div></div>
+<div class="f03c-card f03c-res"><div class="f03c-step">⑥ 最终分组与 DRAM 访问</div><div class="f03c-strip"><span class="f03c-n f03c-ok">0</span><span class="f03c-cut">|</span><span class="f03c-n f03c-ok">1</span><span class="f03c-cut">|</span><span class="f03c-n f03c-ok">2</span><span class="f03c-n f03c-ok">3</span><span class="f03c-n f03c-ok">4</span><span class="f03c-chip f03c-green">3 组 · ≈334 KB · F_β 查询 8 次</span></div><div class="f03c-desc">对照：<span class="f03c-chip">随机切分典型结果 {0} | {1} | {2} | {3,4}：4 组 · ≈359 KB · 查询更多</span><span class="f03c-chip">整块（β ≥ 16.1 KB）：1 组 · ≈28 KB</span></div></div>
+</div>
+<p class="f03c-note">看图要点：imp 更高的 (0,1) 没有被选——它只留下一个 1 节点的有效组，{1,2,3,4} 仍要再拆；贪心按"有效组节点数最多"选 (1,2)，于是递归只再做一层（⑤）就全部有效。选 (1,2) 而不是 (0,1) 的差别是 25 KB 与更少的组数。</p>
+</div>
 
 **被淘汰的方案**：(0,1) 切法虽然 $imp$ 更高，但留下一个仍然无效的 4 节点组，递归后很可能得到 4 个组；若先切 (2,3) 或 (3,4)（$imp=0$），峰值不变，纯属浪费查询。随机切分若首先选中 (0,1)，再在 {1,2,3,4} 中随机选 (2,3)，得 {1,2} ✗|{3,4} ✓，再递归 {1,2} → {1}|{2}，最终 4 个组、359 KB。
 
@@ -428,6 +612,39 @@ $$
 **【原文，Table V、Fig. 5】** 以 MBv2 / LBDF 为例：LS+GNNE 矫正率 83.1%、168 s；LS+PG 59.1%、72 s；LS+RG 94.0%、99 s；RS 对应 72.1%/106 s、50.7%/32 s、91.4%/42 s。RG 矫正率最高、时间居中；GNNE 最慢（每个图从头解释）；PG 最快但矫正率最低。Fig. 5(b)：GET 加持的 1k 预算可优于基线 4k 预算——相当于把有效预算放大 4× 以上。【推导】编译期的收益来自两点：候选边更少（$F_\beta$ 查询更少）与一次切中有效组的概率更高（递归更浅）。
 
 **查询次数的一般化**【推演】：设无效组有 $m$ 条内部边、解释边集大小为 $k$。本文方法每层对 $k$ 条候选各做 2 次 $F_\beta$ 查询，Cat.1 一步终止、Cat.2 只对一侧递归；随机切分每层只做 2 次查询，但切中有效组的概率约为 $1/m$ 量级，递归深度期望更大。§7.3 中 $m=4$、$k=2$，本文方法共 8 次查询得到 3 组方案；随机切分若依次选中 (0,1)、(2,3)、(1,2)，共 6 次查询却得到 4 组方案——查询数相近，解的质量差异来自切分点的选择，而不是查询数本身。只有在 $m$ 很大（ResNet-101 级别）时，$k\ll m$ 带来的查询节省才会显著。
+
+<div class="f03d-fig" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;margin:14px 0;color:#222;overflow-x:auto;">
+<svg class="f03d" viewBox="0 0 680 326" style="width:100%;max-width:680px;font-family:Helvetica,Arial,'PingFang SC','Microsoft YaHei',sans-serif;" xmlns="http://www.w3.org/2000/svg">
+<text x="12" y="20" font-size="14" font-weight="bold" fill="#222">图 D（§9.2）：几种分组方式的 DRAM 访问量 F_D（KB）与延迟——小缓冲把扩展层激活变成融合断点</text>
+<text x="12" y="46" font-size="12" font-weight="bold" fill="#222">DRAM 访问量 F_D（KB）—— 跨组张量一写一读各计一次</text>
+<text x="12" y="66" font-size="12" fill="#222">整块 {0,…,4}（β ≥ 16.1 KB，1 组）</text>
+<rect x="150" y="52" width="31" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="187" y="66" font-size="12" fill="#222">≈28</text>
+<text x="12" y="92" font-size="12" fill="#222">本文贪心 {0} | {1} | {2,3,4}（12 KB，3 组）</text>
+<rect x="150" y="78" width="372" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="528" y="92" font-size="12" fill="#222">≈334</text>
+<text x="12" y="118" font-size="12" fill="#222">随机切分 {0} | {1} | {2} | {3,4}（12 KB，4 组）</text>
+<rect x="150" y="104" width="400" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="556" y="118" font-size="12" fill="#222">≈359</text>
+<text x="12" y="152" font-size="12" font-weight="bold" fill="#222">≈334 KB 的构成（堆叠条）</text>
+<rect x="150" y="160" width="164" height="24" fill="#ef9a9a" stroke="#c62828"/><text x="232" y="176" font-size="10" fill="#222" text-anchor="middle">147</text>
+<rect x="314" y="160" width="164" height="24" fill="#ffe0b2" stroke="#ef6c00"/><text x="396" y="176" font-size="10" fill="#222" text-anchor="middle">147</text>
+<rect x="478" y="160" width="27" height="24" fill="#ffe082" stroke="#f9a825"/>
+<rect x="505" y="160" width="4" height="24" fill="#90caf9" stroke="#1565c0"/>
+<rect x="509" y="160" width="14" height="24" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="530" y="176" font-size="10" fill="#222">24.5 + 3.8 + 12.25</text>
+<text x="12" y="200" font-size="11" fill="#222"><tspan fill="#c62828" font-weight="bold">■</tspan> 147：跨组边 (0,1)，节点 0 输出 73.5 KB × 2　<tspan fill="#ef6c00" font-weight="bold">■</tspan> 147：跨组边 (1,2)，节点 1 输出 73.5 KB × 2</text>
+<text x="12" y="216" font-size="11" fill="#222"><tspan fill="#f9a825" font-weight="bold">■</tspan> 24.5：X 被 {0} 与 {2,3,4} 各读一次　<tspan fill="#1565c0" font-weight="bold">■</tspan> 3.8：权重 1536 + 864 + 1536 B　<tspan fill="#2e7d32" font-weight="bold">■</tspan> 12.25：网络输出写回</text>
+<text x="12" y="244" font-size="12" font-weight="bold" fill="#222">块延迟（k cycle；P_eff = 64 MAC/cycle，BW_eff = 4 B/cycle，1 GHz，块内约 3.1 M MAC）</text>
+<text x="12" y="264" font-size="12" fill="#222">整块（28 KB，计算受限）</text>
+<rect x="150" y="250" width="223" height="20" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="379" y="264" font-size="12" fill="#222">≈48</text>
+<text x="12" y="290" font-size="12" fill="#222">12 KB 方案（334 KB，访存受限）</text>
+<rect x="150" y="276" width="400" height="20" fill="#ffe0b2" stroke="#ef6c00"/>
+<text x="556" y="290" font-size="12" fill="#222">≈86</text>
+<text x="12" y="312" font-size="12" fill="#222">小缓冲让这个块的延迟变为 1.8×；GET 方案（334 KB）相对随机切分（359 KB）再省 7%；能耗按 DRAM 字节计为 334 / 359 = 0.93。</text>
+</svg>
+</div>
 
 ## 10. 实验结果与证据
 

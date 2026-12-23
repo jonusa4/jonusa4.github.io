@@ -4,6 +4,7 @@ date: 2026-12-23 12:30:00
 categories: [论文精读, Depth-First 融合]
 tags: [论文精读, ai-infra-papers, AI-Infra, Depth-First, ViT, 算子融合, 端侧, CNN, Fused-Layer]
 math: true
+mermaid: true
 ---
 
 > 论文：A 28nm 0.22μJ/Token Memory-Compute-Intensity-Aware CNN-Transformer Accelerator with Hybrid-Attention-Based Layer-Fusion and Cascaded Pruning for Semantic-Segmentation（Pingcheng Dong, Yonghao Tan, Xuejiao Liu, …, Fengbin Tu, Kwang-Ting Cheng / 香港科技大学 HKUST、AI Chip Center for Emerging Smart System (ACCESS)；ISSCC 2025，Session 23 AI-Accelerators，Paper 23.2，pp. 408–409）· [arXiv:2512.17555](https://arxiv.org/abs/2512.17555) · 代码：论文未给出 · 本文约 0.9 万字，阅读约 30 分钟。覆盖范围：ISSCC 3 页短文的全部**文字**（正文、图注、23 条参考文献），用 pypdf 从 PDF 提取；Fig. 23.2.1–23.2.7 为位图，其中的对比表（Fig. 23.2.6）与规格表（Fig. 23.2.7）**未能读取**，本文引用的全部数字均来自正文或 arXiv 摘要。
@@ -138,6 +139,57 @@ LACF:  对每个 LA tile: 读 Q tile ─► 用片上 KᵀV 算 LA ─► 复用
 边界:  非重叠 FC；不可用的边界 tile 补零
 ```
 
+**图 A（§5）：CNN-Transformer 芯片整体数据流——RMPI 先备好 Kᵀ、KᵀV，ACU/ATM 把 tile 分成 VA 组与 LA 组，VACF/LACF 让 HAPU 的每个输出 tile 就地与 FC 融合；KV 用完即被 FC 权重原地覆盖**（【推导】按 Fig. 23.2.2–23.2.4 与正文整理）
+图例：橙黄圆柱 = 片外 DDR3；蓝色 = 片上全局缓冲 GB（LMB / RMB）；橙色 = LFS 调度器单元；绿色 = 计算与写出。边上是搬运的内容，"0 EMA" 表示不产生片外访存。
+
+```mermaid
+graph TD
+    DDR[("片外 DDR3<br/>所有 EMA 的来源与去向")]
+    subgraph GB["片上全局缓冲 GB（3 MB）"]
+        LMB["LMB 2 MB（左矩阵）<br/>Q tile、VA 分数 tile 都在片上<br/>Kᵀ 先写入此处"]
+        RMB["RMB 1 MB（右矩阵）<br/>K、V：VA tile 全部算完后被 FC 权重原地覆盖<br/>KᵀV：常驻到注意力层结束"]
+    end
+    subgraph LFS["LFS 层融合调度器"]
+        RMPI["RMPI 右矩阵优先初始化器<br/>读 K、V，算 Kᵀ 与 KᵀV"]
+        ACU["ACU<br/>tile 重排：VA 融合组 / LA 融合组<br/>同一 FC 的 tile 排在一起"]
+        ATM["ATM 注意力 tile 管理器<br/>推测 LMB 是否溢出，溢出则再切 Q tile"]
+        VACF["VACF<br/>VA tile：复用片上 KV 算 VA，再与 FC 融合"]
+        LACF["LACF<br/>LA tile：复用片上 KᵀV 与 FC 权重完成融合"]
+    end
+    HAPU["2× HAPU 混合注意力单元<br/>VA：Q·Kᵀ → softmax → ·V<br/>LA：φ(Q)·KᵀV"]
+    OUT["非重叠 FC（边界 tile 补零）<br/>逐 tile 写出"]
+    DDR -->|"读 K、V（EMA 2NC 字节）"| RMPI
+    RMPI -->|"K、V 写入 RMB"| RMB
+    RMPI -->|"Kᵀ 先写 LMB"| LMB
+    LMB -->|"Kᵀ 经 LR2 片内路由（0 EMA）"| RMB
+    RMPI -->|"KᵀV 写入 RMB 常驻"| RMB
+    RMPI -->|"初始化完成"| ACU
+    ACU -->|"VA 组 / LA 组"| ATM
+    ATM -->|"VA tile"| VACF
+    ATM -->|"LA tile"| LACF
+    RMB -->|"片上 KV（VA 用）/ KᵀV（LA 用）"| VACF
+    RMB -->|"片上 KᵀV"| LACF
+    VACF -->|"Q tile"| HAPU
+    LACF -->|"Q tile"| HAPU
+    HAPU -->|"注意力输出 tile"| VACF
+    HAPU -->|"注意力输出 tile"| LACF
+    DDR -->|"所有 VA tile 完成后：读 FC 权重"| VACF
+    VACF -->|"FC 权重原地覆盖 RMB 中的 KV"| RMB
+    VACF --> OUT
+    LACF --> OUT
+    OUT -->|"写出（EMA）"| DDR
+    classDef ddr fill:#ffe0b2,stroke:#e65100,color:#000;
+    classDef gb fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef lfs fill:#fff3e0,stroke:#ef6c00,color:#000;
+    classDef comp fill:#c8e6c9,stroke:#2e7d32,color:#000;
+    class DDR ddr;
+    class LMB,RMB gb;
+    class RMPI,ACU,ATM,VACF,LACF lfs;
+    class HAPU,OUT comp;
+```
+
+要点：整张图里只有三处碰 DDR——读 K、V，VA 算完后读一次 FC 权重，以及最终的 tile 写出；VA 分数 tile、Kᵀ 的搬运和 KV→权重的替换全部发生在片上。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -223,6 +275,108 @@ LACF:  for t in LA 组:
 
 每个步骤的输入输出与开销：RMPI 的 EMA 为 $2NC$（K、V）；VACF 每个 VA tile 读 $T_qC$、写 $T_qC$，分数 tile $T_qN$ 在片上；LACF 每个 LA tile 同样读写 $T_qC$；权重只读一次。
 
+<div class="f08-figB">
+<style>
+.f08-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f08-figB .f08-title{font-weight:bold;margin-bottom:4px;}
+.f08-figB .f08-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f08-figB .f08-ln{display:inline-block;width:22px;height:0;border-top:3px solid #777;vertical-align:middle;margin:0 4px 0 12px;}
+.f08-figB .f08-ln.dash{border-top-style:dashed;}
+.f08-figB svg{display:block;width:100%;max-width:680px;height:auto;}
+.f08-figB .f08-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f08-title">图 B（§7.1）：芯片内四个调度单元与 GB 的物理布局——RMPI → ACU → ATM → VACF / LACF，以及 K、V、FC 权重、剪枝掩码各自的流向</div>
+<div class="f08-legend">流向图例：<i class="f08-ln" style="border-color:#ef6c00;"></i>K、V（VA 用，之后被覆盖）<i class="f08-ln" style="border-color:#1565c0;"></i>Kᵀ（LR2 片内路由）与 KᵀV（常驻）<i class="f08-ln" style="border-color:#2e7d32;"></i>FC 权重（覆盖 KV）<i class="f08-ln" style="border-color:#555;"></i>tile 写出（EMA）<i class="f08-ln dash" style="border-color:#c62828;"></i>预训练剪枝掩码（CFMP，分割头路径）</div>
+<svg viewBox="0 0 680 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LFS 调度器与全局缓冲的框图">
+<defs>
+<marker id="f08-arr-o" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#ef6c00"/></marker>
+<marker id="f08-arr-b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#1565c0"/></marker>
+<marker id="f08-arr-g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#2e7d32"/></marker>
+<marker id="f08-arr-k" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#555"/></marker>
+<marker id="f08-arr-r" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#c62828"/></marker>
+<marker id="f08-arr-y" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#999"/></marker>
+</defs>
+<rect x="10" y="10" width="660" height="28" rx="4" fill="#ffe0b2" stroke="#e65100"/>
+<text x="340" y="29" font-size="12" font-weight="bold" text-anchor="middle" fill="#222">片外 DDR3（所有 EMA 的来源与去向）</text>
+<rect x="10" y="56" width="200" height="416" rx="4" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="110" y="74" font-size="12" font-weight="bold" text-anchor="middle" fill="#222">片上全局缓冲 GB（3 MB）</text>
+<rect x="20" y="86" width="180" height="120" rx="3" fill="#fff" stroke="#1565c0"/>
+<text x="28" y="104" font-size="12" font-weight="bold" fill="#222">LMB 2 MB（左矩阵）</text>
+<text x="28" y="122" font-size="11" fill="#222">Q tile（从 DDR 读入）</text>
+<text x="28" y="140" font-size="11" fill="#222">VA 分数 tile Tq×N（片上）</text>
+<text x="28" y="158" font-size="11" fill="#222">Kᵀ 先写入此处</text>
+<text x="28" y="176" font-size="11" fill="#1565c0">→ 经 LR2 片内路由到 RMB</text>
+<rect x="20" y="222" width="180" height="236" rx="3" fill="#fff" stroke="#1565c0"/>
+<text x="28" y="240" font-size="12" font-weight="bold" fill="#222">RMB 1 MB（右矩阵）</text>
+<rect x="40" y="252" width="150" height="44" rx="3" fill="#ffe0b2" stroke="#e65100"/>
+<text x="115" y="269" font-size="11" font-weight="bold" text-anchor="middle" fill="#222">K、V</text>
+<text x="115" y="286" font-size="10" text-anchor="middle" fill="#222">VA 全部算完后被 FC 权重覆盖</text>
+<rect x="40" y="304" width="150" height="36" rx="3" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="115" y="326" font-size="11" text-anchor="middle" fill="#222">KᵀV（常驻）</text>
+<rect x="40" y="348" width="150" height="36" rx="3" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="115" y="370" font-size="11" text-anchor="middle" fill="#222">Kᵀ（LA 的左矩阵）</text>
+<rect x="40" y="392" width="150" height="40" rx="3" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="115" y="409" font-size="11" font-weight="bold" text-anchor="middle" fill="#222">FC 权重</text>
+<text x="115" y="424" font-size="10" text-anchor="middle" fill="#222">覆盖 KV 后驻留</text>
+<polyline points="30,206 30,366 40,366" fill="none" stroke="#1565c0" stroke-width="2" marker-end="url(#f08-arr-b)"/>
+<text x="27" y="290" font-size="10" fill="#1565c0" text-anchor="middle" transform="rotate(-90 27 290)">LR2 片内路由</text>
+<rect x="290" y="56" width="360" height="300" rx="4" fill="#fff3e0" stroke="#ef6c00"/>
+<text x="470" y="74" font-size="12" font-weight="bold" text-anchor="middle" fill="#222">LFS 层融合调度器</text>
+<rect x="300" y="86" width="320" height="44" rx="3" fill="#fff" stroke="#777"/>
+<text x="308" y="104" font-size="12" font-weight="bold" fill="#222">RMPI 右矩阵优先初始化器</text>
+<text x="308" y="121" font-size="11" fill="#222">读 K、V → 算 Kᵀ、KᵀV；Kᵀ 经 LR2 路由到 RMB</text>
+<rect x="300" y="142" width="320" height="44" rx="3" fill="#fff" stroke="#777"/>
+<text x="308" y="160" font-size="12" font-weight="bold" fill="#222">ACU</text>
+<text x="308" y="177" font-size="11" fill="#222">tile 重排为 VA 融合组 / LA 融合组（同一 FC 的 tile 相邻）</text>
+<rect x="300" y="198" width="320" height="44" rx="3" fill="#fff" stroke="#777"/>
+<text x="308" y="216" font-size="12" font-weight="bold" fill="#222">ATM 注意力 tile 管理器</text>
+<text x="308" y="233" font-size="11" fill="#222">推测 LMB 是否溢出；溢出则把 Q tile 再切成小段</text>
+<rect x="300" y="254" width="320" height="44" rx="3" fill="#fff" stroke="#777"/>
+<text x="308" y="272" font-size="12" font-weight="bold" fill="#222">VACF</text>
+<text x="308" y="289" font-size="11" fill="#222">VA tile：取 Q → 复用片上 KV 算 VA → 与 FC 融合写出</text>
+<rect x="300" y="310" width="320" height="44" rx="3" fill="#fff" stroke="#777"/>
+<text x="308" y="328" font-size="12" font-weight="bold" fill="#222">LACF</text>
+<text x="308" y="345" font-size="11" fill="#222">LA tile：复用片上 KᵀV 算 LA → 复用片上 FC 权重融合</text>
+<line x1="460" y1="130" x2="460" y2="142" stroke="#999" stroke-width="2" marker-end="url(#f08-arr-y)"/>
+<line x1="460" y1="186" x2="460" y2="198" stroke="#999" stroke-width="2" marker-end="url(#f08-arr-y)"/>
+<line x1="460" y1="242" x2="460" y2="254" stroke="#999" stroke-width="2" marker-end="url(#f08-arr-y)"/>
+<line x1="460" y1="298" x2="460" y2="310" stroke="#999" stroke-width="2" marker-end="url(#f08-arr-y)"/>
+<rect x="300" y="368" width="320" height="52" rx="3" fill="#c8e6c9" stroke="#2e7d32"/>
+<text x="308" y="384" font-size="12" font-weight="bold" fill="#222">2× HAPU 混合注意力单元</text>
+<text x="308" y="399" font-size="11" fill="#222">VA：Q·Kᵀ → softmax → ·V（分数 tile 在片上）</text>
+<text x="308" y="414" font-size="11" fill="#222">LA：φ(Q)·KᵀV</text>
+<rect x="300" y="432" width="170" height="40" rx="3" fill="#fff" stroke="#777"/>
+<text x="385" y="449" font-size="12" font-weight="bold" text-anchor="middle" fill="#222">FMS 特征图稀疏化器</text>
+<text x="385" y="464" font-size="11" text-anchor="middle" fill="#222">解码剪枝掩码 → TC 偏移</text>
+<rect x="490" y="432" width="130" height="40" rx="3" fill="#fff" stroke="#777"/>
+<text x="555" y="449" font-size="12" font-weight="bold" text-anchor="middle" fill="#222">DRU 密度恢复单元</text>
+<text x="555" y="464" font-size="11" text-anchor="middle" fill="#222">TC→TR，行级累加</text>
+<line x1="590" y1="38" x2="590" y2="86" stroke="#ef6c00" stroke-width="2" marker-end="url(#f08-arr-o)"/>
+<text x="584" y="66" font-size="10" text-anchor="end" fill="#ef6c00">读 K、V</text>
+<polyline points="300,98 262,98 262,262 190,262" fill="none" stroke="#ef6c00" stroke-width="2" marker-end="url(#f08-arr-o)"/>
+<text x="257" y="180" font-size="10" fill="#ef6c00" text-anchor="middle" transform="rotate(-90 257 180)">K、V 写入 RMB</text>
+<line x1="300" y1="110" x2="202" y2="110" stroke="#1565c0" stroke-width="2" marker-end="url(#f08-arr-b)"/>
+<text x="236" y="105" font-size="10" fill="#1565c0" text-anchor="middle">Kᵀ</text>
+<polyline points="300,122 248,122 248,318 190,318" fill="none" stroke="#1565c0" stroke-width="2" marker-end="url(#f08-arr-b)"/>
+<text x="243" y="220" font-size="10" fill="#1565c0" text-anchor="middle" transform="rotate(-90 243 220)">KᵀV 常驻</text>
+<line x1="190" y1="274" x2="300" y2="270" stroke="#ef6c00" stroke-width="2" marker-end="url(#f08-arr-o)"/>
+<line x1="190" y1="332" x2="300" y2="326" stroke="#1565c0" stroke-width="2" marker-end="url(#f08-arr-b)"/>
+<polyline points="640,38 640,292 620,292" fill="none" stroke="#2e7d32" stroke-width="2" marker-end="url(#f08-arr-g)"/>
+<text x="634" y="165" font-size="10" fill="#2e7d32" text-anchor="middle" transform="rotate(-90 634 165)">FC 权重（所有 VA tile 完成后读入，覆盖 KV）</text>
+<polyline points="620,262 658,262 658,38" fill="none" stroke="#555" stroke-width="2" marker-end="url(#f08-arr-k)"/>
+<line x1="620" y1="332" x2="658" y2="332" stroke="#555" stroke-width="2"/>
+<polyline points="620,452 658,452 658,332" fill="none" stroke="#555" stroke-width="2"/>
+<text x="667" y="150" font-size="10" fill="#555" text-anchor="middle" transform="rotate(-90 667 150)">tile 写出（EMA）</text>
+<polyline points="222,38 222,452 300,452" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#f08-arr-r)"/>
+<text x="216" y="240" font-size="10" fill="#c62828" text-anchor="middle" transform="rotate(-90 216 240)">预训练剪枝掩码</text>
+<line x1="385" y1="432" x2="385" y2="420" stroke="#c62828" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#f08-arr-r)"/>
+<text x="391" y="428" font-size="10" fill="#c62828">TC 偏移</text>
+<line x1="555" y1="420" x2="555" y2="432" stroke="#c62828" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#f08-arr-r)"/>
+<text x="561" y="428" font-size="10" fill="#c62828">Z 的非零块</text>
+</svg>
+<div class="f08-note">要点：GB 里 K、V 与 FC 权重共用同一块 RMB——VA 组先于 LA 组执行，KV 一用完就被权重原地替换，KᵀV 则从头驻留到尾；只有 K、V、FC 权重的读入与 tile 的写出经过 DDR，Kᵀ 从 LMB 到 RMB 的搬运走片内 LR2。</div>
+</div>
+
 ### 7.2 最小非平凡例子：4 个 token 的 LFS 调度手推
 
 【推演】取 $N=4$、$C=2$，Q tile 含 2 个 token：$t_0$（token 0–1）为 VA，$t_1$（token 2–3）为 LA（$\phi$ 取 identity，省略 softmax 的 $1/\sqrt d$ 与 LA 归一化以便手算）。FC 为一维核 3、权重 $[1,2,1]/4$、"same"边界。
@@ -246,6 +400,63 @@ $$Q=\begin{bmatrix}1&0\\0&1\\1&1\\2&0\end{bmatrix},\quad K=\begin{bmatrix}1&0\\0
 **EMA 账本**：融合调度 16（K、V）+ 4（Q t0）+ 3（权重）+ 4（写出）+ 4（Q t1）+ 4（写出）= **35 B**；逐层执行 16 + 4 + 4（Q、写 O）... 即读 Q、K、V 24 + 写 O 8 + 读 O 8 + 读权重 3 + 写出 8 = **51 B**。省 16 B（31%）。在这个玩具例子里 K、V 占比过大，所以节省不显著；在 64K TL 下，被省掉的是 VA 分数 tile 的片外往返与 KV 的重复读取，量级完全不同（第 6.3 节）。
 
 **状态变化小结**：GB 中的 KV 在步骤 2 结束后失效并被权重覆盖；$K^{\top}V$ 自步骤 0 起一直驻留；每个 tile 的输出在产生后立即被 FC 消费，不落片外。被淘汰的方案：Hiddenite 式"覆盖"（需为每个 VA tile 多算并多存重叠部分）。
+
+<div class="f08-figC">
+<style>
+.f08-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f08-figC .f08-title{font-weight:bold;margin-bottom:4px;}
+.f08-figC .f08-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f08-figC .f08-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f08-figC .f08-h{font-weight:bold;font-size:12px;margin:10px 0 4px;}
+.f08-figC .f08-scroll{overflow-x:auto;padding-bottom:4px;}
+.f08-figC .f08-cards{display:flex;gap:8px;align-items:stretch;}
+.f08-figC .f08-card{flex:0 0 236px;border:1px solid #777;border-radius:4px;padding:6px 8px;font-size:12px;background:#eceff1;line-height:1.4;}
+.f08-figC .f08-card.f08-act{background:#fffbe6;border-color:#c62828;}
+.f08-figC .f08-card b{display:block;margin-bottom:4px;}
+.f08-figC .f08-units{display:flex;gap:3px;margin-bottom:6px;}
+.f08-figC .f08-units span{flex:1;text-align:center;font-size:11px;line-height:22px;border:1px solid #999;border-radius:3px;background:#eceff1;color:#555;}
+.f08-figC .f08-units span.f08-on{background:#ffe082;color:#222;font-weight:bold;border-color:#777;}
+.f08-figC .f08-toks{display:flex;gap:3px;margin-bottom:6px;}
+.f08-figC .f08-toks span{flex:1;text-align:center;font-size:11px;line-height:22px;border:1px solid #999;border-radius:3px;}
+.f08-figC .f08-toks span.f08-va{background:#e3f2fd;}
+.f08-figC .f08-toks span.f08-la{background:#c8e6c9;}
+.f08-figC .f08-toks span.f08-on{outline:2px solid #c62828;font-weight:bold;}
+.f08-figC .f08-gb{display:flex;gap:3px;margin-bottom:6px;}
+.f08-figC .f08-gb span{flex:1;text-align:center;font-size:11px;line-height:20px;border:1px solid #999;border-radius:3px;padding:2px 0;}
+.f08-figC .f08-gb span.f08-kv{background:#ffe0b2;}
+.f08-figC .f08-gb span.f08-kv.f08-dead{background:#ef9a9a;text-decoration:line-through;}
+.f08-figC .f08-gb span.f08-ktv{background:#e3f2fd;}
+.f08-figC .f08-gb span.f08-w{background:#c8e6c9;}
+.f08-figC .f08-gb span.f08-none{background:#eceff1;color:#888;}
+.f08-figC .f08-ema{margin-top:6px;font-weight:bold;}
+.f08-figC .f08-sub{font-size:11px;color:#555;margin:4px 0 2px;}
+.f08-figC .f08-grid{display:inline-grid;gap:3px;}
+.f08-figC .f08-grid span{display:block;height:34px;line-height:34px;text-align:center;font-size:11px;border:1px solid #777;border-radius:3px;box-sizing:border-box;background:#e3f2fd;white-space:nowrap;padding:0 4px;}
+.f08-figC .f08-grid span.f08-hd{background:#fff;border-style:dashed;color:#555;}
+.f08-figC .f08-grid span.f08-drop{background:#ef9a9a;}
+.f08-figC .f08-grid span.f08-edge{background:#eceff1;color:#777;}
+.f08-figC .f08-ledger{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:6px;}
+.f08-figC .f08-bar{display:flex;height:16px;width:300px;max-width:100%;border:1px solid #777;border-radius:3px;overflow:hidden;}
+.f08-figC .f08-bar i{display:block;height:16px;}
+.f08-figC .f08-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f08-title">图 C（§7.2）：4 个 token 的 LFS 调度手推（N=4，C=2，Q tile 含 2 个 token：t₀ 为 VA、t₁ 为 LA）——RMPI → ACU → VACF → LACF 逐步执行，KV 在 VA 算完后被 FC 权重覆盖，边界 tile 补零</div>
+<div class="f08-legend">色块图例：<span class="f08-sw" style="background:#ffe082;"></span>本步活跃的单元<span class="f08-sw" style="background:#e3f2fd;"></span>VA 组（t₀）<span class="f08-sw" style="background:#c8e6c9;"></span>LA 组（t₁）<span class="f08-sw" style="background:#ffe0b2;"></span>GB 中的 K、V<span class="f08-sw" style="background:#ef9a9a;"></span>被覆盖 / 被补零丢掉的 tap<span class="f08-sw" style="background:#eceff1;"></span>不活跃 / 空白。每张卡片：上为单元条（高亮 = 活跃），中为 token 条（红框 = 本步处理的 tile）与 GB 三个区域的状态，下为累计 EMA。</div>
+<div class="f08-scroll">
+<div class="f08-cards">
+<div class="f08-card f08-act"><b>步骤 0 · RMPI：初始化</b><div class="f08-units"><span class="f08-on">RMPI</span><span>ACU</span><span>ATM</span><span>VACF</span><span>LACF</span></div><div class="f08-toks"><span class="f08-va">t₀: token 0</span><span class="f08-va">token 1</span><span class="f08-la">t₁: token 2</span><span class="f08-la">token 3</span></div><div class="f08-sub">GB 状态</div><div class="f08-gb"><span class="f08-kv">K、V 装入</span><span class="f08-ktv">KᵀV 算出</span><span class="f08-none">权重 —</span></div>读 K、V 各 8 B → EMA 16 B<br/>KᵀV = Σₖ KₖᵀVₖ = [[1,2],[0,0]] + [[0,0],[0,1]] + [[1,0],[1,0]] + [[2,1],[0,0]] = <b>[[4,3],[1,1]]</b>（4 B，片上）<br/>Kᵀ 经 LR2 从 LMB 路由到 RMB（0 EMA）<div class="f08-ema">EMA 累计：16 B</div></div>
+<div class="f08-card"><b>步骤 1 · ACU：tile 重排</b><div class="f08-units"><span>RMPI</span><span class="f08-on">ACU</span><span>ATM</span><span>VACF</span><span>LACF</span></div><div class="f08-toks"><span class="f08-va">t₀: token 0</span><span class="f08-va">token 1</span><span class="f08-la">t₁: token 2</span><span class="f08-la">token 3</span></div><div class="f08-sub">GB 状态</div><div class="f08-gb"><span class="f08-kv">K、V 驻留</span><span class="f08-ktv">KᵀV 常驻</span><span class="f08-none">权重 —</span></div>VA 融合组 = {t₀}<br/>LA 融合组 = {t₁}<br/>同一 FC 的 tile 排在一起；本例无 LMB 溢出，ATM 不切分<div class="f08-ema">EMA 累计：16 B</div></div>
+<div class="f08-card"><b>步骤 2 · VACF：先算 VA，再融合 FC</b><div class="f08-units"><span>RMPI</span><span>ACU</span><span>ATM</span><span class="f08-on">VACF</span><span>LACF</span></div><div class="f08-toks"><span class="f08-va f08-on">token 0</span><span class="f08-va f08-on">token 1</span><span class="f08-la">token 2</span><span class="f08-la">token 3</span></div><div class="f08-sub">GB 状态（本步末）</div><div class="f08-gb"><span class="f08-kv f08-dead">K、V 被覆盖</span><span class="f08-ktv">KᵀV 常驻</span><span class="f08-w">FC 权重 3 B</span></div>读 Q[t₀] 4 B<br/>token 0：分数 [1,0,1,1] → 权重 [0.297, 0.109, 0.297, 0.297] → O[0] = (1.188, 1.000)<br/>token 1：分数 [0,1,1,0] → 权重 [0.134, 0.366, 0.366, 0.134] → O[1] = (0.769, 0.769)<br/>非重叠 FC（token 2 未就绪 → 补零）：out[0] = (0.786, 0.692)，out[1] = (0.682, 0.635)；写出 4 B<br/>读 FC 权重 3 B，<b>覆盖 KV</b><div class="f08-ema">EMA 累计：16 + 4 + 3 + 4 = 27 B</div></div>
+<div class="f08-card"><b>步骤 3 · LACF：LA tile 复用 KᵀV 与权重</b><div class="f08-units"><span>RMPI</span><span>ACU</span><span>ATM</span><span>VACF</span><span class="f08-on">LACF</span></div><div class="f08-toks"><span class="f08-va">token 0</span><span class="f08-va">token 1</span><span class="f08-la f08-on">token 2</span><span class="f08-la f08-on">token 3</span></div><div class="f08-sub">GB 状态</div><div class="f08-gb"><span class="f08-kv f08-dead">K、V 已失效</span><span class="f08-ktv">KᵀV 常驻</span><span class="f08-w">FC 权重驻留</span></div>读 Q[t₁] 4 B<br/>O[2] = q₂·KᵀV = (5, 4)，O[3] = (8, 6)<br/>非重叠 FC（token 1 交界补零）：out[2] = (4.5, 3.5)，out[3] = (5.25, 4.0)；写出 4 B<div class="f08-ema">EMA 累计：27 + 4 + 4 = 35 B</div></div>
+</div>
+</div>
+<div class="f08-h">非重叠 FC（核 [1,2,1]/4）的 tap 网格：每行一个输出 token，每格为该位置的 tap；红 = 被补零丢掉的交界 tap，灰 = "same" 边界本来就要补的零</div>
+<div class="f08-scroll">
+<div class="f08-grid" style="grid-template-columns:64px repeat(3,110px);"><span class="f08-hd"></span><span class="f08-hd">左 tap ×1</span><span class="f08-hd">中 tap ×2</span><span class="f08-hd">右 tap ×1</span><span class="f08-hd">out[0]</span><span class="f08-edge">0（边界）</span><span>2·O[0]</span><span>O[1]</span><span class="f08-hd">out[1]</span><span>O[0]</span><span>2·O[1]</span><span class="f08-drop">0 ← O[2] 未就绪</span><span class="f08-hd">out[2]</span><span class="f08-drop">0 ← O[1] 交界</span><span>2·O[2]</span><span>O[3]</span><span class="f08-hd">out[3]</span><span>O[2]</span><span>2·O[3]</span><span class="f08-edge">0（边界）</span></div>
+</div>
+<div class="f08-ledger"><span>EMA 账本：</span><span>融合调度 35 B</span><span class="f08-bar"><i style="width:68.6%;background:#c8e6c9;"></i><i style="width:31.4%;background:#ef9a9a;"></i></span><span>逐层执行 51 B（省 16 B，31%）</span></div>
+<div class="f08-note">要点：GB 里的 K、V 在步骤 2 末被 FC 权重原地覆盖（KᵀV 自步骤 0 起一直驻留），每个 tile 的注意力输出一产生就被 FC 消费、不落片外；代价是交界处各丢 1 个 tap（10 个有效 tap 中的 2 个，20%）——逐层执行时 out[1] = (1.932, 1.634)、out[2] = (4.692, 3.692)，论文靠后续注意力层的长程依赖弥补，精度下降 &lt;0.5%。被淘汰：Hiddenite 式"覆盖"。</div>
+</div>
 
 ### 7.3 最小非平凡例子：CFMP 的索引流水手推
 
@@ -274,6 +485,50 @@ $$Q=\begin{bmatrix}1&0\\0&1\\1&1\\2&0\end{bmatrix},\quad K=\begin{bmatrix}1&0\\0
 - **Backbone（访存密集）**：$Q$ 项主导。HAPU 把 VA 的 $2N^2$ 项替换为 LA 的 $4NC$ 项（$N>2C$ 时严格更小），LFS 再去掉注意力输出与卷积输入之间的特征图往返（$2\cdot N\cdot C_{out}$）以及 KV/权重的重复读取。因果链：$Q\downarrow\Rightarrow T_{\text{memory}}\downarrow$，能耗随 EMA 线性下降。
 - **Seg. Head（计算密集）**：$F$ 项主导。CFMP 把 $F$ 降到 $2(1-s)\alpha$ 倍；代价是 $Z$ 的片上存储与索引解码。
 - **【推演】用第 6.3 节的数字**：VA 层 $Q=8.59$ GB，若 DDR 带宽按 DDR3-1600 的 12.8 GB/s 估算，$T_{\text{memory}}\approx0.67$ s；LA 层 $Q=8.39$ MB，$T_{\text{memory}}\approx0.65$ ms。计算 $2.75\times10^{11}$ MAC（$5.5\times10^{11}$ ops）在 100 TOPS（INT8 峰值量级）下约 5.5 ms。于是 VA 层是访存主导（0.67 s ≫ 2.75 ms），LA 层是计算主导——这就是论文标题"memory-compute-intensity-aware"的定量含义。
+
+<div class="f08-figD">
+<style>
+.f08-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f08-figD .f08-title{font-weight:bold;margin-bottom:4px;}
+.f08-figD .f08-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f08-figD .f08-sw{display:inline-block;width:12px;height:12px;border:1px solid #777;border-radius:2px;vertical-align:-2px;margin:0 3px 0 10px;}
+.f08-figD svg{display:block;width:100%;max-width:680px;height:auto;}
+.f08-figD .f08-note{font-size:12px;color:#333;margin-top:8px;border-top:1px dashed #bbb;padding-top:6px;}
+</style>
+<div class="f08-title">图 D（§9/§10）：能耗与加速倍数的区间条（3.86–10.91×、4.66–7.71×、4.39–7.10×）以及 52.90 TOPS/W、0.22 μJ/token 两个单值指标——数字全部取自第 10 节与 10.1 的口径核对</div>
+<div class="f08-legend">色块图例：<span class="f08-sw" style="background:#ffe082;"></span>系统能耗 vs 此前加速器 [5–8,10]（含 DDR3 接口；对方按其峰值能效与各自论文配置假设）<span class="f08-sw" style="background:#c8e6c9;"></span>端到端 vs 基线（三个模型上的区间）<span class="f08-sw" style="background:#e3f2fd;"></span>单值指标（非倍数，单独标出）。条的两端 = 区间下限与上限。</div>
+<svg viewBox="0 0 680 275" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="能耗与加速倍数对比">
+<defs>
+<marker id="f08-arrD" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L7,3 z" fill="#555"/></marker>
+</defs>
+<text x="10" y="20" font-size="13" font-weight="bold" fill="#222">① 倍数对比（×）：条长按倍数等比例，0–12×</text>
+<text x="10" y="60" font-size="12" font-weight="bold" fill="#222">系统能耗</text>
+<text x="10" y="75" font-size="11" fill="#555">vs 此前加速器 [5–8,10]</text>
+<rect x="284.4" y="48" width="282" height="22" fill="#ffe082" stroke="#777"/>
+<text x="280" y="63" font-size="12" text-anchor="end" fill="#222">3.86×</text>
+<text x="571" y="63" font-size="12" fill="#222">10.91×</text>
+<text x="425" y="63" font-size="11" text-anchor="middle" fill="#222">能耗更低</text>
+<text x="10" y="105" font-size="12" font-weight="bold" fill="#222">端到端加速</text>
+<text x="10" y="120" font-size="11" fill="#555">vs 基线（3 个模型）</text>
+<rect x="316.4" y="93" width="122" height="22" fill="#c8e6c9" stroke="#777"/>
+<text x="312" y="108" font-size="12" text-anchor="end" fill="#222">4.66×</text>
+<text x="443" y="108" font-size="12" fill="#222">7.71×</text>
+<text x="10" y="150" font-size="12" font-weight="bold" fill="#222">端到端省能</text>
+<text x="10" y="165" font-size="11" fill="#555">vs 基线（3 个模型）</text>
+<rect x="305.6" y="138" width="108.4" height="22" fill="#c8e6c9" stroke="#777"/>
+<text x="301" y="153" font-size="12" text-anchor="end" fill="#222">4.39×</text>
+<text x="419" y="153" font-size="12" fill="#222">7.10×</text>
+<line x1="130" y1="188" x2="612" y2="188" stroke="#555" marker-end="url(#f08-arrD)"/>
+<line x1="130" y1="184" x2="130" y2="192" stroke="#555"/><line x1="210" y1="184" x2="210" y2="192" stroke="#555"/><line x1="290" y1="184" x2="290" y2="192" stroke="#555"/><line x1="370" y1="184" x2="370" y2="192" stroke="#555"/><line x1="450" y1="184" x2="450" y2="192" stroke="#555"/><line x1="530" y1="184" x2="530" y2="192" stroke="#555"/><line x1="610" y1="184" x2="610" y2="192" stroke="#555"/>
+<text x="130" y="204" font-size="10" text-anchor="middle" fill="#555">0</text><text x="210" y="204" font-size="10" text-anchor="middle" fill="#555">2×</text><text x="290" y="204" font-size="10" text-anchor="middle" fill="#555">4×</text><text x="370" y="204" font-size="10" text-anchor="middle" fill="#555">6×</text><text x="450" y="204" font-size="10" text-anchor="middle" fill="#555">8×</text><text x="530" y="204" font-size="10" text-anchor="middle" fill="#555">10×</text><text x="610" y="204" font-size="10" text-anchor="middle" fill="#555">12×</text>
+<text x="10" y="232" font-size="13" font-weight="bold" fill="#222">② 单值指标（不是倍数，不能与上面的条混读）</text>
+<rect x="10" y="242" width="320" height="26" rx="3" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="170" y="259" font-size="12" text-anchor="middle" fill="#222">峰值能效 52.90 TOPS/W（INT8，0.65 V，200 MHz）</text>
+<rect x="350" y="242" width="320" height="26" rx="3" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="510" y="259" font-size="12" text-anchor="middle" fill="#222">任务级能耗 0.22 μJ/token（含 DDR3 接口）</text>
+</svg>
+<div class="f08-note">要点：3.86–10.91× 的三条对比假设——(1) 本文芯片计入 DDR3 接口后的系统能耗；(2) 假设此前加速器都在其峰值能效下工作、并各用其论文报告的配置；(3) 对比对象是 [5–8,10] 五篇——这是"把对方放在最有利假设下仍领先"的估算，并非同条件重测；52.90 TOPS/W 是电压-频率曲线最低点的实测峰值，不代表分割任务运行时的能效。</div>
+</div>
 
 ## 10. 实验结果与证据
 

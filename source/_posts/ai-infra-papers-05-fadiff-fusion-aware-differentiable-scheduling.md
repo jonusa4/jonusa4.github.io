@@ -167,6 +167,32 @@ flowchart LR
   H -- 收敛 --> K[离散化, 取最优轨迹]
 ```
 
+**图 A（§5.6，补）：单条轨迹的状态机**——上面一张图是编译/优化流水线，这张状态图跟踪一条轨迹从 maximin 初始化到被选中或淘汰的全过程：STE 采样 → 可微评估 → 梯度步 → 每 $\Delta$ 步投影，收敛后离散化评估。
+
+```mermaid
+stateDiagram-v2
+  state "maximin 初始化起点 Θ_n" as S0
+  state "Gumbel-STE 采样模板 τ_k" as S1
+  state "可微评估 J（EDP + 增广拉格朗日惩罚）" as S2
+  state "梯度步 Θ ← Θ − η∇J，更新乘子 λ_j" as S3
+  state "投影到最近合法候选" as S4
+  state "离散化后评估 EDP" as S5
+  state "最优轨迹（全局返回）" as S6
+  state "被淘汰轨迹" as S7
+  [*] --> S0
+  S0 --> S1
+  S1 --> S2
+  S2 --> S3
+  S3 --> S1 : 未到 Δ 的倍数且未收敛
+  S3 --> S4 : 每 Δ 步
+  S4 --> S1 : 未收敛
+  S3 --> S5 : 收敛
+  S5 --> S6 : N 条轨迹中 EDP 最低
+  S5 --> S7 : 其余轨迹
+  S6 --> [*]
+  S7 --> [*]
+```
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -324,6 +350,73 @@ FADiff(G, HW):
 
 **第 0 步：CP-SAT 预枚举。** 对 chain 内核 {L1, L2}，模板库 $\mathcal{T}=\{\tau_1:\{\{L1\},\{L2\}\}\ \text{不融合},\ \tau_2:\{\{L1,L2\}\}\ \text{融合}\}$。对 L1 枚举的合法候选包括 $c_0=(s_K4,s_P2;\,t_{C,1}2,t_{Q,1}2;\,t_{K,2}2,t_{P,2}2,t_{C,2}2;\,t_{Q,3}2)$（§6.4 的映射，融合时需改为 $t_{P,2}{=}1,t_{P,3}{=}2$）、$c_1=(s_K4,s_P2;\,2,4;\,2,2,2;\,1)$、$c_2=(s_K8,s_P1;\,2,2;\,1,2,2;\,2)$ 等；融合模板下只有对齐的组合被保留。
 
+<div class="f05-figb" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f05-figb .f05-cap{font-weight:bold;margin-bottom:6px;}
+.f05-figb .f05-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px;font-size:12px;}
+.f05-figb .f05-legend span{display:inline-flex;align-items:center;gap:5px;}
+.f05-figb .f05-sw{display:inline-block;width:14px;height:14px;border:1px solid #9e9e9e;border-radius:2px;}
+.f05-figb .f05-scroll{overflow-x:auto;}
+.f05-figb .f05-grid{display:inline-grid;grid-template-columns:130px repeat(3,200px);gap:4px;font-size:12px;margin-bottom:14px;}
+.f05-figb .f05-hd{background:#eceff1;border:1px solid #e0e0e0;border-radius:4px;padding:6px;font-weight:bold;text-align:center;}
+.f05-figb .f05-rowh{background:#e3f2fd;border:1px solid #e0e0e0;border-radius:4px;padding:6px 8px;font-weight:bold;}
+.f05-figb .f05-cell{border:1px solid #e0e0e0;border-radius:4px;padding:6px 8px;line-height:1.45;background:#fff;}
+.f05-figb .f05-best{background:#c8e6c9;}
+.f05-figb .f05-worse{background:#ffe082;}
+.f05-figb .f05-unknown{background:#eceff1;color:#555;}
+.f05-figb .f05-ptitle{font-size:12px;font-weight:bold;margin:6px 0;}
+.f05-figb .f05-align{display:inline-flex;gap:18px;align-items:center;margin-bottom:12px;}
+.f05-figb .f05-tg{display:grid;gap:2px;margin-top:4px;}
+.f05-figb .f05-tg i{display:block;width:18px;height:18px;border:1px solid #9e9e9e;background:#fff;font-style:normal;}
+.f05-figb .f05-tg.f05-bad i{background:#ef9a9a;}
+.f05-figb .f05-tg.f05-good i{background:#c8e6c9;}
+.f05-figb .f05-tgbox{text-align:center;font-size:11px;}
+.f05-figb .f05-vs{font-size:12px;color:#333;text-align:center;padding:0 4px;line-height:1.4;}
+.f05-figb .f05-big{font-size:20px;color:#555;}
+.f05-figb .f05-map{display:flex;gap:3px;margin:4px 0;font-size:11px;}
+.f05-figb .f05-map i{display:block;border:1px solid #9e9e9e;border-radius:3px;padding:4px 6px;font-style:normal;text-align:center;min-width:130px;}
+.f05-figb .f05-map i b{display:block;font-size:11px;margin-bottom:2px;}
+.f05-figb .f05-l0{background:#e3f2fd;}
+.f05-figb .f05-l1{background:#e8f5e9;}
+.f05-figb .f05-l2{background:#fff8e1;}
+.f05-figb .f05-l3{background:#ffe0b2;}
+.f05-figb .f05-mv{color:#c62828;font-weight:bold;}
+.f05-figb .f05-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f05-cap">图 B（§7.4 第 0 步）：FADiff 的二维决策空间——层间融合模板（行）× 层内映射候选（列），颜色即 CP-SAT 预枚举后的可行性</div>
+<div class="f05-legend"><span><i class="f05-sw" style="background:#c8e6c9"></i>合法且本例最优</span><span><i class="f05-sw" style="background:#ffe082"></i>合法但更差</span><span><i class="f05-sw" style="background:#ef9a9a"></i>非法：违反硬约束，CP-SAT 不生成</span><span><i class="f05-sw" style="background:#eceff1"></i>合法候选，本例未评估 / 需通过对齐检查</span></div>
+<div class="f05-scroll"><div class="f05-grid">
+<div class="f05-hd">模板 ↓ / 候选 →<br/>（L0 空间; L1 时间; L2 时间; L3 时间）</div>
+<div class="f05-hd">c0 = (s_K4, s_P2; 2,2; 2,2,2; 2)</div>
+<div class="f05-hd">c1 = (s_K4, s_P2; 2,4; 2,2,2; 1)</div>
+<div class="f05-hd">c2 = (s_K8, s_P1; 2,2; 1,2,2; 2)</div>
+<div class="f05-rowh">τ1 = {L1} + {L2}<br/>不融合<br/><small>中间张量经 DRAM</small></div>
+<div class="f05-cell f05-worse">合法 ✓<br/>不融合模板下按 §6.4 映射评估，EDP = 3.20×10⁸（第 6 步：采到 τ1 的轨迹被淘汰）</div>
+<div class="f05-cell f05-unknown">CP-SAT 枚举的合法映射；本例未评估</div>
+<div class="f05-cell f05-unknown">合法；P 方向只展开 1 → Bcast_W = 1，PE 读翻倍（落选原因）</div>
+<div class="f05-rowh">τ2 = {L1, L2}<br/>融合（chain 模板）<br/><small>中间张量驻留 L2</small></div>
+<div class="f05-cell f05-best">原样 <span style="color:#c62828">✗ 违反式 16（tile 不对齐），CP-SAT 不生成</span><br/>改为 t_P,2=1, t_P,3=2 后合法 ✓<br/>投影后 EDP = 1.89×10⁸ ★ 最优</div>
+<div class="f05-cell f05-unknown">仅当通过式 16 的 tile 对齐检查时才被保留</div>
+<div class="f05-cell f05-unknown">仅当通过式 16 的 tile 对齐检查时才被保留</div>
+</div></div>
+<div class="f05-ptitle">式 (16) tile 对齐的物理样子：L1 的输出 tile 必须等于 L2 的输入 tile（每个色块 = 一个 (p, q) 位置，通道维另计）</div>
+<div class="f05-scroll"><div class="f05-align">
+<div class="f05-tgbox">L1 在 L2 级的输出 tile<br/>K8 × P4 × Q4<div class="f05-tg f05-bad" style="grid-template-columns:repeat(4,18px)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<div class="f05-vs">P 维 4 ≠ 2<br/><b style="color:#c62828">✗ 不对齐</b></div>
+<div class="f05-tgbox">L2 的输入 tile<br/>C8 × P2 × Q4<div class="f05-tg f05-bad" style="grid-template-columns:repeat(4,18px)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<div class="f05-vs f05-big">→</div>
+<div class="f05-tgbox">L1 输出 tile（P 循环移到 L3）<br/>K8 × P2 × Q4<div class="f05-tg f05-good" style="grid-template-columns:repeat(4,18px)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<div class="f05-vs">P 维 2 = 2<br/><b style="color:#2e7d32">✓ 对齐</b>，L2 输入 tile 占用 288 → 144</div>
+<div class="f05-tgbox">L2 的输入 tile<br/>C8 × P2 × Q4<div class="f05-tg f05-good" style="grid-template-columns:repeat(4,18px)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+</div></div>
+<div class="f05-ptitle">同一候选 c0 的循环归属：融合时把 P 循环从 L2 移到 L3——各级 Fill 不变，但输出 tile 对齐了</div>
+<div class="f05-scroll"><div style="display:inline-block">
+<div class="f05-map"><i class="f05-l0"><b>L0 空间因子</b>K4 · P2</i><i class="f05-l1"><b>L1 时间因子</b>C2 · Q2</i><i class="f05-l2"><b>L2 时间因子</b>K2 · <span class="f05-mv">P2</span> · R3 · S3 · C2</i><i class="f05-l3"><b>L3 时间因子</b>Q2</i></div>
+<div class="f05-map"><i class="f05-l0"><b>L0 空间因子</b>K4 · P2</i><i class="f05-l1"><b>L1 时间因子</b>C2 · Q2</i><i class="f05-l2"><b>L2 时间因子</b>K2 · R3 · S3 · C2</i><i class="f05-l3"><b>L3 时间因子</b><span class="f05-mv">P2</span> · Q2</i></div>
+</div></div>
+<div class="f05-take">看这张图要抓住的一点：FADiff 的搜索空间是"模板 × 映射"的二维格；CP-SAT 先用硬约束（式 13–16）把非法格剔除、把需要对齐的格标出来，梯度法只在剩下的合法格里连续移动并定期投影——所以"融合"不是事后 pass，而是与 tiling 一起被选出来的。</div>
+</div>
+
 **第 1 步：松弛初始化。** 设轨迹起点 $x=T_{s,P,0}=2.3$，$T_{s,K,0}=3.4$（乘积 7.82 ≤ 8），其余因子接近 $c_0$。
 
 **第 2 步：Gumbel-STE 采样模板。** logits $l=(0,\ 0.3)$，温度 $\lambda=8$，采样到 Gumbel 噪声 $g=(1.2,\ -0.5)$：$p\propto(e^{0.15},\,e^{-0.025})=(1.162,\ 0.975)$，归一化得 $p=(0.544,\ 0.456)$。前向取硬样本（假设为 $\tau_2$ 融合），反向梯度按 $p$ 回传。
@@ -339,6 +432,60 @@ FADiff(G, HW):
 **模板 logits 如何被更新【推导】**：STE 的反向把目标对"硬样本"的梯度当作对软概率 $p_{k,\tau}$ 的梯度：$\partial\mathcal{J}/\partial l_{k,\tau}\approx\partial\mathcal{J}/\partial p_{k,\tau}\cdot p_{k,\tau}(1-p_{k,\tau})/\lambda$（softmax 的链式法则）。本例中融合模板 $\tau_2$ 的 EDP 更低，于是 $\tau_2$ 的 logit 在多次采样后逐步升高、$p_{k,\tau_2}$ 趋近 1；温度退火到 0.1 后，采样几乎总是落在 $\tau_2$ 上，搜索于是集中到"融合模板下的映射微调"。这也是为什么温度计划要分两段：先让模板有足够机会被探索，再让映射收敛。
 
 **被淘汰的方案及原因**：$c_2$（$P$ 方向只展开 1，权重多播复用 $\mathrm{Bcast}_W=1$，PE 读翻倍）；融合但不对齐的 $(c_0,\tau_2)$（违反式 16，CP-SAT 不生成）；$x$ 继续增大（违反式 13，被乘子推回）。
+
+<div class="f05-figc" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:16px 0;color:#222;font-size:13px;line-height:1.5;">
+<style>
+.f05-figc .f05-cap{font-weight:bold;margin-bottom:8px;}
+.f05-figc .f05-steps{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;}
+.f05-figc .f05-step{flex:0 0 225px;background:#fff;border:1px solid #e0e0e0;border-top:3px solid #1565c0;border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.5;}
+.f05-figc .f05-step b{display:block;font-size:12px;color:#1565c0;margin-bottom:3px;}
+.f05-figc .f05-step.f05-enum{border-top-color:#5c6bc0;}
+.f05-figc .f05-step.f05-enum b{color:#3949ab;}
+.f05-figc .f05-step.f05-grad{border-top-color:#f9a825;}
+.f05-figc .f05-step.f05-grad b{color:#f57f17;}
+.f05-figc .f05-step.f05-pen{border-top-color:#ef9a9a;}
+.f05-figc .f05-step.f05-pen b{color:#c62828;}
+.f05-figc .f05-step.f05-win{border-top-color:#43a047;background:#c8e6c9;}
+.f05-figc .f05-step.f05-win b{color:#2e7d32;}
+.f05-figc .f05-step.f05-end{border-top-color:#8d6e63;}
+.f05-figc .f05-step.f05-end b{color:#4e342e;}
+.f05-figc .f05-step s{color:#78909c;}
+.f05-figc .f05-tw{overflow-x:auto;}
+.f05-figc table{border-collapse:collapse;margin-top:10px;font-size:12px;min-width:600px;}
+.f05-figc th,.f05-figc td{border:1px solid #e0e0e0;padding:4px 8px;text-align:center;white-space:nowrap;color:#222;}
+.f05-figc th{background:#eceff1;font-weight:bold;}
+.f05-figc td.f05-l{text-align:left;white-space:normal;}
+.f05-figc .f05-bad{background:#ffe082;}
+.f05-figc .f05-illegal{background:#ef9a9a;}
+.f05-figc .f05-best{background:#c8e6c9;font-weight:bold;}
+.f05-figc .f05-mut{background:#eceff1;color:#555;}
+.f05-figc .f05-take{margin-top:10px;font-size:12px;color:#333;}
+</style>
+<div class="f05-cap">图 C（§7.4）：手推一次"采样 → 评估 → 梯度 → 惩罚 → 投影"——从松弛起点 x = 2.3 到投影回 c0，融合 EDP 3.20×10⁸ → 1.89×10⁸（数字与正文一致）</div>
+<div class="f05-steps">
+<div class="f05-step f05-enum"><b>第 0 步 · CP-SAT 预枚举</b>chain 内核 {L1, L2} 的模板库 T = {τ1 不融合, τ2 融合}；L1 的合法候选含 c0、c1、c2 …；融合模板下只保留 tile 对齐（式 16）的组合。</div>
+<div class="f05-step"><b>第 1 步 · 松弛初始化</b>轨迹起点 x = T_s,P,0 = 2.3，T_s,K,0 = 3.4（乘积 7.82 ≤ 8，满足式 13）；其余因子接近 c0。</div>
+<div class="f05-step f05-enum"><b>第 2 步 · Gumbel-STE 采样模板</b>logits l = (0, 0.3)，温度 λ = 8，噪声 g = (1.2, −0.5) → p ∝ (1.162, 0.975) → p = (0.544, 0.456)；前向取硬样本 τ2（融合），反向按 p 回传。</div>
+<div class="f05-step f05-grad"><b>第 3 步 · 一次梯度步</b>在 τ2 下评估 EDP。沿式 14 的流形只有 PE 供给读变化：∂E/∂x = 0.1 × (−4608/x²) = −115.2（x = 2）；∂EDP/∂x = 992 × (−115.2) ≈ −1.14×10⁵ → 梯度希望<b>增大</b> P 方向的空间展开。</div>
+<div class="f05-step f05-pen"><b>第 4 步 · 约束反推</b>η = 10⁻⁶ → x ← 2.3 + 0.114 = 2.414；与 3.4 的乘积 8.2 &gt; 8，g_PE = 0.2。惩罚项把 x 往回推，并更新 λ_PE ← λ_PE + μ·0.2。</div>
+<div class="f05-step f05-win"><b>第 5 步 · 投影</b>第 Δ = 100 步，把 (2.41, 3.4, …) 投到对数空间最近的合法点 <b>c0（2, 4）</b>，而非 c2（8, 1）；投影后融合 EDP = 1.89×10⁸。</div>
+<div class="f05-step f05-end"><b>第 6 步 · 多起点与终止</b>另一条轨迹采到 τ1（不融合），投影后 EDP = 3.20×10⁸，被淘汰；20 条轨迹跑完后返回全局最优。</div>
+</div>
+<div class="f05-tw"><table>
+<tr><th>跟踪量</th><th>第 1 步</th><th>第 2 步</th><th>第 3 步</th><th>第 4 步</th><th>第 5 步</th><th>第 6 步</th></tr>
+<tr><td class="f05-l">x = T_s,P,0</td><td>2.3</td><td>2.3</td><td>2.3（在此求梯度）</td><td class="f05-bad">2.414（乘积 8.2，违反式 13）</td><td class="f05-best">2（投影到 c0）</td><td>2</td></tr>
+<tr><td class="f05-l">模板样本 τ（p_τ2）</td><td class="f05-mut">—</td><td>τ2 融合（0.456）</td><td>τ2</td><td>τ2</td><td>τ2</td><td>τ2；另一轨迹 τ1</td></tr>
+<tr><td class="f05-l">EDP</td><td class="f05-mut">—</td><td class="f05-mut">—</td><td>梯度 ≈ −1.14×10⁵</td><td class="f05-mut">—</td><td class="f05-best">1.89×10⁸</td><td class="f05-best">1.89×10⁸ ★<br/><span style="font-weight:normal">3.20×10⁸ ✗（τ1 轨迹）</span></td></tr>
+</table></div>
+<div class="f05-tw"><table>
+<tr><th>被淘汰的方案</th><th>原因</th></tr>
+<tr><td class="f05-bad">c2（s_K8, s_P1）</td><td class="f05-l">P 方向只展开 1，权重多播复用 Bcast_W = 1，PE 读翻倍；且离 (2.41, 3.4) 的对数距离比 c0 远</td></tr>
+<tr><td class="f05-illegal">融合但不对齐的 (c0 原样, τ2)</td><td class="f05-l">违反式 16，CP-SAT 不生成</td></tr>
+<tr><td class="f05-bad">x 继续增大</td><td class="f05-l">违反式 13（空间因子乘积 &gt; 8），被乘子推回</td></tr>
+<tr><td class="f05-bad">τ1 不融合的轨迹</td><td class="f05-l">EDP 3.20×10⁸，高于融合模板下的 1.89×10⁸</td></tr>
+</table></div>
+<div class="f05-take">看这张图要抓住的一点：梯度只在连续映射变量上走一小步（2.3 → 2.414），合法性完全交给 CP-SAT 候选池 + 惩罚项 + 周期投影来保证；真正决定 EDP 的是"选了融合模板"这一步，映射微调是在模板给定的流形上做二次优化。</div>
+</div>
 
 ## 8. 深入工程实现
 
@@ -382,6 +529,35 @@ def layer_edp(T, dims, hw, pe_level=0):
 **收益来源的因果链**【推导，结合 §6.4】：(1) 融合把中间张量的 DRAM 读写替换为 $L2$ 读写，节省 $(\mathrm{EPA}_{L3}-\mathrm{EPA}_{L2})\times$ 字节数，并缩短该层延迟的 DRAM 分量；(2) 联合搜索能为融合"量身定做"tile（对齐、驻留），这是逐层方法做不到的；(3) 相对 GA/BO，解析梯度在同等预算下更快到达低 EDP 区域（图 5）。论文的消融显示：候选空间越大 EDP 越低，GPT-3 在融合组维度上收益最显著【原文 §4.4，图 7】——说明"融合模板的丰富程度"是 LLM 这类强耦合工作负载的关键。
 
 **用表 1 分解收益来源【推导】**：在 Large Gemmini 上，FADiff 相对最强基线的降幅为 4.2%（MobileNetV1）到 39.3%（GPT-3）；在 Small Gemmini 上为 1.2%（ResNet18）到 93.6%（VGG19）。两种趋势值得注意：一是结构规则、权重与中间张量都很大的 VGG 在小缓冲上收益最大——DOSA 逐层选出的映射在 8 KB 缓冲下频频"放不下"，联合搜索通过融合减少驻留量后优势被放大；二是深度可分离的 MobileNetV1 收益最小——逐层权重很小，融合节省的中间张量相对总访存占比低。这与 §6.4 手算的结论一致：融合节省的能量正比于中间张量大小乘以 DRAM 与片上的单位能量差，权重主导的层从中获利有限。
+
+<svg class="f05-figd" viewBox="0 0 680 246" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:680px;height:auto;background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;margin:16px 0;">
+<text x="14" y="20" font-size="13" font-weight="bold" fill="#222">图 D（§6.4 / §9）：两层 chain 网络手算——不融合 τ1 vs 融合 L1+L2（tile 对齐）的 EDP / 能量 / 延迟 / DRAM 访问（数字取自 §6.4）</text>
+<rect x="14" y="30" width="12" height="12" fill="#eceff1" stroke="#9e9e9e"/><text x="30" y="40" font-size="11" fill="#222">不融合 τ1：中间张量经 DRAM（128 写 + 288 读）</text>
+<rect x="330" y="30" width="12" height="12" fill="#c8e6c9" stroke="#9e9e9e"/><text x="346" y="40" font-size="11" fill="#222">融合 τ2：中间张量驻留 L2 scratchpad</text>
+<text x="90" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">EDP（×10⁸）</text>
+<text x="258" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">能量 E（归一化）</text>
+<text x="426" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">延迟 T（cycle）</text>
+<text x="594" y="58" font-size="12" font-weight="bold" fill="#222" text-anchor="middle">DRAM（L3）访问次数</text>
+<rect x="32" y="75" width="48" height="110" fill="#eceff1" stroke="#9e9e9e"/><text x="56" y="70" font-size="11" fill="#222" text-anchor="middle">3.20</text>
+<rect x="88" y="120" width="48" height="65" fill="#c8e6c9" stroke="#9e9e9e"/><text x="112" y="115" font-size="11" fill="#222" text-anchor="middle">1.89</text>
+<text x="112" y="132" font-size="10" fill="#2e7d32" text-anchor="middle">−41.0%</text>
+<rect x="200" y="75" width="48" height="110" fill="#eceff1" stroke="#9e9e9e"/><text x="224" y="70" font-size="11" fill="#222" text-anchor="middle">202320</text>
+<rect x="256" y="96.9" width="48" height="88.1" fill="#c8e6c9" stroke="#9e9e9e"/><text x="280" y="92" font-size="11" fill="#222" text-anchor="middle">162000</text>
+<text x="280" y="109" font-size="10" fill="#2e7d32" text-anchor="middle">−19.9%</text>
+<rect x="368" y="75" width="48" height="110" fill="#eceff1" stroke="#9e9e9e"/><text x="392" y="70" font-size="11" fill="#222" text-anchor="middle">1584</text>
+<rect x="424" y="103.9" width="48" height="81.1" fill="#c8e6c9" stroke="#9e9e9e"/><text x="448" y="99" font-size="11" fill="#222" text-anchor="middle">1168</text>
+<text x="448" y="116" font-size="10" fill="#2e7d32" text-anchor="middle">−26.3%</text>
+<rect x="536" y="75" width="48" height="110" fill="#eceff1" stroke="#9e9e9e"/><text x="560" y="70" font-size="11" fill="#222" text-anchor="middle">1584</text>
+<rect x="592" y="103.9" width="48" height="81.1" fill="#c8e6c9" stroke="#9e9e9e"/><text x="616" y="99" font-size="11" fill="#222" text-anchor="middle">1168</text>
+<text x="616" y="116" font-size="10" fill="#2e7d32" text-anchor="middle">−416 次</text>
+<line x1="14" y1="185" x2="666" y2="185" stroke="#9e9e9e"/>
+<text x="56" y="200" font-size="11" fill="#222" text-anchor="middle">不融合</text><text x="112" y="200" font-size="11" fill="#222" text-anchor="middle">融合</text>
+<text x="224" y="200" font-size="11" fill="#222" text-anchor="middle">不融合</text><text x="280" y="200" font-size="11" fill="#222" text-anchor="middle">融合</text>
+<text x="392" y="200" font-size="11" fill="#222" text-anchor="middle">不融合</text><text x="448" y="200" font-size="11" fill="#222" text-anchor="middle">融合</text>
+<text x="560" y="200" font-size="11" fill="#222" text-anchor="middle">不融合</text><text x="616" y="200" font-size="11" fill="#222" text-anchor="middle">融合</text>
+<text x="14" y="222" font-size="11" fill="#333">看这张图要抓住的一点：融合把中间张量的 DRAM 读写换成 L2 读写——节省 416 次 DRAM 访问（L1 输出 128 写 + L2 输入 288 读），</text>
+<text x="14" y="238" font-size="11" fill="#333">对应能量 416×100 − 128×10 = 40320，恰等于 E 的差值 202320 − 162000；EDP 因此降 41.0%，延迟与能量同时下降。</text>
+</svg>
 
 ## 10. 实验结果与证据
 

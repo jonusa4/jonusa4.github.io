@@ -4,6 +4,7 @@ date: 2026-12-23 23:30:00
 categories: [论文精读]
 tags: [论文精读, ai-infra-papers, AI-Infra, Depth-First, 算子融合, 端侧, NPU, 系列]
 math: true
+mermaid: true
 ---
 
 > 本篇是"AI Infra 论文精读"系列（21 篇精读 + 本篇综述）的索引与使用说明。检索时间：2026-12-23；来源：arXiv API（按提交日期倒序）。每篇精读都基于 arXiv 全文整理，可从 §2 分类表直接跳转。
@@ -56,6 +57,70 @@ math: true
 **局限**：Semantic Scholar、DuckDuckGo、Bing 在检索当天均被限流，覆盖面只有 arXiv 摘要；Alwani 等 MICRO'16 原文未在线核验，相关描述来自后续论文的转述。
 
 ## 4. 分类总表
+
+先看一张谱系图，了解 21 篇论文之间"谁继承谁、谁在对照谁"。实线箭头表示直接的技术继承或对比关系（依据各篇精读的 §3 / §16），虚线表示"思想迁移"。四条颜色带对应下面四个小节。
+
+```mermaid
+graph LR
+  ALW["Alwani et al.<br/>Fused-Layer CNN<br/>MICRO 2016（奠基）"]
+  subgraph DF ["Depth-First 融合（01–11）"]
+    LT["01 LoopTree<br/>设计空间建模"]
+    SOMA["02 SoMa<br/>DRAM 时序调度"]
+    GE["03 Graph Explanation<br/>融合组拆分"]
+    ACCO["04 ACCO<br/>ST-CNN DF 调度"]
+    FAD["05 FADiff<br/>可微联合搜索"]
+    PIM["06 PIMfused<br/>近存 PIM"]
+    HVT["07 Hybrid ViT<br/>层间融合"]
+    ISSCC["08 ISSCC'25<br/>融合调度器芯片"]
+    TT["09 Tiny Transformer<br/>MHSA DFT"]
+    FV["10 FlexViT<br/>K 单趟累加"]
+    BI["11 CNN-BiLSTM<br/>算法内 DF"]
+  end
+  subgraph CMP ["端侧编译器与融合策略（12–14）"]
+    PB["12 功耗突发<br/>融合的反面证据"]
+    FUGC["13 Forge-UGC<br/>图编译器"]
+    DVM["14 DVM<br/>字节码 VM"]
+  end
+  subgraph LLM ["LLM on NPU（15–19）"]
+    KV["15 KV Cache 复用"]
+    DP["16 DroidPrefill"]
+    ORI["17 Orion / ANE"]
+    QD["18 QUAD / LoRA"]
+    EA["19 EngineAgent"]
+  end
+  subgraph MEAS ["量化与实测（20–21）"]
+    INT8["20 INT8 可移植性"]
+    WENC["21 权重编码与放置"]
+  end
+  ALW --> LT
+  ALW --> GE
+  LT --> SOMA
+  LT --> PIM
+  LT --> FAD
+  GE -.-> FAD
+  ALW --> ACCO
+  ALW --> HVT
+  HVT --> ISSCC
+  LT -.-> TT
+  SOMA -.-> PB
+  DVM -.-> KV
+  ORI -.-> QD
+  ORI -.-> WENC
+  INT8 -.-> WENC
+  FUGC -.-> EA
+  classDef root fill:#fff3e0,stroke:#e65100,color:#000
+  classDef df fill:#e3f2fd,stroke:#1565c0,color:#000
+  classDef cmp fill:#ffe0b2,stroke:#ef6c00,color:#000
+  classDef llm fill:#e8f5e9,stroke:#2e7d32,color:#000
+  classDef meas fill:#f3e5f5,stroke:#6a1b9a,color:#000
+  class ALW root
+  class LT,SOMA,GE,ACCO,FAD,PIM,HVT,ISSCC,TT,FV,BI df
+  class PB,FUGC,DVM cmp
+  class KV,DP,ORI,QD,EA llm
+  class INT8,WENC meas
+```
+
+<div style="border-left:4px solid #1e88e5;background:#f5f9ff;padding:8px 12px;margin:10px 0;"><b>怎么看这张图</b>：左上角 Alwani 2016 是所有蓝色节点的共同祖先；蓝色带内部，LoopTree 把"设计空间"打开后，SoMa（时序）、FADiff（可微搜索）、PIMfused（新硬件）各沿一个方向延伸。虚线跨带箭头是本系列最值得关注的"思想迁移"：SoMa 的时序思想被 12 篇用作融合代价的反证，DVM 的运行时编译启发 15 篇的静态图复用，Orion 的 LoRA-as-input 直接对照 18 篇，20 与 21 篇互相印证"厂商 NPU 拥有量化与放置"。</div>
 
 ### 4.1 Depth-First 融合（11 篇）
 

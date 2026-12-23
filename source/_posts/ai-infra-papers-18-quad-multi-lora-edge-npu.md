@@ -4,6 +4,7 @@ date: 2026-12-23 17:30:00
 categories: [论文精读, LLM on NPU]
 tags: [论文精读, ai-infra-papers, AI-Infra, LLM, NPU, 端侧, LoRA, 量化, 推理]
 math: true
+mermaid: true
 ---
 
 > 论文：Quantization with Unified Adaptive Distillation to enable multi-LoRA based one-for-all Generative Vision Models on edge（Sowmya Vajrala、Aakash Parmar（共同一作）、Prasanna R、Sravanth Kodavanti、Manjunath Arveti、Srinivas Soumitri Miriyala、Ashok Senapati / Samsung Research Institute Bangalore，arXiv 2026-03）· [arXiv:2603.29535](https://arxiv.org/abs/2603.29535) · 代码：论文未给出公开代码链接 · 本文约 12400 字，阅读约 50 分钟。覆盖范围：arXiv 全文 v1（正文 §1–§6、式 1–8、图 1–7、表 1–5；该版本无附录）。HTML 版未标注会议或期刊，本文不写会议信息。
@@ -124,6 +125,40 @@ math: true
 
 【推导，据 §3.2 与图 1、图 2 整理】
 
+**图 A（§5）：QUAD 的整体机制——离线"图改写 → 敏感度分析 → 选锚 → 蒸馏 → 导出编译"，运行时"加载 LoRA 缓冲 → 逐槽绑定 → 执行同一张图"**
+
+```mermaid
+graph TD
+  subgraph OFF["离线流程（一次性）"]
+    BASE["基座 W（冻结，1.1B）+ 各任务 LoRA A_i、B_i"] --> RW["① 图改写<br/>每个 LoRA 层把常量 A_i、B_i 换成输入节点<br/>y = Wx + α·A(Bx)，共 2K 个输入槽"]
+    RW --> QSS["② 敏感度分析<br/>对每个 LoRA 做量化扰动，算输出散度 QSS（式 8）"]
+    QSS --> ANCHOR{"③ 选锚：QSS 最大者？"}
+    ANCHOR -->|"是：取最敏感的 LoRA"| SHARED["共享量化参数 (s, z)<br/>= 锚 LoRA 的编码"]
+    ANCHOR -->|"同等敏感"| SHARED2["按合并后的权重分布计算<br/>（Unified-LoRA 回退）"]
+    SHARED --> DIST["④ 蒸馏微调非锚 LoRA<br/>QuantSim 中用锚编码量化，教师为全精度模型<br/>只更新 A_i、B_i"]
+    SHARED2 --> DIST
+    DIST --> EXP["⑤ ONNX 导出 → 厂商 IR 转换<br/>线性→卷积 · 多头注意力拆头 · 卷积+激活融合<br/>加入 LoRA 占位输入 · 插入量化节点"]
+    EXP --> OPT["⑥ 图优化<br/>scale 折叠 · 常量折叠 · 死代码消除"]
+    OPT --> BIN["⑦ 厂商工具链编译<br/>一个 NPU 可执行产物 + 各任务 LoRA 文件"]
+  end
+  subgraph RT["运行时（手机 NPU）"]
+    LOAD["LoRA 加载器：把任务 i 的 A_i、B_i 读入 RAM 缓冲<br/>支持缓存与后台预加载"] --> BIND["按槽名绑定到 2K 个输入槽<br/>只是指针与形状校验"]
+    BIND --> RUN["执行同一张图<br/>基座常驻，无重编译、无基座重载"]
+  end
+  BIN --> LOAD
+  BIND -.->|"切换任务 = 重新绑定"| LOAD
+  classDef off fill:#e3f2fd,stroke:#1565c0,color:#000;
+  classDef q fill:#ffe082,stroke:#f9a825,color:#000;
+  classDef rt fill:#c8e6c9,stroke:#2e7d32,color:#000;
+  classDef dec fill:#ef9a9a,stroke:#c62828,color:#000;
+  class BASE,RW,QSS,EXP,OPT,BIN off;
+  class SHARED,SHARED2,DIST q;
+  class LOAD,BIND,RUN rt;
+  class ANCHOR dec;
+```
+
+看这张图要抓住的一点：编译产物只有一份（蓝框 + 绿框里的"同一张图"），所有任务相关的信息都在两个地方——黄框的共享量化参数 $(s,z)$ 和运行时绑定到输入槽的 $A_i,B_i$。QUAD（选锚 + 蒸馏）存在的唯一理由，是让不同任务的 LoRA 能在同一套固定量化参数下工作。
+
 ## 6. 数学建模与公式推导
 
 ### 6.1 符号表
@@ -176,6 +211,71 @@ $$W=[\,0.50, -0.25; 0.10, 0.75\,],\quad A=[\,0.20; -0.30\,],\quad B=[\,0.40, 0.6
 **解读**：（i）合并后直接量化的误差最小，因为它只需对一个张量做一次舍入；（ii）分别量化时，$A$ 或 $B$ 的舍入误差会被另一个因子放大后再叠加，误差约为合并方案的 1.2–2.4 倍；（iii）共享 scale 让小幅度的 $A$、$B$ 只能用到量化范围的一部分（本例中 $B$ 的 0.60 本可独占 127 级，共享后只占 102 级），误差进一步上升。这个例子说明了 QUAD 的必要性——共享参数必然带来额外误差，需要蒸馏把它压回去；也暗示了一个论文未做的替代方案：$W$、$A$、$B$ 各自保留 scale，但**同一槽位跨任务共享**（见 §11）。
 
 **补充：方案丁，"按槽位共享"的对照**【推演】。若只要求 $A$、$B$ 跨任务共享参数、但不与 $W$ 共享，则 $A$、$B$ 的 scale 取二者最大绝对值 $0.60/127=0.004724$，$W$ 仍用 $0.005906$。此时 $Q(A)=[\,0.1985; -0.3024\,]$，$Q(B)$ 同方案乙，$Q(A)Q(B)=[\,0.0797, 0.1191; -0.1214, -0.1814\,]$，重构的 $W'$ 为 $[\,0.5817, -0.1290; -0.0210, 0.5686\,]$，误差 $+0.0017$、$+0.0010$、$-0.0010$、$-0.0014$，最大绝对误差 $0.0017$，反而低于方案乙与方案丙。这个结果依赖具体的数值（本例中几处舍入误差恰好相互抵消），不能作为一般结论；它只说明"与基座共享 scale"并非唯一选择，论文没有报告这一变体的对照。
+
+<div class="f18-figC">
+<style>
+.f18-figC{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f18-figC .f18-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f18-figC .f18-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f18-figC .f18-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f18-figC .f18-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;}
+.f18-figC .f18-card{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;background:#fff;}
+.f18-figC .f18-card b{display:block;font-size:13px;color:#222;margin-bottom:4px;}
+.f18-figC .f18-card .f18-f{font-size:12px;color:#222;margin-bottom:4px;}
+.f18-figC .f18-card .f18-r{font-size:12px;color:#333;margin-top:4px;}
+.f18-figC .f18-grid{display:inline-grid;grid-template-columns:repeat(2,110px);gap:3px;}
+.f18-figC .f18-cell{height:44px;font-size:11px;line-height:1.3;text-align:center;border:1px solid #bbb;background:#eceff1;color:#222;padding-top:3px;}
+.f18-figC .f18-cell b{display:block;font-size:12px;margin:0;}
+.f18-figC .f18-cell.e0{background:#c8e6c9;border-color:#2e7d32;}
+.f18-figC .f18-cell.e1{background:#fff9c4;border-color:#f9a825;}
+.f18-figC .f18-cell.e2{background:#ffe082;border-color:#f9a825;}
+.f18-figC .f18-cell.e3{background:#ef9a9a;border-color:#c62828;}
+.f18-figC .f18-card.best{border-color:#2e7d32;background:#f1f8f1;}
+.f18-figC .f18-sub{font-weight:bold;font-size:12px;color:#222;margin:10px 0 4px;}
+.f18-figC .f18-bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0;}
+.f18-figC .f18-bar .lab{width:300px;flex:none;color:#222;}
+.f18-figC .f18-track{position:relative;width:200px;height:16px;background:#eceff1;border:1px solid #999;flex:none;}
+.f18-figC .f18-fill{position:absolute;left:0;top:0;height:100%;background:#ffe0b2;border-right:1px solid #ef6c00;}
+.f18-figC .f18-fill.shared{background:#ef9a9a;border-right-color:#c62828;}
+.f18-figC .f18-note{font-size:12px;color:#333;margin-top:8px;}
+.f18-figC .f18-out{font-size:12px;color:#222;margin-top:4px;}
+.f18-figC .f18-out span{display:inline-block;padding:2px 6px;border:1px solid #bbb;border-radius:3px;margin:2px 4px 2px 0;background:#fff;}
+</style>
+<div class="f18-title">图 C（§6.4）：B@A 合并与直接量化的误差手推——同一个 W′ 在三种量化方案下的重构值与逐元素误差（逐张量对称 INT8，四舍五入）</div>
+<div class="f18-legend">每格上行为重构后的权重值，下行为误差（重构 − 真值）。<span class="f18-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>误差 = 0<span class="f18-sw" style="background:#fff9c4;border-color:#f9a825;"></span>&lt; 0.002<span class="f18-sw" style="background:#ffe082;border-color:#f9a825;"></span>0.002 – 0.0025<span class="f18-sw" style="background:#ef9a9a;border-color:#c62828;"></span>≥ 0.0025</div>
+<div class="f18-cards">
+<div class="f18-card"><b>第 1 步 · 合并（真值）</b>
+<div class="f18-f">A = [0.20; −0.30]，B = [0.40, 0.60]，r = 1，α = 1</div>
+<div class="f18-f">AB = [0.08, 0.12; −0.12, −0.18]</div>
+<div class="f18-f">W′ = W + AB，W = [0.50, −0.25; 0.10, 0.75]</div>
+<div class="f18-grid"><div class="f18-cell"><b>0.58</b>真值</div><div class="f18-cell"><b>−0.13</b>真值</div><div class="f18-cell"><b>−0.02</b>真值</div><div class="f18-cell"><b>0.57</b>真值</div></div>
+<div class="f18-r">后续三种方案都要把这四个数还原出来</div></div>
+<div class="f18-card best"><b>方案甲 · 合并后直接量化</b>
+<div class="f18-f">max abs(W′) = 0.58 → s′ = 0.58 / 127 = 0.004567</div>
+<div class="f18-f">整数：[127, −28; −4, 125]</div>
+<div class="f18-grid"><div class="f18-cell e0"><b>0.5800</b>0</div><div class="f18-cell e2"><b>−0.1279</b>+0.0021</div><div class="f18-cell e1"><b>−0.0183</b>+0.0017</div><div class="f18-cell e1"><b>0.5709</b>+0.0009</div></div>
+<div class="f18-r">最大绝对误差 0.0021（一次舍入）</div></div>
+<div class="f18-card"><b>方案乙 · 分别量化，各自 scale</b>
+<div class="f18-f">s_W = 0.75 / 127 = 0.005906；s_A = 0.30 / 127 = 0.002362；s_B = 0.60 / 127 = 0.004724</div>
+<div class="f18-f">Q(A)Q(B) = [0.0806, 0.1205; −0.1205, −0.1800]，加到 Q(W) 上</div>
+<div class="f18-grid"><div class="f18-cell e3"><b>0.5826</b>+0.0026</div><div class="f18-cell e2"><b>−0.1276</b>+0.0024</div><div class="f18-cell e1"><b>−0.0201</b>−0.0001</div><div class="f18-cell e0"><b>0.5700</b>0</div></div>
+<div class="f18-r">最大绝对误差 0.0026：ΔA·B 与 A·ΔB 两个一次项叠加</div></div>
+<div class="f18-card"><b>方案丙 · 共享 scale（QUAD 的设定）</b>
+<div class="f18-f">W、A、B 共用 s = 0.75 / 127 = 0.005906</div>
+<div class="f18-f">Q(A) = [0.2008; −0.3012]（−51 级）；Q(B) = [0.4016, 0.6024]（102 级）</div>
+<div class="f18-f">Q(A)Q(B) = [0.0806, 0.1210; −0.1210, −0.1814]</div>
+<div class="f18-grid"><div class="f18-cell e3"><b>0.5826</b>+0.0026</div><div class="f18-cell e3"><b>−0.1271</b>+0.0029</div><div class="f18-cell e1"><b>−0.0206</b>−0.0006</div><div class="f18-cell e1"><b>0.5686</b>−0.0014</div></div>
+<div class="f18-r">最大绝对误差 0.0029：小幅度张量只能用到量化范围的一部分</div></div>
+</div>
+<div class="f18-sub">第 5 步 · 换到输出域看：x = [1, 1]ᵀ，真实输出 W′x = [0.45, 0.55]</div>
+<div class="f18-out"><span>方案甲 → [0.4521, 0.5526]，误差 [0.0021, 0.0026]</span><span>方案乙 → [0.4550, 0.5499]，误差 [0.0050, −0.0001]</span><span>方案丙 → [0.4555, 0.5480]，误差 [0.0055, −0.0020]</span></div>
+<div class="f18-sub">共享 scale 让 A、B 用到的量化级数变少（INT8 满量程 127 级）</div>
+<div class="f18-bar"><span class="lab">方案乙 · A 的 0.30 独占 scale</span><span class="f18-track"><span class="f18-fill" style="width:100%;"></span></span><span>127 级</span></div>
+<div class="f18-bar"><span class="lab">方案丙 · A 与 W 共享 scale（max 0.75）</span><span class="f18-track"><span class="f18-fill shared" style="width:40%;"></span></span><span>51 级</span></div>
+<div class="f18-bar"><span class="lab">方案乙 · B 的 0.60 独占 scale</span><span class="f18-track"><span class="f18-fill" style="width:100%;"></span></span><span>127 级</span></div>
+<div class="f18-bar"><span class="lab">方案丙 · B 与 W 共享 scale（max 0.75）</span><span class="f18-track"><span class="f18-fill shared" style="width:80%;"></span></span><span>102 级</span></div>
+<div class="f18-note">看这张图要抓住的一点：合并后量化只付一次舍入代价（最大误差 0.0021）；把 LoRA 拆成输入分别量化，要额外支付"LoRA 舍入误差 × 另一因子"的一次项（0.0026）；再与基座共享 scale 后，B 的 0.60 本可独占 127 级、共享后只占 102 级，误差升到 0.0029。这就是 QUAD 必须用蒸馏把非锚 LoRA "压回"锚编码的原因——误差约为合并方案的 1.2–2.4 倍。</div>
+</div>
 
 ### 6.5 关于原文式 4–7 的注释
 
@@ -257,6 +357,72 @@ def switch(task):
 - **量化节点的位置**：每个 LoRA 输入槽之后紧跟反量化/量化节点，其 $(s,z)$ 来自 QUAD；scale 折叠会把可合并的 scale 并入相邻层的权重或偏置【原文，§3.4】。
 - **运行时绑定**：LoRA 文件以缓冲形式驻留 RAM，通过轻量 API 绑定到模型输入【原文，§3.2、§3.4】。
 
+<div class="f18-figB">
+<style>
+.f18-figB{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f18-figB .f18-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f18-figB .f18-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f18-figB .f18-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f18-figB .f18-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;}
+.f18-figB .f18-col{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;background:#fff;}
+.f18-figB .f18-colh{font-weight:bold;font-size:12px;color:#222;margin-bottom:6px;}
+.f18-figB .f18-node{border:1px solid #999;border-radius:4px;padding:4px 8px;font-size:12px;background:#eceff1;color:#222;margin:3px 0;}
+.f18-figB .f18-node.const{background:#e3f2fd;border-color:#1565c0;}
+.f18-figB .f18-node.input{background:#ffe082;border-color:#f9a825;font-weight:bold;}
+.f18-figB .f18-node.q{background:#fff;border:1px dashed #c62828;color:#c62828;}
+.f18-figB .f18-node.op{background:#c8e6c9;border-color:#2e7d32;}
+.f18-figB .f18-node.out{background:#c8e6c9;border-color:#2e7d32;font-weight:bold;}
+.f18-figB .f18-varrow{font-size:12px;color:#555;text-align:center;margin:1px 0;}
+.f18-figB .f18-row2{display:grid;grid-template-columns:1fr 1.2fr;gap:8px;}
+.f18-figB .f18-path{border:1px dashed #bbb;border-radius:4px;padding:4px;}
+.f18-figB .f18-side{font-size:12px;color:#333;margin-top:6px;border-top:1px dashed #ccc;padding-top:5px;}
+.f18-figB .f18-note{font-size:12px;color:#333;margin-top:8px;}
+</style>
+<div class="f18-title">图 B（§7.2）：LoRA-as-runtime-input 的图改写——一个 LoRA 层在改写前（左）与改写后（右）的节点、常量与输入槽</div>
+<div class="f18-legend"><span class="f18-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>编译进图的常量<span class="f18-sw" style="background:#ffe082;border-color:#f9a825;"></span>运行时输入槽（LoRA 缓冲绑定到这里）<span class="f18-sw" style="background:#fff;border:1px dashed #c62828;"></span>量化节点（s, z 来自 QUAD）<span class="f18-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>算子 / 输出<span class="f18-sw" style="background:#eceff1;border-color:#999;"></span>普通输入</div>
+<div class="f18-cols">
+<div class="f18-col">
+<div class="f18-colh">改写前：每个任务一张图（i = 1, 2, …），LoRA 被折叠进常量</div>
+<div class="f18-node const">常量 W · shape [d_out, d_in]（基座副本）</div>
+<div class="f18-node const">常量 A_i · shape [d_out, r]</div>
+<div class="f18-node const">常量 B_i · shape [r, d_in]</div>
+<div class="f18-varrow">↓ 编译期常量折叠</div>
+<div class="f18-node const">W′ = W + α·A_iB_i · 常量 [d_out, d_in]</div>
+<div class="f18-node">输入 x · [d_in]</div>
+<div class="f18-varrow">↓ 一次 matmul</div>
+<div class="f18-node op">matmul(W′, x)</div>
+<div class="f18-varrow">↓</div>
+<div class="f18-node out">y · [d_out]</div>
+<div class="f18-side">切换任务 = 换一张图 G_i（内含整份基座副本）：卸载当前图、从存储加载新图、重新初始化；ROM ≈ N ×（基座 + LoRA）</div>
+</div>
+<div class="f18-col">
+<div class="f18-colh">改写后：所有任务一张图，W 与 α 仍是常量，A、B 变成输入</div>
+<div class="f18-row2">
+<div class="f18-path">
+<div class="f18-node input">输入 x · [d_in]</div>
+<div class="f18-varrow">↓</div>
+<div class="f18-node const">常量 W · [d_out, d_in]</div>
+<div class="f18-varrow">↓ matmul</div>
+<div class="f18-node op">Wx · [d_out]</div>
+</div>
+<div class="f18-path">
+<div class="f18-node input">输入 B_slot · [r, d_in]</div>
+<div class="f18-node q">反量化 / 量化节点 · (s, z) 来自 QUAD</div>
+<div class="f18-varrow">↓ Bx = B·x · [r]</div>
+<div class="f18-node input">输入 A_slot · [d_out, r]</div>
+<div class="f18-node q">反量化 / 量化节点 · (s, z) 来自 QUAD</div>
+<div class="f18-varrow">↓ A·(Bx) · [d_out]，再 × α（常量）</div>
+<div class="f18-node op">α·A(Bx) · [d_out]</div>
+</div>
+</div>
+<div class="f18-varrow">↓ 两路相加 (+)</div>
+<div class="f18-node out">y = Wx + α·A(Bx) · [d_out]</div>
+<div class="f18-side">形状参数化：d_out、d_in 由所在层决定，r 在编译时对所有任务固定；每个 LoRA 层 2 个输入槽，全图共 2K 个。切换任务 = 把任务 j 的 A_j、B_j 缓冲重新绑定到同一组槽，只做指针与形状校验，不重编译、不重载基座；秩不同的 LoRA 无法绑定到这张图。</div>
+</div>
+</div>
+<div class="f18-note">看这张图要抓住的一点：改写非常机械——删掉"常量折叠"这一步，把 A、B 从常量区搬到输入区，并紧跟一组固定的量化节点；代价是每层多两次矩阵乘（r = 8、d = 768 时约多 2.1% 乘加），换来的是"换任务不换图"。</div>
+</div>
+
 ### 7.3 最小非平凡例子：一次任务切换的完整手推
 
 【推演，流程据 §3.2、§3.4；设备数据取自表 2 的 Qualcomm GS25 列】设手机上只有一张编译好的图（基座 1.1B，共享 FM ROM 1,375 MB），当前正在运行"提示引导图像变换"（LoRA ROM 119 MB），用户切换到"对象移除"（LoRA ROM 119 MB）。
@@ -274,6 +440,68 @@ def switch(task):
 **对照传统方案**：需要卸载当前任务的整张图（基座 + 合并 LoRA，约 1.5 GB），从存储加载另一张图并重新初始化。论文称这一差额在双任务下约为 1.5 秒【原文，§4】。
 
 **状态变化汇总**【推导】：不变的量——编译产物、基座权重、量化节点参数、图的输入输出槽定义；变化的量——$2K$ 个输入槽的绑定、条件输入、采样器与步数；被淘汰的方案——每任务一张图（ROM 随任务数线性增长、切换需重载）。
+
+**图 E′（§7.3）：一次任务切换的时序——从"提示引导图像变换"切到"对象移除"，全程只动输入槽的绑定**
+
+```mermaid
+sequenceDiagram
+  participant APP as 应用
+  participant SCH as 调度器
+  participant LDR as LoRA 加载器
+  participant RT as 图运行时（同一张编译好的图）
+  APP->>SCH: 请求切换到"对象移除"
+  SCH->>SCH: 目标任务的 LoRA 缓冲已在 RAM？
+  alt 已预加载（后台预加载把读取隐藏在上一个任务执行期间）
+    SCH->>RT: 直接进入绑定
+  else 未预加载
+    SCH->>LDR: 从 ROM 读入该任务全部 A、B 张量（119 MB）到 RAM 缓冲
+    LDR-->>SCH: 缓冲就绪
+  end
+  SCH->>RT: 对 2K 个 LoRA 输入槽逐个 bind_input(slot, buffer)
+  Note over RT: 只做指针与形状校验，不重编译，不重载基座
+  APP->>RT: 设置任务条件：掩码 + 原图，采样器 ED，4 步
+  RT->>RT: 执行同一张图：VAE 编码 458 ms · U-Net 每步 249 ms · VAE 解码 836 ms
+  RT-->>APP: 端到端 3,723 ms
+```
+
+<div class="f18-figE">
+<style>
+.f18-figE{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f18-figE .f18-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f18-figE .f18-legend{font-size:12px;color:#444;margin-bottom:8px;}
+.f18-figE .f18-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f18-figE .f18-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;}
+.f18-figE .f18-card{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;background:#fff;}
+.f18-figE .f18-card b{display:block;font-size:13px;color:#222;margin-bottom:4px;}
+.f18-figE .f18-card span{font-size:12px;color:#222;}
+.f18-figE .f18-card.k1{background:#e3f2fd;border-color:#1565c0;}
+.f18-figE .f18-card.k2{background:#ffe082;border-color:#f9a825;}
+.f18-figE .f18-card.k3{background:#ffe082;border-color:#f9a825;}
+.f18-figE .f18-card.k4{background:#eceff1;}
+.f18-figE .f18-card.k5{background:#c8e6c9;border-color:#2e7d32;}
+.f18-figE .f18-card.old{background:#ef9a9a;border-color:#c62828;}
+.f18-figE .f18-sub{font-weight:bold;font-size:12px;color:#222;margin:10px 0 4px;}
+.f18-figE .f18-state{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
+.f18-figE .f18-state span{display:inline-block;padding:3px 8px;border:1px solid #bbb;border-radius:4px;font-size:12px;background:#fff;color:#222;}
+.f18-figE .f18-state span.same{background:#e3f2fd;border-color:#1565c0;}
+.f18-figE .f18-state span.chg{background:#ffe082;border-color:#f9a825;}
+.f18-figE .f18-state span.out{background:#ef9a9a;border-color:#c62828;}
+.f18-figE .f18-note{font-size:12px;color:#333;margin-top:8px;}
+</style>
+<div class="f18-title">图 E（§7.3）：一次任务切换的逐步卡片——"提示引导图像变换" → "对象移除"（Qualcomm GS25，1.1B 基座）</div>
+<div class="f18-legend"><span class="f18-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>调度器判断<span class="f18-sw" style="background:#ffe082;border-color:#f9a825;"></span>LoRA 加载与槽位绑定（唯一与任务有关的操作）<span class="f18-sw" style="background:#c8e6c9;border-color:#2e7d32;"></span>执行同一张图<span class="f18-sw" style="background:#ef9a9a;border-color:#c62828;"></span>被淘汰的传统做法</div>
+<div class="f18-cards">
+<div class="f18-card k1"><b>第 1 步 · 应用发起切换</b><span>调度器收到"切换到对象移除"的请求，先判断目标任务的 LoRA 缓冲是否已在 RAM：已预加载则直接跳到第 3 步，否则进入第 2 步。</span></div>
+<div class="f18-card k2"><b>第 2 步 · LoRA 加载器读取文件</b><span>从 ROM 读入对象移除任务的全部 A、B 张量（119 MB），写入 RAM 缓冲。论文提到该栈支持 LoRA 缓存与后台预加载，所以这一步通常被隐藏在上一个任务执行期间。</span></div>
+<div class="f18-card k3"><b>第 3 步 · 逐槽绑定</b><span>对图中 2K 个 LoRA 输入槽，按槽名把对象移除任务的对应张量绑定上去。绑定只是指针与形状校验，不触发图的重编译，也不重载基座。</span></div>
+<div class="f18-card k4"><b>第 4 步 · 设置任务条件</b><span>对象移除需要掩码与原图作为条件，采样器为 ED、步数 4（提示引导任务为 OLSS、8 步）。这些是普通输入，不属于 LoRA。</span></div>
+<div class="f18-card k5"><b>第 5 步 · 执行同一张图</b><span>VAE 编码 458 ms、U-Net 每步 249 ms、VAE 解码 836 ms，端到端 3,723 ms。基座始终驻留：ROM 保持 1,375 MB 共享 FM + 119 MB LoRA。</span></div>
+<div class="f18-card old"><b>对照 · 传统"每任务一张图"</b><span>需要卸载当前任务的整张图（基座 + 合并 LoRA，约 1.5 GB），从存储加载另一张图并重新初始化。论文称这一差额在双任务下约为 1.5 秒。</span></div>
+</div>
+<div class="f18-sub">切换前后的状态</div>
+<div class="f18-state"><span class="same">不变：编译产物与基座权重</span><span class="same">不变：量化节点参数 (s, z)</span><span class="same">不变：图的输入 / 输出槽定义</span><span class="chg">变化：2K 个输入槽的绑定</span><span class="chg">变化：条件输入、采样器与步数</span><span class="out">被淘汰：每任务一张图（ROM 随任务数线性增长，切换需重载）</span></div>
+<div class="f18-note">看这张图要抓住的一点：切换的全部"任务相关"工作只有第 2、3 步——搬运 119 MB 的 LoRA 并改 2K 次绑定；基座 1,375 MB 从头到尾不动。这正是单图多任务相对"每任务一张图"省时间与省 ROM 的来源。</div>
+</div>
 
 ### 7.4 离线 QUAD 流程手推：两个 LoRA 的选锚与蒸馏
 
@@ -327,6 +555,58 @@ def switch(task):
 ### 9.3 端侧 KPI 的结构
 
 【原文，表 2、表 3】以 Qualcomm GS25 的提示引导任务为例：VAE 编码 449 ms、U-Net 250 ms、VAE 解码 839 ms、端到端 8,826 ms。【推导】若 U-Net 的 250 ms 是每步耗时，8 步共 2,000 ms，加上 VAE 的 1,288 ms，合计约 3.3 s，与端到端 8.8 s 相差约 5.5 s；LSI 与 MediaTek 上这一差距更大（分别约 7.9 s 与 9.9 s）。论文没有说明端到端时间的构成（文本编码器、图像前处理、调度、CPU 与 NPU 之间的传输等），因此无法用 $T_{\mathrm{compute}}+T_{\mathrm{memory}}$ 的理想模型复现实测值；本节只做结构分析，不把组件之和当作端到端延迟。
+
+<div class="f18-figD">
+<style>
+.f18-figD{background:#fafafa;border:1px solid #e0e0e0;border-radius:6px;padding:12px 14px;margin:14px 0;color:#222;font-size:13px;line-height:1.5;}
+.f18-figD .f18-title{font-weight:bold;color:#222;margin-bottom:4px;}
+.f18-figD .f18-legend{font-size:12px;color:#444;margin-bottom:6px;}
+.f18-figD .f18-sw{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin:0 4px 0 10px;border:1px solid #999;}
+.f18-figD .f18-note{font-size:12px;color:#333;margin-top:6px;}
+.f18-figD svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#222;}
+</style>
+<div class="f18-title">图 D（§9）：ROM 占用模型（按任务数 N 外推）与双任务切换时的读取量——传统"每任务一张图" vs QUAD"单图多任务"</div>
+<div class="f18-legend"><span class="f18-sw" style="background:#ef9a9a;border-color:#c62828;"></span>传统方案重复存放的基座副本<span class="f18-sw" style="background:#e3f2fd;border-color:#1565c0;"></span>共享的基座（1.4 GB）<span class="f18-sw" style="background:#ffe082;border-color:#f9a825;"></span>LoRA（每个 0.12 GB）</div>
+<svg viewBox="0 0 720 262" style="width:100%;max-width:680px;" xmlns="http://www.w3.org/2000/svg">
+<text x="0" y="16" font-size="12" font-weight="bold">ROM 占用（GB，越小越好）：N ×（基座 + LoRA） vs 基座 + N × LoRA</text>
+<text x="0" y="42" font-size="11">N = 10 任务 · 传统（外推）</text>
+<rect x="170" y="28" width="448" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="394" y="42" font-size="11" text-anchor="middle">10 份基座副本 14.0 GB</text>
+<rect x="618" y="28" width="38.4" height="20" fill="#ffe082" stroke="#f9a825"/>
+<text x="637" y="42" font-size="10" text-anchor="middle">1.2</text>
+<text x="661" y="42" font-size="12" font-weight="bold">15.2 GB</text>
+<text x="0" y="70" font-size="11">N = 10 任务 · 单图多任务（外推）</text>
+<rect x="170" y="56" width="44.8" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="192" y="70" font-size="10" text-anchor="middle">1.4</text>
+<rect x="214.8" y="56" width="38.4" height="20" fill="#ffe082" stroke="#f9a825"/>
+<text x="234" y="70" font-size="10" text-anchor="middle">1.2</text>
+<text x="258" y="70" font-size="12" font-weight="bold">2.6 GB</text>
+<text x="330" y="70" font-size="12" font-weight="bold" fill="#c62828">5.8×（论文称"约 6×"）</text>
+<text x="0" y="108" font-size="11">N = 2 任务 · 传统</text>
+<rect x="170" y="94" width="89.6" height="20" fill="#ef9a9a" stroke="#c62828"/>
+<text x="214" y="108" font-size="10" text-anchor="middle">2 份基座 2.8</text>
+<rect x="259.6" y="94" width="7.7" height="20" fill="#ffe082" stroke="#f9a825"/>
+<text x="272" y="108" font-size="12" font-weight="bold">3.04 GB</text>
+<text x="0" y="136" font-size="11">N = 2 任务 · 单图多任务</text>
+<rect x="170" y="122" width="44.8" height="20" fill="#e3f2fd" stroke="#1565c0"/>
+<text x="192" y="136" font-size="10" text-anchor="middle">1.4</text>
+<rect x="214.8" y="122" width="7.7" height="20" fill="#ffe082" stroke="#f9a825"/>
+<text x="227" y="136" font-size="12" font-weight="bold">1.64 GB</text>
+<text x="330" y="136" font-size="12" font-weight="bold" fill="#c62828">1.85×（任务数少时收益远小于 6×）</text>
+<text x="0" y="172" font-size="12" font-weight="bold">双任务切换时要从存储读取的数据量（GB，1.1B 基座）</text>
+<text x="0" y="198" font-size="11">传统：卸载整张图，再读入基座 + LoRA</text>
+<rect x="170" y="184" width="420" height="18" fill="#ef9a9a" stroke="#c62828"/>
+<text x="380" y="197" font-size="11" text-anchor="middle">基座 1.4 GB</text>
+<rect x="590" y="184" width="36" height="18" fill="#ffe082" stroke="#f9a825"/>
+<text x="631" y="197" font-size="12" font-weight="bold">约 1.5 GB</text>
+<text x="0" y="226" font-size="11">单图多任务：只读入目标任务的 LoRA</text>
+<rect x="170" y="212" width="36" height="18" fill="#ffe082" stroke="#f9a825"/>
+<text x="211" y="226" font-size="12" font-weight="bold">0.12 GB（119 MB）</text>
+<text x="330" y="226" font-size="12" font-weight="bold" fill="#c62828">读取量相差约 12 倍</text>
+<text x="170" y="250" font-size="11" fill="#333">论文实测：双任务下切换节省约 1.5 秒；未给出两种方案的绝对切换时间</text>
+</svg>
+<div class="f18-note">看这张图要抓住的一点："内存最多降 6×"是 N = 10 的外推值（15.2 / 2.6 = 5.8），来自 1.4 GB 基座 + 10 个 0.12 GB LoRA 的存储模型，实测只部署了 2 个与 4 个任务、没有分开编译的对照内存数据；N = 2 时只有 1.85×。延迟方面正文唯一的对照是双任务切换节省约 1.5 秒，摘要的"4×"无法从正文数据复现。</div>
+</div>
 
 ## 10. 实验结果与证据
 
